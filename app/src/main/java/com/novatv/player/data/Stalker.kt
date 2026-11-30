@@ -11,6 +11,7 @@ import com.novatv.player.model.VodDetails
 import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
+import com.novatv.player.util.ImageUrls
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
@@ -768,9 +769,10 @@ object Stalker {
     private fun absolute(session: Session, value: String): String {
         val clean = value.trim()
         if (clean.isEmpty()) return ""
-        if (clean.startsWith("http")) return clean
-        if (clean.startsWith("/")) return session.root + clean
-        return "${session.root}/stalker_portal/screenshots/$clean"
+        // Un simple nom de fichier désigne une capture du portail.
+        if (!clean.contains('/')) return "${session.root}/stalker_portal/screenshots/$clean"
+        // Chemins relatifs, protocole-relatifs ou hôte sans schéma.
+        return ImageUrls.absolute(clean, session.root)
     }
 
     private fun String.toClockToday(fallback: Long): Long {

@@ -7,6 +7,7 @@ import com.novatv.player.model.VodDetails
 import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
+import com.novatv.player.util.ImageUrls
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
@@ -45,7 +46,7 @@ object Xtream {
                     id = M3u.idFor(url),
                     name = name,
                     url = url,
-                    logo = obj.str("stream_icon"),
+                    logo = image(host, obj.str("stream_icon")),
                     group = group,
                     tvgId = obj.str("epg_channel_id"),
                     number = number++,
@@ -84,7 +85,7 @@ object Xtream {
                 VodItem(
                     id = id,
                     name = obj.str("name").ifBlank { "Film $id" },
-                    poster = obj.str("stream_icon"),
+                    poster = image(host, obj.str("stream_icon")),
                     category = categories[obj.str("category_id")] ?: "Films",
                     kind = VodItem.KIND_MOVIE,
                     rating = obj.str("rating"),
@@ -118,7 +119,7 @@ object Xtream {
                 VodItem(
                     id = id,
                     name = obj.str("name").ifBlank { "Série $id" },
-                    poster = obj.str("cover"),
+                    poster = image(host, obj.str("cover")),
                     category = categories[obj.str("category_id")] ?: "Séries",
                     kind = VodItem.KIND_SERIES,
                     rating = obj.str("rating"),
@@ -150,7 +151,7 @@ object Xtream {
             genre = info.str("genre"),
             released = info.str("releasedate").ifBlank { info.str("release_date") },
             duration = info.str("duration").ifBlank { info.str("episode_run_time") },
-            backdrop = info.str("backdrop_path").ifBlank { info.str("movie_image") },
+            backdrop = image(host, info.str("backdrop_path").ifBlank { info.str("movie_image") }),
             trailer = info.str("youtube_trailer"),
             rating = info.str("rating").ifBlank { info.str("rating_imdb") },
             url = "$base/movie/${enc(user)}/${enc(password)}/$streamId.$ext"
@@ -187,7 +188,7 @@ object Xtream {
                         url = "$base/series/${enc(user)}/${enc(password)}/$id.$ext",
                         plot = epInfo.str("plot"),
                         duration = epInfo.str("duration").ifBlank { epInfo.str("duration_secs") },
-                        image = epInfo.str("movie_image")
+                        image = image(host, epInfo.str("movie_image"))
                     )
                 }
                 if (episodes.isNotEmpty()) seasons.add(VodSeason(seasonNumber, episodes))
@@ -200,12 +201,16 @@ object Xtream {
             genre = info.str("genre"),
             released = info.str("releaseDate").ifBlank { info.str("releasedate") },
             duration = info.str("duration"),
-            backdrop = info.str("backdrop_path").ifBlank { info.str("cover") },
+            backdrop = image(host, info.str("backdrop_path").ifBlank { info.str("cover") }),
             trailer = info.str("youtube_trailer"),
             rating = info.str("rating"),
             seasons = seasons
         )
     }
+
+    /** Complète une affiche relative à partir du serveur Xtream. */
+    private fun image(host: String, value: String): String =
+        ImageUrls.absolute(value, runCatching { base(host) }.getOrNull())
 
     private fun base(host: String): String {
         val value = host.trim().trimEnd('/')

@@ -3,6 +3,7 @@ package com.novatv.player.data
 import android.content.Context
 import android.net.Uri
 import com.novatv.player.model.Channel
+import com.novatv.player.util.ImageUrls
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -65,7 +66,11 @@ object M3u {
 
     fun idFor(url: String): String = Integer.toHexString(url.hashCode()) + url.length
 
-    fun parse(text: String): List<Channel> {
+    /** [base] est l'adresse de la playlist, pour compléter les logos relatifs. */
+    fun parse(text: String, base: String = ""): List<Channel> {
+        val imageBase = base.trim().takeIf {
+            it.startsWith("http://", true) || it.startsWith("https://", true)
+        }.orEmpty()
         val result = LinkedHashMap<String, Channel>()
         var group = ""
         var pendingName = ""
@@ -92,7 +97,10 @@ object M3u {
                 if (name.isEmpty()) name = "Chaîne"
 
                 pendingName = name
-                pendingLogo = attrs["tvg-logo"].orEmpty().ifEmpty { attrs["logo"].orEmpty() }
+                pendingLogo = ImageUrls.absolute(
+                    attrs["tvg-logo"].orEmpty().ifEmpty { attrs["logo"].orEmpty() },
+                    imageBase
+                )
                 pendingTvgId = attrs["tvg-id"].orEmpty().ifEmpty { attrs["channel-id"].orEmpty() }
                 pendingGroup = attrs["group-title"].orEmpty().trim()
 

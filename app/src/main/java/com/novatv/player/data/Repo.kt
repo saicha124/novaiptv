@@ -11,6 +11,7 @@ import com.novatv.player.model.VodItem
 import com.novatv.player.util.Adult
 import com.novatv.player.util.CategoryOrder
 import com.novatv.player.util.Doh
+import com.novatv.player.util.ImageUrls
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -158,17 +159,52 @@ class Repo(context: Context) {
      */
     private val imageHttp = http.newBuilder()
         .addInterceptor { chain ->
-            val request = chain.request()
-            val builder = request.newBuilder()
-            mediaHeaders(request.url.host).forEach { (name, value) ->
-                builder.header(name, value)
+            val original = chain.request()
+            val retryWithoutHeaders = original.tag(PortalHeadersTried::class.java) != null
+            val request = if (retryWithoutHeaders) {
+                original
+            } else {
+                original.newBuilder().apply {
+                    mediaHeaders(original.url.host).forEach { (name, value) ->
+                        header(name, value)
+                    }
+                }.build()
             }
-            chain.proceed(builder.build())
+            val response = chain.proceed(request)
+            // Un CDN d'images peut refuser le cookie, le MAC ou le jeton du
+            // portail (401/403, voire 404). On retente une fois la même adresse
+            // sans ces en-têtes : c'est le cas des affiches hébergées ailleurs
+            // que sur le panneau, qui n'attendent qu'un GET public.
+            if (retryWithoutHeaders || response.isSuccessful || response.code !in 400..499) {
+                return@addInterceptor response
+            }
+            response.close()
+            chain.proceed(
+                original.newBuilder()
+                    .tag(PortalHeadersTried::class.java, PortalHeadersTried)
+                    .build()
+            )
         }
         .build()
 
     /** Client à installer dans Coil pour les affiches et les logos. */
     fun imageClient(): OkHttpClient = imageHttp
+
+    /** Marque une requête d'image déjà retentée sans les en-têtes du portail. */
+    private object PortalHeadersTried
+
+    /** Racine du serveur de la playlist, pour compléter les affiches relatives. */
+    private fun imageBase(): String? = when (store.sourceMode) {
+        Store.MODE_XTREAM -> store.xtreamHost.trim().let {
+            when {
+                it.isEmpty() -> null
+                it.startsWith("http", true) -> it
+                else -> "http://$it"
+            }
+        }
+        Store.MODE_STALKER -> runCatching { Stalker.rootOf(store.stalkerUrl) }.getOrNull()
+        else -> store.playlistUrl.trim().takeIf { it.startsWith("http", true) }
+    }
 
     /**
      * En-têtes envoyés avec les flux : les portails Stalker refusent une requête
@@ -370,7 +406,7 @@ class Repo(context: Context) {
 
     fun loadFromCache() {
         if (loaded) return
-        channels = store.loadChannels()
+        channels = completeChannelImages(store.loadChannels())
         replaceEpg(store.loadEpg())
         loaded = channels.isNotEmpty()
     }
@@ -407,7 +443,7 @@ class Repo(context: Context) {
                 else -> {
                     val url = store.playlistUrl.trim()
                     if (url.isEmpty()) error("Aucune URL de playlist configurée")
-                    M3u.parse(M3u.read(appContext, http, url))
+                    M3u.parse(M3u.read(appContext, http, url), url)
                 }
             }
             if (list.isEmpty()) error("La playlist ne contient aucune chaîne")
@@ -736,6 +772,7 @@ class Repo(context: Context) {
         genre = item.category,
         released = item.year,
         rating = item.rating,
+        backdrop = item.poster,
         url = item.url
     )
 
@@ -848,9 +885,28 @@ class Repo(context: Context) {
     }
 
     /** Filtre des contenus adultes, à la demande des réglages. */
-    private fun visibleVod(list: List<VodItem>): List<VodItem> =
-        if (!store.hideAdult) list
-        else list.filterNot { Adult.matches(it.name, it.category) }
+    private fun visibleVod(list: List<VodItem>): List<VodItem> {
+        val fixed = completeVodImages(list)
+        return if (!store.hideAdult) fixed
+        else fixed.filterNot { Adult.matches(it.name, it.category) }
+    }
+
+    /**
+     * Complète les logos de chaînes. Les listes fraîchement téléchargées le
+     * sont déjà ; cette passe répare aussi les caches écrits avant 2.10.8.
+     */
+    private fun completeChannelImages(list: List<Channel>): List<Channel> {
+        val base = imageBase() ?: return list
+        if (list.none { it.logo.isNotBlank() && !it.logo.startsWith("http", true) }) return list
+        return list.map { it.copy(logo = ImageUrls.absolute(it.logo, base)) }
+    }
+
+    /** Même réparation pour les affiches du catalogue. */
+    private fun completeVodImages(list: List<VodItem>): List<VodItem> {
+        val base = imageBase() ?: return list
+        if (list.none { it.poster.isNotBlank() && !it.poster.startsWith("http", true) }) return list
+        return list.map { it.copy(poster = ImageUrls.absolute(it.poster, base)) }
+    }
 
     fun groups(visible: List<Channel> = visibleChannels()): List<GroupItem> {
         val output = ArrayList<GroupItem>()

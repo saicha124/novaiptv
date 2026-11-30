@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.7 — Téléchargement</title>
+<title>NovaTV 2.10.8 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,24 +60,31 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.7</h1>
-  <p class="lead">versionCode 60, minSdk 21, cible Android 14. Les affiches, vignettes et logos se chargent maintenant avec le client du portail : plus de vignettes vides quand le panneau refuse le User-Agent générique.</p>
+  <h1>NovaTV 2.10.8</h1>
+  <p class="lead">versionCode 61, minSdk 21, cible Android 14. Les affiches relatives ou sans protocole sont complétées à partir du serveur de la playlist, et une image refusée avec les en-têtes du portail est retentée sans eux.</p>
 
-  <a class="dl" href="/NovaTV-2.10.7.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.7.apk</span><span>8 890 267 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.8.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.8.apk</span><span>8 893 245 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>276 154 octets · 186 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>278 406 octets · 187 fichiers</span></div>
 
   <a class="dl alt" href="/NovaTV-projet.zip" download>⬇ Télécharger le projet Android (ZIP pour GitHub)</a>
-  <div class="meta"><span>NovaTV-projet.zip</span><span>281 758 octets · 188 entrées · dossier NovaTV-2.10.7/</span></div>
+  <div class="meta"><span>NovaTV-projet.zip</span><span>284 038 octets · 189 entrées · dossier NovaTV-2.10.8/</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.7.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.8.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.8</h2>
+  <ul>
+    <li><strong>Les affiches relatives sont complétées.</strong> Certains panneaux Xtream, Stalker et des playlists M3U renvoient <code>images/affiche.jpg</code>, <code>//cdn.exemple.com/affiche.jpg</code> ou même <code>cdn.exemple.com/affiche.jpg</code> au lieu d’une URL complète : Coil refusait alors l’image. Ces adresses sont désormais rapportées au serveur de la playlist, en conservant les URL déjà absolues.</li>
+    <li><strong>Repli sans les en-têtes du portail.</strong> Une affiche hébergée sur un CDN qui refuse le cookie, le MAC ou le jeton du panneau (401/403) est retentée une fois sans ces en-têtes. Le panneau garde les siens ; seul le second essai est allégé.</li>
+    <li><strong>Bandeau, vignettes et fiche ensemble.</strong> La complétion se fait à la lecture de la playlist et du catalogue, et répare aussi les caches existants ; le bandeau « À l’affiche », les rangées, la grille et la fiche film/série en profitent. Si le détail d’un film est indisponible, la fiche reprend l’affiche de la vignette au lieu de rester vide.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.7</h2>
   <ul>
@@ -336,9 +343,9 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 99d3696a3a66382cc37fb0f557e440ca55a9308d468fea0136ed4b4717c72068<br>
-    Sources — SHA-256 : 52d5a8c4aca2c798708839faba3239d328855a3ec193f36de1057f80d3c09e0b<br>
-    Projet Android — SHA-256 : 8dcbea6799dc214857f89e11d0b7e39c9142ea1b647fb9a7b10ed2f32a5e212c<br>
+    APK — SHA-256 : e0696ac6faada1bc1f4e58612dd13f5af0219b53ff636ac451ad3a72df71f7f5<br>
+    Sources — SHA-256 : 7474e1ec749f82654eeae92bf3580d9db4f92f48512be93d46b719118291dc06<br>
+    Projet Android — SHA-256 : 46e4f566551a2c8bae073e7ae5bd0ee37d6764d0bc9468078c81adcf4576bb56<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
   </div>
 </main>
