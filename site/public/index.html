@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.3 — Téléchargement</title>
+<title>NovaTV 2.10.5 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,21 +60,30 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.4</h1>
-  <p class="lead">versionCode 57, minSdk 21, cible Android 14. Cette version range les colonnes de l’onglet TV à mesure que l’on avance : choisir une catégorie replie le menu principal, choisir une chaîne replie aussi la colonne des catégories, et le bouton Retour les rouvre dans l’ordre inverse — catégories d’abord, menu ensuite, puis la question de fermeture.</p>
+  <h1>NovaTV 2.10.5</h1>
+  <p class="lead">versionCode 58, minSdk 21, cible Android 14. « À l’affiche » devient une vraie bannière d’accueil : grande affiche fondue dans le fond, note ★, année et qualité, résumé sur deux lignes, et un bouton qui propose de reprendre le film là où vous l’avez laissé.</p>
 
-  <a class="dl" href="/NovaTV-2.10.4.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.4.apk</span><span>8 885 955 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.5.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.5.apk</span><span>8 889 727 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>273 950 octets · 185 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>275 374 octets · 186 fichiers</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.4.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.5.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.5</h2>
+  <ul>
+    <li><strong>« À l’affiche » devient une grande bannière.</strong> L’affiche occupe toute la largeur du bandeau et se fond dans le fond par un dégradé ; le titre passe en 22 sp sur une ligne, avec un badge « 🔥 À l’affiche » au-dessus. Le résumé est limité à deux lignes pour laisser l’image respirer.</li>
+    <li><strong>Note, année et qualité d’un coup d’œil.</strong> La ligne d’informations affiche la note du portail précédée d’une étoile, l’année, puis la qualité lue dans le titre du film (4K, UHD, FHD, HD, HEVC, H265).</li>
+    <li><strong>Un bouton qui sait où vous en êtes.</strong> Si le film a une position de reprise, le bouton affiche « ▶ Reprendre la lecture » ; sinon « ▶ Découvrir &amp; Regarder ». Une pression sur OK ouvre la fiche, comme avant.</li>
+    <li><strong>Un film choisi, pas tiré au hasard.</strong> Le bandeau prend d’abord le film le mieux noté qui possède une affiche, sinon le plus récent avec affiche, sinon le premier du catalogue. Le film du démarrage précédent reste évité à qualité égale.</li>
+    <li><strong>Plus léger pour la box.</strong> L’affiche est décodée en 640×360 au lieu de sa taille d’origine, sans fondu d’apparition : moins de mémoire et de travail au lancement.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.4</h2>
   <ul>
@@ -310,8 +319,8 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : a1126b4b367bccb7af1a7e96e9d2761af15af4e467ee48c7d4c5becf1579a2ff<br>
-    Sources — SHA-256 : 3d835d9d4febdd33405051003b5f2cb039ca83300f623655c8861532295c461c
+    APK — SHA-256 : 339688cb968b6272b6d908c5f2185ef5613f895922d9fa441415d15efb3bd5f7<br>
+    Sources — SHA-256 : cbe537fce0b31708277fa929f7be315ddddfd638fb536c3f551b5f37dc77e764
   </div>
 </main>
 </body>

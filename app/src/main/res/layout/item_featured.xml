@@ -1,63 +1,98 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Film à l'affiche : grande bannière de l'accueil. L'affiche occupe toute la
+     largeur, un voile la fond vers le fond à gauche, et les informations
+     (note, année, qualité, résumé, action) se lisent par-dessus. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="190dp"
     android:layout_marginLeft="@dimen/toolbar_pad_home"
-    android:layout_marginTop="8dp"
+    android:layout_marginTop="10dp"
     android:layout_marginRight="@dimen/toolbar_pad_home"
     android:background="@drawable/bg_card_selector"
     android:clickable="true"
     android:focusable="true"
     android:focusableInTouchMode="true"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="10dp">
+    android:padding="3dp">
 
-    <ImageView
-        android:id="@+id/featuredPoster"
-        android:layout_width="96dp"
-        android:layout_height="132dp"
-        android:background="@drawable/bg_poster"
-        android:contentDescription="@null"
-        android:scaleType="centerCrop"
-        android:src="@drawable/bg_poster" />
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_card"
+        android:clipToOutline="true">
 
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="14dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            style="@style/Eyebrow"
-            android:text="À l'affiche" />
-
-        <TextView
-            android:id="@+id/featuredTitle"
-            style="@style/SectionTitle"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/featuredMeta"
+        <ImageView
+            android:id="@+id/featuredPoster"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/textDim"
-            android:textSize="12sp" />
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_poster"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            android:src="@drawable/bg_poster" />
 
-        <TextView
-            android:id="@+id/featuredPlot"
+        <View
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:ellipsize="end"
-            android:maxLines="3"
-            android:textColor="@color/textDim"
-            android:textSize="13sp" />
-    </LinearLayout>
-</LinearLayout>
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_featured_scrim" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingLeft="22dp"
+            android:paddingTop="14dp"
+            android:paddingRight="150dp"
+            android:paddingBottom="14dp">
+
+            <TextView
+                android:id="@+id/featuredBadge"
+                style="@style/Eyebrow"
+                android:text="🔥 À l'affiche" />
+
+            <TextView
+                android:id="@+id/featuredTitle"
+                style="@style/SectionTitle"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/featuredMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/textDim"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/featuredPlot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/textDim"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/featuredAction"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_button_selector"
+                android:clickable="false"
+                android:focusable="false"
+                android:paddingLeft="18dp"
+                android:paddingTop="8dp"
+                android:paddingRight="18dp"
+                android:paddingBottom="8dp"
+                android:text="▶  Découvrir &amp; Regarder"
+                android:textColor="@color/text"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

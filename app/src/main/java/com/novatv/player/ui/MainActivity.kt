@@ -608,7 +608,9 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
-        homeAdapter.submitFeatured(featuredFilm?.let { FeaturedFilm(it, featuredPlot) })
+        homeAdapter.submitFeatured(
+            featuredFilm?.let { FeaturedFilm(it, featuredPlot, repo.store.vodPosition(it.id) > 0L) }
+        )
         homeAdapter.submit(sections)
         val emptyHome = sections.isEmpty() && featuredFilm == null
         binding.homeStatus.visibility =
@@ -789,15 +791,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * « À l'affiche » : un seul film, tiré au démarrage, avec sa description
-     * chargée depuis la fiche. Le tirage évite le film du démarrage précédent.
+     * « À l'affiche » : un seul film, choisi au démarrage, avec sa description
+     * chargée depuis la fiche.
+     *
+     * Priorité : le film le mieux noté qui a une affiche, puis le plus récent
+     * avec affiche, puis le premier du catalogue. À qualité égale, on évite le
+     * film du démarrage précédent pour que le bandeau change d'un lancement à
+     * l'autre.
      */
     private fun refreshFeatured(movies: List<VodItem>) {
         if (featuredFilm == null) {
             val pool = movies.filter { it.kind == VodItem.KIND_MOVIE }
             if (pool.isEmpty()) return
             val last = repo.store.featuredFilmId
-            val pick = pool.filter { it.id != last }.randomOrNull() ?: pool.random()
+            val ranked = pool
+                .filter { it.poster.isNotBlank() }
+                .ifEmpty { pool }
+                .sortedWith(
+                    compareByDescending<VodItem> { ratingValue(it.rating) }
+                        .thenByDescending { vodYear(it) }
+                )
+            val pick = ranked.firstOrNull { it.id != last } ?: ranked.first()
             featuredFilm = pick
             repo.store.featuredFilmId = pick.id
             lifecycleScope.launch {
@@ -810,9 +824,15 @@ class MainActivity : AppCompatActivity() {
         bindFeatured()
     }
 
+    /** Note du portail, « 7.8 » ou « 7,8 » ; 0 quand elle manque. */
+    private fun ratingValue(rating: String): Double =
+        rating.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+
     private fun bindFeatured() {
         val item = featuredFilm ?: return
-        homeAdapter.submitFeatured(FeaturedFilm(item, featuredPlot))
+        homeAdapter.submitFeatured(
+            FeaturedFilm(item, featuredPlot, repo.store.vodPosition(item.id) > 0L)
+        )
         // Le catalogue arrive après le premier rendu : le bandeau prend le focus ici.
         focusFeatured()
     }

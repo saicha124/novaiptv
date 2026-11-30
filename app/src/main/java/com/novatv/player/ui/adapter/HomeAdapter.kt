@@ -41,8 +41,18 @@ data class HomeSection(
             cards == other.cards
 }
 
-/** Le film à l'affiche et sa description, première ligne de l'accueil. */
-data class FeaturedFilm(val item: VodItem, val plot: String)
+/** Le film à l'affiche, sa description et l'état de reprise, première ligne de l'accueil. */
+data class FeaturedFilm(
+    val item: VodItem,
+    val plot: String,
+    val resume: Boolean = false
+)
+
+/** Qualité lue dans le titre du film : 4K, FHD, HD… */
+private val QUALITY_TAG = Regex("(?i)\\b(4K|UHD|FHD|HD|HEVC|H265)\\b")
+
+private fun qualityTag(name: String): String =
+    QUALITY_TAG.find(name)?.value?.uppercase() ?: ""
 
 /**
  * Liste de l'accueil : le bandeau « À l'affiche » puis les rangées. Le bandeau
@@ -105,15 +115,23 @@ class HomeAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(film: FeaturedFilm) {
-            val meta = listOf(film.item.year, film.item.rating, film.item.category)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
+            // Note, année puis qualité : ce qui aide à choisir d'un coup d'œil.
+            val meta = listOfNotNull(
+                film.item.rating.takeIf { it.isNotBlank() }?.let { "★ $it" },
+                film.item.year.takeIf { it.isNotBlank() },
+                qualityTag(film.item.name).takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
             binding.featuredTitle.text = film.item.name
             binding.featuredMeta.text = meta
             binding.featuredMeta.visibility = if (meta.isBlank()) View.GONE else View.VISIBLE
             binding.featuredPlot.text = film.plot
             binding.featuredPlot.visibility = if (film.plot.isBlank()) View.GONE else View.VISIBLE
+            binding.featuredAction.text =
+                if (film.resume) "▶  Reprendre la lecture" else "▶  Découvrir & Regarder"
+            // Affiche réduite à la taille du bandeau : pas d'image 4K décodée en RAM.
             binding.featuredPoster.load(film.item.poster.takeIf { it.isNotBlank() }) {
+                size(640, 360)
+                crossfade(false)
                 placeholder(R.drawable.bg_poster)
                 error(R.drawable.bg_poster)
             }
