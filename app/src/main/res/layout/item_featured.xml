@@ -41,7 +41,7 @@
             android:orientation="vertical"
             android:paddingLeft="22dp"
             android:paddingTop="14dp"
-            android:paddingRight="150dp"
+            android:paddingRight="@dimen/featured_info_pad_right"
             android:paddingBottom="14dp">
 
             <TextView
@@ -64,7 +64,7 @@
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/textDim"
+                android:textColor="@color/textHero"
                 android:textSize="12sp" />
 
             <TextView
@@ -74,7 +74,7 @@
                 android:layout_marginTop="6dp"
                 android:ellipsize="end"
                 android:maxLines="2"
-                android:textColor="@color/textDim"
+                android:textColor="@color/textHero"
                 android:textSize="13sp" />
 
             <TextView

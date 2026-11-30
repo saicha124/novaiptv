@@ -22,6 +22,10 @@
     <dimen name="content_pad">28dp</dimen>
 
     <dimen name="home_card_width">168dp</dimen>
+    <!-- Sur 960 dp de large, 150 dp laissaient le texte courir jusqu'à 81 % du
+         bandeau, là où le voile ne fait plus que 32 % : illisible sur une
+         affiche claire. 300 dp ramènent le texte dans la zone encore sombre. -->
+    <dimen name="featured_info_pad_right">300dp</dimen>
     <dimen name="home_card_poster_width">156dp</dimen>
     <dimen name="home_card_poster_height">216dp</dimen>
     <dimen name="poster_height">214dp</dimen>
