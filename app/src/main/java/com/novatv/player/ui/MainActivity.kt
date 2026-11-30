@@ -11,6 +11,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
@@ -32,6 +33,7 @@ import com.novatv.player.ui.adapter.HomeCard
 import com.novatv.player.ui.adapter.HomeSection
 import com.novatv.player.util.Parental
 import com.novatv.player.util.Screen
+import com.novatv.player.util.dp
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatDuration
 import com.novatv.player.util.formatTime
@@ -72,6 +74,9 @@ class MainActivity : AppCompatActivity() {
 
     private var currentGroupKey = "all"
     private var searchActive = false
+
+    /** Onglet TV en grille adaptative plutôt qu'en rangées de programmes. */
+    private var gridMode = false
 
     /**
      * Repli progressif de l'onglet TV : choisir une catégorie range le menu
@@ -378,12 +383,22 @@ class MainActivity : AppCompatActivity() {
             onLongClick = { row -> showChannelOptions(row.channel) }
         )
         channelAdapter.onRowFocused = { row -> preview.hover(row.channel) }
-        binding.channelList.layoutManager = LinearLayoutManager(this)
         binding.channelList.adapter = channelAdapter
+        gridMode = repo.store.channelGrid
+        binding.viewMode.setOnClickListener { toggleChannelView() }
+        // La largeur utile change entre TV, téléphone et colonnes repliées : le
+        // nombre de colonnes suit au lieu d'être figé au démarrage.
+        binding.channelList.addOnLayoutChangeListener { _, _, _, right, _, _, _, oldRight, _ ->
+            if (gridMode && right != oldRight) updateGridSpans()
+        }
+        applyChannelView()
 
         binding.channelList.setOnKeyListener { _, keyCode, event ->
+            // En grille, ◀ ne sort de la liste qu'une fois la première colonne
+            // atteinte : à l'intérieur, il déplace simplement le focus.
             if (event.action == KeyEvent.ACTION_DOWN &&
                 keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                (!gridMode || focusedColumn() == 0) &&
                 binding.groupPane.visibility == View.VISIBLE
             ) {
                 binding.groupList.requestFocus()
@@ -410,6 +425,48 @@ class MainActivity : AppCompatActivity() {
                 false
             }
         }
+    }
+
+    /**
+     * Applique la vue choisie aux chaînes : rangées détaillées ou grille de
+     * vignettes. Le même adaptateur sert les deux, seul le type de vue change.
+     */
+    private fun applyChannelView() {
+        channelAdapter.grid = gridMode
+        binding.viewMode.text = if (gridMode) "Liste" else "Grille"
+        binding.channelList.layoutManager =
+            if (gridMode) GridLayoutManager(this, gridSpans()) else LinearLayoutManager(this)
+        channelAdapter.notifyDataSetChanged()
+        if (gridMode) binding.channelList.post { updateGridSpans() }
+    }
+
+    /** Bascule rangées / grille, mémorisée pour les prochains lancements. */
+    private fun toggleChannelView() {
+        gridMode = !gridMode
+        repo.store.channelGrid = gridMode
+        applyChannelView()
+    }
+
+    /** Environ 200 dp par vignette : 2 colonnes sur un téléphone, jusqu'à 6 sur une TV. */
+    private fun gridSpans(): Int {
+        val width = binding.channelList.width.takeIf { it > 0 }
+            ?: (resources.configuration.screenWidthDp * resources.displayMetrics.density).toInt()
+        return (width / dp(200f)).coerceIn(2, 6)
+    }
+
+    private fun updateGridSpans() {
+        val manager = binding.channelList.layoutManager as? GridLayoutManager ?: return
+        manager.spanCount = gridSpans()
+    }
+
+    /** Colonne du focus dans la grille ; 0 pour une rangée de liste. */
+    private fun focusedColumn(): Int {
+        var view: View? = currentFocus
+        while (view != null && view.parent !== binding.channelList) view = view.parent as? View
+        val position = view?.let { binding.channelList.getChildAdapterPosition(it) } ?: -1
+        if (position < 0) return 0
+        val spans = (binding.channelList.layoutManager as? GridLayoutManager)?.spanCount ?: 1
+        return position % spans
     }
 
     private fun setupHome() {
@@ -768,7 +825,6 @@ class MainActivity : AppCompatActivity() {
                 meta = "${programKind(program)} · ${formatTime(program.start)} - " +
                     "${formatTime(program.stop)}  ${program.title}",
                 image = channel.logo,
-                badge = if (channel.number > 0) channel.number.toString() else "",
                 channel = channel
             )
         }
@@ -856,7 +912,6 @@ class MainActivity : AppCompatActivity() {
             title = repo.displayName(channel),
             meta = meta,
             image = channel.logo,
-            badge = if (channel.number > 0) channel.number.toString() else "",
             channel = channel
         )
     }
@@ -1020,6 +1075,7 @@ class MainActivity : AppCompatActivity() {
         applyPaneLevel()
         binding.groupCount.text = "${visible.size} chaînes"
         binding.listTitle.text = groups.firstOrNull { it.key == currentGroupKey }?.title
+            ?.let { groupName(it) }
             ?: getString(R.string.live_title)
         refreshChannelRows(visible, groups)
     }
@@ -1030,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         baseList = repo.channelsFor(currentGroupKey, visible)
         val group = groups.firstOrNull { it.key == currentGroupKey }
-        if (group != null) binding.listTitle.text = group.title
+        if (group != null) binding.listTitle.text = groupName(group.title)
         if (searchActive) {
             applySearch(binding.searchInput.text?.toString().orEmpty())
         } else {
@@ -1050,6 +1106,12 @@ class MainActivity : AppCompatActivity() {
             ChannelRow(channel, info, repo.isFavorite(channel.id), repo.displayName(channel))
         }
         channelAdapter.submit(rows)
+        // En-tête de la catégorie ouverte : son nom est au-dessus, son nombre
+        // exact de chaînes ici (le compteur du menu, lui, couvre toute la liste).
+        binding.liveEyebrow.text = when {
+            searchActive -> "● Recherche · ${countLabel(rows.size)}"
+            else -> "● En direct · ${countLabel(rows.size)}"
+        }
         if (!homeTab) preview.ensure(list.firstOrNull())
 
         // Sur l'accueil, l'état vide appartient à l'accueil : le rafraîchissement
@@ -1065,6 +1127,13 @@ class MainActivity : AppCompatActivity() {
             binding.emptyPane.visibility = View.GONE
         }
     }
+
+    private fun countLabel(count: Int): String =
+        if (count > 1) "$count chaînes" else "$count chaîne"
+
+    /** « Sport FR (8) » → « Sport FR » : le compte est déjà dans l'en-tête. */
+    private fun groupName(title: String): String =
+        title.replace(Regex("\\s*\\(\\d+\\)$"), "")
 
     private fun applySearch(query: String) {
         if (query.isBlank()) {

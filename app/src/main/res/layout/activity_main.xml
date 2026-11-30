@@ -347,6 +347,7 @@
                             android:orientation="vertical">
 
                             <TextView
+                                android:id="@+id/liveEyebrow"
                                 style="@style/Eyebrow"
                                 android:text="● En direct" />
 
@@ -375,6 +376,23 @@
                                 style="@style/SearchInput"
                                 android:hint="@string/search_hint" />
                         </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/viewMode"
+                            style="@style/CountBadge"
+                            android:layout_marginRight="10dp"
+                            android:background="@drawable/bg_card_selector"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:focusableInTouchMode="true"
+                            android:minWidth="104dp"
+                            android:paddingLeft="14dp"
+                            android:paddingTop="7dp"
+                            android:paddingRight="14dp"
+                            android:paddingBottom="7dp"
+                            android:text="Grille"
+                            android:textColor="@color/text"
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/clock"

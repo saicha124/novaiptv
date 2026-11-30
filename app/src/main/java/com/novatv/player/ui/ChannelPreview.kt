@@ -190,8 +190,7 @@ class ChannelPreview(
             placeholder(R.drawable.bg_logo)
             error(R.drawable.bg_logo)
         }
-        binding.previewBadge.text =
-            if (value.number > 0) "● EN DIRECT · ${value.number}" else "● EN DIRECT"
+        binding.previewBadge.text = "● EN DIRECT"
 
         val now = repo.programAt(value)
         if (now == null) {

@@ -20,7 +20,6 @@ data class HomeCard(
     val title: String,
     val meta: String = "",
     val image: String = "",
-    val badge: String = "",
     val channel: Channel? = null,
     val vod: VodItem? = null
 )
@@ -207,9 +206,6 @@ class HomeAdapter(
                 binding.cardTitle.text = card.title
                 binding.cardMeta.text = card.meta
                 binding.cardMeta.visibility = if (card.meta.isBlank()) View.GONE else View.VISIBLE
-
-                binding.badge.text = card.badge
-                binding.badge.visibility = if (card.badge.isBlank()) View.GONE else View.VISIBLE
 
                 val isChannel = card.channel != null
                 binding.image.scaleType =

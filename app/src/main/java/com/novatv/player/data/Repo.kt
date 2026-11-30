@@ -152,30 +152,34 @@ class Repo(context: Context) {
 
     /**
      * Client des images (affiches, vignettes, logos) : même résolution DNS que
-     * le catalogue et mêmes en-têtes que les flux. Coil, livré avec son propre
-     * client, envoyait un User-Agent que les panneaux refusent (403) et
-     * n'appliquait pas le DNS chiffré : l'affiche restait alors sur le fond
-     * par défaut, dans les rangées comme dans le bandeau.
+     * le catalogue et mêmes en-têtes que les flux, mais seulement sur le portail
+     * et les stockages qu'il a annoncés. Un CDN d'affiches public ne reçoit donc
+     * jamais le cookie, le MAC ni le jeton de la session. Coil, livré avec son
+     * propre client, envoyait un User-Agent que les panneaux refusent (403) et
+     * n'appliquait pas le DNS chiffré : l'affiche restait alors sur le fond par
+     * défaut, dans les rangées comme dans le bandeau.
      */
     private val imageHttp = http.newBuilder()
         .addInterceptor { chain ->
             val original = chain.request()
             val retryWithoutHeaders = original.tag(PortalHeadersTried::class.java) != null
-            val request = if (retryWithoutHeaders) {
+            // Rien à envoyer sur un CDN d'affiches : la requête part nue, et un
+            // échec n'a alors aucune raison d'être rejoué à l'identique.
+            val portalHeaders = if (retryWithoutHeaders) emptyMap()
+            else imageHeaders(original.url.host)
+            val request = if (portalHeaders.isEmpty()) {
                 original
             } else {
                 original.newBuilder().apply {
-                    mediaHeaders(original.url.host).forEach { (name, value) ->
-                        header(name, value)
-                    }
+                    portalHeaders.forEach { (name, value) -> header(name, value) }
                 }.build()
             }
             val response = chain.proceed(request)
-            // Un CDN d'images peut refuser le cookie, le MAC ou le jeton du
-            // portail (401/403, voire 404). On retente une fois la même adresse
-            // sans ces en-têtes : c'est le cas des affiches hébergées ailleurs
-            // que sur le panneau, qui n'attendent qu'un GET public.
-            if (retryWithoutHeaders || response.isSuccessful || response.code !in 400..499) {
+            // Un stockage peut lui aussi refuser le cookie, le MAC ou le jeton
+            // du portail (401/403, voire 404). On retente une fois la même
+            // adresse sans ces en-têtes : les affiches publiques n'attendent
+            // qu'un GET nu, et ce repli est le dernier recours.
+            if (portalHeaders.isEmpty() || response.isSuccessful || response.code !in 400..499) {
                 return@addInterceptor response
             }
             response.close()
@@ -192,6 +196,30 @@ class Repo(context: Context) {
 
     /** Marque une requête d'image déjà retentée sans les en-têtes du portail. */
     private object PortalHeadersTried
+
+    /**
+     * Hôtes qui peuvent recevoir les en-têtes Stalker : le portail et ses
+     * sous-domaines, plus les stockages que le portail a lui-même annoncés par
+     * `create_link`. Une affiche servie par un autre CDN reste une requête
+     * publique.
+     */
+    private fun trustedPortalHost(host: String?): Boolean {
+        if (host == null || store.sourceMode != Store.MODE_STALKER) return false
+        val portalHost = runCatching { java.net.URL(store.stalkerUrl).host }
+            .getOrNull()?.lowercase(Locale.ROOT) ?: return false
+        val target = host.lowercase(Locale.ROOT)
+        if (target == portalHost || target.endsWith(".$portalHost")) return true
+        return streamHeaders.keys.any { it.equals(target, true) } ||
+            storageAuth.keys.any { it.equals(target, true) }
+    }
+
+    /**
+     * En-têtes d'une requête d'image : ceux du portail uniquement sur un hôte de
+     * confiance, aucun ailleurs. C'est ce silence qui évite qu'un CDN d'affiches
+     * reçoive (et refuse) le cookie d'une session Stalker.
+     */
+    fun imageHeaders(host: String?): Map<String, String> =
+        if (trustedPortalHost(host)) mediaHeaders(host) else emptyMap()
 
     /** Racine du serveur de la playlist, pour compléter les affiches relatives. */
     private fun imageBase(): String? = when (store.sourceMode) {

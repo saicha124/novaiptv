@@ -705,6 +705,11 @@ class Store(context: Context) {
         get() = bool("bigText")
         set(value) = putBool("bigText", value)
 
+    /** Chaînes de l'onglet TV en grille de vignettes plutôt qu'en rangées. */
+    var channelGrid: Boolean
+        get() = bool("channelGrid")
+        set(value) = putBool("channelGrid", value)
+
     // ------------------------------------------------------------- télécommande
 
     var zapUpDown: Boolean

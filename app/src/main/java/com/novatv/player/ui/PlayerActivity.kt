@@ -946,8 +946,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun flashZap(channel: Channel) {
-        val name = repo.displayName(channel)
-        val label = if (channel.number > 0) "${channel.number}   $name" else name
+        val label = repo.displayName(channel)
         binding.zapBadge.text = label
         binding.zapBadge.visibility = View.VISIBLE
         handler.removeCallbacks(hideZapRunnable)

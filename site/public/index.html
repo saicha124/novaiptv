@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.8 — Téléchargement</title>
+<title>NovaTV 2.10.9 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,24 +60,33 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.8</h1>
-  <p class="lead">versionCode 61, minSdk 21, cible Android 14. Les affiches relatives ou sans protocole sont complétées à partir du serveur de la playlist, et une image refusée avec les en-têtes du portail est retentée sans eux.</p>
+  <h1>NovaTV 2.10.9</h1>
+  <p class="lead">versionCode 62, minSdk 21, cible Android 14. Le cookie, le MAC et le jeton Stalker ne partent plus que vers le portail et les stockages qu'il annonce, les numéros de chaîne disparaissent de l'interface, et l'onglet TV gagne une grille adaptative avec le compte exact de la catégorie.</p>
 
-  <a class="dl" href="/NovaTV-2.10.8.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.8.apk</span><span>8 893 245 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.9.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.9.apk</span><span>9 028 292 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>278 406 octets · 187 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>280 854 octets · 188 fichiers</span></div>
 
   <a class="dl alt" href="/NovaTV-projet.zip" download>⬇ Télécharger le projet Android (ZIP pour GitHub)</a>
-  <div class="meta"><span>NovaTV-projet.zip</span><span>284 038 octets · 189 entrées · dossier NovaTV-2.10.8/</span></div>
+  <div class="meta"><span>NovaTV-projet.zip</span><span>286 514 octets · 190 entrées · dossier NovaTV-2.10.9/</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.8.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.9.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.9</h2>
+  <ul>
+    <li><strong>En-têtes Stalker limités au portail et aux stockages connus.</strong> Le cookie (MAC, jeton de session) partait avec chaque image, y compris vers les CDN d'affiches publics, qui le refusent ou l'ignorent. Il n'est plus envoyé qu'au portail, à ses sous-domaines et aux stockages que le portail a lui-même annoncés par <code>create_link</code>. Les CDN d'affiches ne reçoivent plus aucune donnée de session.</li>
+    <li><strong>Repli sans en-têtes conservé.</strong> Une image servie par un stockage qui refuse le cookie, le MAC ou le jeton (401/403) est toujours retentée une fois sans ces en-têtes, et uniquement une fois. Bandeau, vignettes, grille et fiche gardent donc leurs affiches.</li>
+    <li><strong>Numéros de chaîne retirés.</strong> Le numéro n'apparaît plus sur les rangées, les vignettes d'accueil, l'aperçu ni le bandeau de zapping. Le zapping numérique de la télécommande reste actif : le numéro est conservé en interne, mais plus rien ne l'affiche.</li>
+    <li><strong>Onglet TV : grille adaptative.</strong> Un bouton <em>Grille / Liste</em> dans l'en-tête bascule les chaînes en vignettes (logo, nom, programme, favori) ; le nombre de colonnes s'adapte à la largeur réelle (2 sur téléphone, jusqu'à 6 sur TV), y compris quand les colonnes latérales se replient. La flèche ◀ ne quitte la grille qu'une fois la première colonne atteinte.</li>
+    <li><strong>Compte exact de la catégorie dans l'en-tête.</strong> L'en-tête affiche « ● En direct · 8 chaînes » pour la catégorie ouverte (ou le nombre de résultats en recherche), sans répéter le compte déjà présent dans le menu des catégories.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.8</h2>
   <ul>
@@ -343,9 +352,9 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : e0696ac6faada1bc1f4e58612dd13f5af0219b53ff636ac451ad3a72df71f7f5<br>
-    Sources — SHA-256 : 7474e1ec749f82654eeae92bf3580d9db4f92f48512be93d46b719118291dc06<br>
-    Projet Android — SHA-256 : 46e4f566551a2c8bae073e7ae5bd0ee37d6764d0bc9468078c81adcf4576bb56<br>
+    APK — SHA-256 : 0ebb0452029c8012d0824c64039f0e8bce34146147310b88f2806a9d713aeed9<br>
+    Sources — SHA-256 : f07c1608c1a28c306be3cae1ec609296de07ee24e9b95e732f22c4ca67dbb463<br>
+    Projet Android — SHA-256 : 0ab206774fa2a02dab572a3a277ffedaf0547816b10a22014cf07d44d240d14f<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
   </div>
 </main>
