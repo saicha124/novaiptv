@@ -1,0 +1,337 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:padding="24dp">
+
+    <LinearLayout
+        android:layout_width="720dp"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_panel"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            style="@style/SectionTitle"
+            android:layout_marginBottom="6dp"
+            android:text="@string/settings_title"
+            android:textSize="24sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:text="@string/settings_hint"
+            android:textColor="@color/textDim"
+            android:textSize="13sp" />
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Nom de la playlist" />
+
+        <EditText
+            android:id="@+id/playlistName"
+            style="@style/SettingInput"
+            android:hint="Ma playlist"
+            android:inputType="text" />
+
+        <RadioGroup
+            android:id="@+id/modeGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/modeM3u"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:buttonTint="@color/accent"
+                android:checked="true"
+                android:text="@string/source_m3u"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
+
+            <RadioButton
+                android:id="@+id/modeXtream"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="18dp"
+                android:buttonTint="@color/accent"
+                android:text="@string/source_xtream"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
+
+            <RadioButton
+                android:id="@+id/modeStalker"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="18dp"
+                android:buttonTint="@color/accent"
+                android:text="@string/source_stalker"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
+        </RadioGroup>
+
+        <LinearLayout
+            android:id="@+id/m3uGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/playlist_url" />
+
+            <EditText
+                android:id="@+id/playlistUrl"
+                style="@style/SettingInput"
+                android:hint="http://…/playlist.m3u"
+                android:inputType="textUri" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnPaste"
+                    style="@style/TvButton"
+                    android:text="Coller depuis le presse-papiers" />
+
+                <Button
+                    android:id="@+id/btnLocal"
+                    style="@style/TvButton"
+                    android:layout_marginLeft="10dp"
+                    android:text="Playlist locale (.m3u / .m3u8)" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/epg_url" />
+
+            <EditText
+                android:id="@+id/epgUrl"
+                style="@style/SettingInput"
+                android:hint="http://…/guide.xml"
+                android:inputType="textUri" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/xtreamGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/xtream_host" />
+
+            <EditText
+                android:id="@+id/xtreamHost"
+                style="@style/SettingInput"
+                android:hint="http://serveur:8080"
+                android:inputType="textUri" />
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/xtream_user" />
+
+            <EditText
+                android:id="@+id/xtreamUser"
+                style="@style/SettingInput"
+                android:inputType="text" />
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/xtream_pass" />
+
+            <EditText
+                android:id="@+id/xtreamPass"
+                style="@style/SettingInput"
+                android:inputType="textPassword" />
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/epg_url" />
+
+            <EditText
+                android:id="@+id/xtreamEpgUrl"
+                style="@style/SettingInput"
+                android:hint="http://…/xmltv.php?username=…"
+                android:inputType="textUri" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/stalkerGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/stalker_url" />
+
+            <EditText
+                android:id="@+id/stalkerUrl"
+                style="@style/SettingInput"
+                android:hint="http://portail:8080/c/"
+                android:inputType="textUri" />
+
+            <TextView
+                style="@style/SettingLabel"
+                android:text="@string/stalker_mac" />
+
+            <EditText
+                android:id="@+id/stalkerMac"
+                style="@style/SettingInput"
+                android:inputType="text"
+                android:singleLine="true" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/stalker_hint"
+                android:textColor="@color/textFaint"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="@color/stroke" />
+
+        <TextView
+            style="@style/SectionTitle"
+            android:layout_marginTop="16dp"
+            android:text="@string/parental_title"
+            android:textSize="17sp" />
+
+        <CheckBox
+            android:id="@+id/parentalEnabled"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:buttonTint="@color/accent"
+            android:text="@string/parental_enable"
+            android:textColor="@color/text"
+            android:textSize="14sp" />
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="@string/parental_pin" />
+
+        <EditText
+            android:id="@+id/parentalPin"
+            style="@style/SettingInput"
+            android:hint="1234"
+            android:inputType="numberPassword"
+            android:maxLength="8" />
+
+        <CheckBox
+            android:id="@+id/lockAdult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:buttonTint="@color/accent"
+            android:text="@string/parental_lock_adult"
+            android:textColor="@color/text"
+            android:textSize="14sp" />
+
+        <CheckBox
+            android:id="@+id/hideAdult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:buttonTint="@color/accent"
+            android:text="@string/hide_adult"
+            android:textColor="@color/text"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/hide_adult_hint"
+            android:textColor="@color/textFaint"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnLocks"
+            style="@style/TvButton"
+            android:layout_marginTop="10dp"
+            android:text="@string/parental_manage" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="@color/stroke" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="@color/stroke" />
+
+        <TextView
+            style="@style/SectionTitle"
+            android:layout_marginTop="16dp"
+            android:text="Télévision"
+            android:textSize="17sp" />
+
+        <CheckBox
+            android:id="@+id/tvMiniPlayer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:buttonTint="@color/accent"
+            android:text="Aperçu vidéo dans l'onglet TV"
+            android:textColor="@color/text"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Sur une box ou un téléphone qui rame, décochez cette option : le panneau garde le logo, le nom de la chaîne et la description du programme, sans lancer la vidéo."
+            android:textColor="@color/textFaint"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnRecordings"
+            style="@style/TvButton"
+            android:layout_marginTop="14dp"
+            android:text="@string/recordings_title" />
+
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:textColor="@color/textDim"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSave"
+                style="@style/TvButton"
+                android:text="@string/save_and_load" />
+
+            <Button
+                android:id="@+id/btnClear"
+                style="@style/TvButton"
+                android:layout_marginLeft="14dp"
+                android:text="@string/clear_cache" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,330 @@
+package com.novatv.player.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.novatv.player.App
+import com.novatv.player.R
+import com.novatv.player.data.Repo
+import com.novatv.player.databinding.ActivityVodBinding
+import com.novatv.player.model.GroupItem
+import com.novatv.player.model.VodCategory
+import com.novatv.player.model.VodItem
+import com.novatv.player.ui.adapter.GroupAdapter
+import com.novatv.player.ui.adapter.PosterAdapter
+import com.novatv.player.util.normalizeName
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class VodActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_KIND = "kind"
+
+        /** Catégorie synthétique des films ou séries mis en favori. */
+        private const val FAVORITES = "fav"
+    }
+
+    private lateinit var binding: ActivityVodBinding
+    private val repo: Repo by lazy { (application as App).repo }
+
+    private lateinit var categoryAdapter: GroupAdapter
+    private lateinit var posterAdapter: PosterAdapter
+
+    private var kind = VodItem.KIND_MOVIE
+    private var categories: List<VodCategory> = emptyList()
+    private val counts = HashMap<String, Int>()
+    private var currentCategory = ""
+    private var items: List<VodItem> = emptyList()
+    private var query = ""
+    private var sortMode = 0
+    private var loadJob: Job? = null
+    private var searchJob: Job? = null
+    private var searchResults: List<VodItem> = emptyList()
+    private var searchScanned = 0
+    private var searchTotal = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityVodBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        kind = intent.getStringExtra(EXTRA_KIND) ?: VodItem.KIND_MOVIE
+        binding.vodTitle.text = getString(
+            if (kind == VodItem.KIND_SERIES) R.string.series_title else R.string.movies_title
+        )
+
+        categoryAdapter = GroupAdapter(onClick = { item ->
+            val id = item.key.removePrefix("c:")
+            if (id != currentCategory) {
+                openCategory(id)
+                binding.posterGrid.requestFocus()
+            }
+        })
+        binding.categoryList.layoutManager = LinearLayoutManager(this)
+        binding.categoryList.adapter = categoryAdapter
+
+        posterAdapter = PosterAdapter { item ->
+            val intent = Intent(this, VodDetailActivity::class.java)
+            intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
+            startActivity(intent)
+        }
+        binding.posterGrid.layoutManager = GridLayoutManager(this, 6)
+        binding.posterGrid.adapter = posterAdapter
+
+        binding.vodSearch.doAfterTextChanged { text ->
+            val typed = text?.toString().orEmpty()
+            if (typed == query) return@doAfterTextChanged
+            query = typed
+            if (query.isBlank()) {
+                searchJob?.cancel()
+                searchResults = emptyList()
+                render()
+            } else {
+                startSearch()
+            }
+        }
+        binding.vodSort.setOnClickListener { chooseSort() }
+
+        loadCategories()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Un favori retiré depuis la fiche disparaît de la liste au retour.
+        if (currentCategory != FAVORITES) return
+        items = favoriteItems()
+        counts[FAVORITES] = items.size
+        buildCategories()
+        render()
+    }
+
+    private fun chooseSort() {
+        val labels = arrayOf("Ordre du fournisseur", "Nom (A → Z)", "Année (récent d'abord)", "Note (meilleure d'abord)")
+        AlertDialog.Builder(this)
+            .setTitle("Trier les titres")
+            .setSingleChoiceItems(labels, sortMode) { dialog, which ->
+                sortMode = which
+                render()
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    /**
+     * Liste les catégories du catalogue. Les titres ne sont téléchargés qu'à
+     * l'ouverture d'une catégorie, ce qui évite d'attendre les 5 600 pages du
+     * catalogue complet.
+     */
+    private fun loadCategories() {
+        lifecycleScope.launch {
+            binding.loadingPane.visibility = View.VISIBLE
+            binding.loadingText.text = getString(R.string.loading)
+            categories = repo.vodCategories(kind) { status ->
+                runOnUiThread { binding.loadingText.text = status }
+            }
+            binding.loadingPane.visibility = View.GONE
+            if (categories.isEmpty()) {
+                binding.vodCount.text = ""
+                binding.emptyPane.visibility = View.VISIBLE
+                binding.emptyTitle.text = getString(R.string.vod_empty_title)
+                binding.emptyText.text = getString(R.string.vod_empty_text)
+                return@launch
+            }
+            buildCategories()
+            when {
+                // Les favoris s'ouvrent en premier : ils étaient enregistrés mais introuvables.
+                repo.store.favoriteVod.any { it.kind == kind } -> openCategory(FAVORITES)
+                // Sources M3U / Xtream : un seul catalogue, chargé d'un bloc.
+                categories.size == 1 -> openCategory(categories.first().id)
+                else -> render()
+            }
+            loadCounts()
+        }
+    }
+
+    /** Interroge `total_items` de chaque catégorie pour afficher les compteurs. */
+    private fun loadCounts() {
+        val ids = categories.map { it.id }
+        if (ids.size <= 1) return
+        lifecycleScope.launch {
+            val result = repo.vodCategoryCounts(kind, ids)
+            if (result.isEmpty()) return@launch
+            counts.putAll(result)
+            buildCategories()
+            render()
+        }
+    }
+
+    private fun buildCategories() {
+        val favorites = favoriteItems()
+        val groups = ArrayList<GroupItem>()
+        groups.add(
+            GroupItem(
+                key = "c:$FAVORITES",
+                title = if (favorites.isEmpty()) "★ Favoris" else "★ Favoris (${favorites.size})",
+                kind = GroupItem.Kind.FAVORITES
+            )
+        )
+        categories.mapTo(groups) { category ->
+            val count = counts[category.id] ?: 0
+            GroupItem(
+                key = "c:${category.id}",
+                title = if (count > 0) "${category.name} ($count)" else category.name,
+                kind = GroupItem.Kind.GROUP
+            )
+        }
+        categoryAdapter.submit(groups, if (currentCategory.isBlank()) "" else "c:$currentCategory")
+        updateCountsLabel()
+    }
+
+    /** Films ou séries favoris, selon l'onglet ouvert. */
+    private fun favoriteItems(): List<VodItem> =
+        repo.store.favoriteVod.filter { it.kind == kind }
+
+    private fun openCategory(id: String) {
+        searchJob?.cancel()
+        if (query.isNotBlank()) {
+            query = ""
+            binding.vodSearch.setText("")
+        }
+        currentCategory = id
+        items = emptyList()
+        categoryAdapter.setSelected("c:$id")
+        loadJob?.cancel()
+        if (id == FAVORITES) {
+            val favorites = favoriteItems()
+            items = favorites
+            counts[id] = favorites.size
+            binding.loadingPane.visibility = View.GONE
+            buildCategories()
+            render()
+            if (favorites.isNotEmpty()) binding.posterGrid.requestFocus()
+            return
+        }
+        loadJob = lifecycleScope.launch {
+            binding.loadingPane.visibility = View.VISIBLE
+            binding.loadingText.text = getString(R.string.loading)
+            val name = categories.firstOrNull { it.id == id }?.name.orEmpty()
+            val list = repo.loadVodCategory(kind, id, name) { status ->
+                runOnUiThread { binding.loadingText.text = status }
+            }
+            if (currentCategory != id) return@launch
+            binding.loadingPane.visibility = View.GONE
+            items = list
+            counts[id] = list.size
+            buildCategories()
+            render()
+            if (list.isNotEmpty()) binding.posterGrid.requestFocus()
+        }
+    }
+
+    private fun updateCountsLabel() {
+        if (categories.isEmpty()) {
+            binding.vodCount.text = ""
+            return
+        }
+        if (query.isNotBlank()) {
+            binding.vodCount.text = when {
+                searchScanned == 0 -> "Recherche dans le catalogue…"
+                searchScanned < searchTotal ->
+                    "Recherche… $searchScanned/$searchTotal catégories · " +
+                        "${searchResults.size} résultats"
+                else -> "${searchResults.size} résultat(s) · $searchTotal catégories"
+            }
+            return
+        }
+        val known = categories.count { counts.containsKey(it.id) }
+        val total = categories.sumOf { counts[it.id] ?: 0 }
+        binding.vodCount.text = when {
+            categories.size == 1 -> "${items.size} titres"
+            known == categories.size -> "$total titres · ${categories.size} catégories"
+            else -> "${categories.size} catégories"
+        }
+    }
+
+    /**
+     * Recherche sur tout le catalogue : chaque catégorie est lue à son tour
+     * (puis gardée en cache disque) et les résultats s'affichent au fur et à mesure.
+     */
+    private fun startSearch() {
+        searchJob?.cancel()
+        searchResults = emptyList()
+        val needle = normalizeName(query)
+        if (needle.isEmpty()) {
+            render()
+            return
+        }
+        val catalog = categories
+        searchScanned = 0
+        searchTotal = catalog.size
+        render()
+        searchJob = lifecycleScope.launch {
+            val found = LinkedHashMap<String, VodItem>()
+            for (category in catalog) {
+                val list = if (category.id == currentCategory && items.isNotEmpty()) {
+                    items
+                } else {
+                    repo.loadVodCategory(kind, category.id, category.name)
+                }
+                if (!isActive) return@launch
+                list.forEach { item ->
+                    if (normalizeName(item.name).contains(needle)) found[item.id] = item
+                }
+                searchScanned++
+                searchResults = found.values.toList()
+                render()
+            }
+        }
+    }
+
+    private fun render() {
+        val searching = query.isNotBlank()
+        val list = sort(if (searching) searchResults else items)
+        posterAdapter.submit(list)
+        updateCountsLabel()
+        val searchDone = searchTotal > 0 && searchScanned >= searchTotal
+        when {
+            categories.isEmpty() -> return
+            searching -> if (list.isEmpty()) showEmpty(
+                if (searchDone) "Aucun résultat" else "Recherche…",
+                if (searchDone) {
+                    "Aucun titre ne correspond à « $query » dans les $searchTotal catégories."
+                } else {
+                    "Recherche sur les $searchTotal catégories du catalogue."
+                }
+            ) else binding.emptyPane.visibility = View.GONE
+            currentCategory.isBlank() -> showEmpty(
+                "Choisissez une catégorie",
+                "Le catalogue est chargé catégorie par catégorie, à la demande, pour rester rapide."
+            )
+            currentCategory == FAVORITES && list.isEmpty() -> showEmpty(
+                "Aucun favori",
+                "Ajoutez un film ou une série à vos favoris depuis sa fiche : il apparaîtra ici."
+            )
+            list.isEmpty() -> showEmpty("Aucun titre", "Cette catégorie ne contient aucun titre.")
+            else -> binding.emptyPane.visibility = View.GONE
+        }
+    }
+
+    private fun sort(list: List<VodItem>): List<VodItem> = when (sortMode) {
+        1 -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
+        2 -> list.sortedByDescending { it.year.toIntOrNull() ?: 0 }
+        3 -> list.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+        else -> list
+    }
+
+    private fun showEmpty(title: String, text: String) {
+        binding.emptyPane.visibility = View.VISIBLE
+        binding.emptyTitle.text = title
+        binding.emptyText.text = text
+    }
+}

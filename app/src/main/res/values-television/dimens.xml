@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dimensions Android TV : identiques à la présentation d'origine (960 x 540 dp). -->
+<resources>
+    <dimen name="rail_width">118dp</dimen>
+    <dimen name="rail_pad_h">12dp</dimen>
+    <dimen name="rail_pad_top">22dp</dimen>
+    <dimen name="rail_pad_bottom">14dp</dimen>
+    <dimen name="rail_brand">54dp</dimen>
+    <dimen name="rail_brand_pad">11dp</dimen>
+    <dimen name="rail_item_height">58dp</dimen>
+    <dimen name="rail_item_gap">4dp</dimen>
+    <dimen name="rail_icon">22dp</dimen>
+    <dimen name="rail_icon_gap">0dp</dimen>
+    <dimen name="rail_divider_top">12dp</dimen>
+    <dimen name="rail_divider_bottom">10dp</dimen>
+
+    <dimen name="pane_width">256dp</dimen>
+    <dimen name="toolbar_height">88dp</dimen>
+    <dimen name="toolbar_height_live">96dp</dimen>
+    <dimen name="toolbar_pad_home">28dp</dimen>
+    <dimen name="toolbar_pad_list">26dp</dimen>
+    <dimen name="content_pad">28dp</dimen>
+
+    <dimen name="home_card_width">168dp</dimen>
+    <dimen name="home_card_poster_width">156dp</dimen>
+    <dimen name="home_card_poster_height">216dp</dimen>
+    <dimen name="poster_height">214dp</dimen>
+    <dimen name="poster_scrim_height">104dp</dimen>
+
+    <dimen name="guide_channel_width">200dp</dimen>
+    <dimen name="detail_pad">34dp</dimen>
+    <dimen name="detail_pad_top">26dp</dimen>
+    <dimen name="detail_title_size">30sp</dimen>
+    <!-- Boutons de fiche compacts : les six libellés restent lisibles, alignés
+         sur une seule ligne, sans être tronqués. -->
+    <dimen name="detail_button_size">13sp</dimen>
+    <dimen name="detail_button_pad">8dp</dimen>
+    <dimen name="detail_button_gap">6dp</dimen>
+    <integer name="detail_plot_lines">4</integer>
+    <dimen name="section_title_size">23sp</dimen>
+
+    <dimen name="channel_row_height">70dp</dimen>
+    <dimen name="channel_logo_width">66dp</dimen>
+    <dimen name="channel_logo_height">44dp</dimen>
+
+    <dimen name="overlay_pad">34dp</dimen>
+
+    <!-- Aperçu de la chaîne survolée dans l'onglet TV. -->
+    <dimen name="preview_width">300dp</dimen>
+    <dimen name="preview_video_height">168dp</dimen>
+</resources>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/textDim</item>
+        <item name="android:textColorHint">@color/textFaint</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:windowAnimationStyle">@style/QuickWindowAnimation</item>
+    </style>
+
+    <!-- Transitions d'écran écourtées : le contenu s'affiche plus vite. -->
+    <style name="QuickWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/quick_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/quick_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/quick_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/quick_out</item>
+    </style>
+
+    <!-- Le lecteur garde sa propre animation : le fondu court à 0,3 fait clignoter
+         la vidéo pendant la lecture. -->
+    <style name="PlayerWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/player_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/player_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/player_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/player_out</item>
+    </style>
+
+    <style name="PlayerTheme" parent="AppTheme">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowAnimationStyle">@style/PlayerWindowAnimation</item>
+    </style>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rail Android TV : copie exacte de la présentation d'origine (icône au-dessus
+     du libellé, entrées de 58 dp). Toute modification ici est volontairement
+     distincte du rail téléphone de values/styles.xml. -->
+<resources>
+    <style name="RailItem">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/rail_item_height</item>
+        <item name="android:layout_marginTop">@dimen/rail_item_gap</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/bg_rail_item</item>
+        <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="RailLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:letterSpacing">0.02</item>
+        <item name="android:textColor">@color/rail_text</item>
+    </style>
+
+    <style name="RailIcon">
+        <item name="android:layout_width">@dimen/rail_icon</item>
+        <item name="android:layout_height">@dimen/rail_icon</item>
+        <item name="android:tint">@color/rail_text</item>
+    </style>
+</resources>

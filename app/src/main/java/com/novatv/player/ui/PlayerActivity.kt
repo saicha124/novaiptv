@@ -1,0 +1,1471 @@
+package com.novatv.player.ui
+
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Rational
+import android.view.KeyEvent
+import android.view.Surface
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowManager
+import android.widget.SeekBar
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.recyclerview.widget.LinearLayoutManager
+import coil.load
+import com.novatv.player.App
+import com.novatv.player.R
+import com.novatv.player.data.Catchup
+import com.novatv.player.data.Repo
+import com.novatv.player.data.Store
+import com.novatv.player.databinding.ActivityPlayerBinding
+import com.novatv.player.model.Channel
+import com.novatv.player.model.Program
+import com.novatv.player.rec.RecordingService
+import com.novatv.player.ui.adapter.ChannelAdapter
+import com.novatv.player.ui.adapter.ChannelRow
+import com.novatv.player.util.AudioRenderersFactory
+import com.novatv.player.util.DecoderSelector
+import com.novatv.player.util.MediaHttp
+import com.novatv.player.util.Parental
+import com.novatv.player.util.formatClock
+import com.novatv.player.util.formatDuration
+import com.novatv.player.util.formatTime
+import com.novatv.player.util.normalizeName
+import com.novatv.player.util.openExternalPlayer
+import com.novatv.player.util.progressOf
+import kotlinx.coroutines.launch
+import java.net.URL
+import java.util.Locale
+import kotlin.math.abs
+
+class PlayerActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_CHANNEL_ID = "channel_id"
+        const val EXTRA_LIST_KEY = "list_key"
+        const val EXTRA_URL = "direct_url"
+        const val EXTRA_TITLE = "direct_title"
+        const val EXTRA_NEXT_URL = "next_url"
+        const val EXTRA_NEXT_TITLE = "next_title"
+        const val EXTRA_VOD_ID = "vod_id"
+        const val EXTRA_START_MS = "start_ms"
+        const val EXTRA_EPISODE_CMD = "episode_cmd"
+        const val EXTRA_EPISODE_NUMBER = "episode_number"
+        const val EXTRA_SERIES_ID = "series_id"
+        const val EXTRA_NEXT_ID = "next_id"
+        const val EXTRA_NEXT_CMD = "next_cmd"
+        const val EXTRA_NEXT_NUMBER = "next_number"
+        private const val OVERLAY_TIMEOUT = 7000L
+    }
+
+    private lateinit var binding: ActivityPlayerBinding
+    private val repo: Repo by lazy { (application as App).repo }
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var player: ExoPlayer? = null
+    private var list: List<Channel> = emptyList()
+    private var drawerAll: List<Channel> = emptyList()
+    private var index = 0
+    private var current: Channel? = null
+    private var listKey = "all"
+    private var playToken = 0
+
+    private var overlayVisible = false
+    private var quickVisible = false
+    private var drawerVisible = false
+    private var drawerRecents = false
+    private var numberBuffer = ""
+    private var directMode = false
+    private var builtVideoMode = ""
+    private var builtAudioMode = ""
+    private var catchupProgram: Program? = null
+    private var subtitlesEnabled = true
+    private var videoFrameRate = 0f
+    private var appliedFrameRate = -1f
+    private var estimatedBitsPerSec = 0L
+
+    private var watchStart = 0L
+    private var watchChannelId: String? = null
+
+    /** Barre de progression manipulée au doigt : on ne l'écrase pas pendant le glissement. */
+    private var progressTracking = false
+
+    /** Lecture en mini-player (PiP) : la chaîne doit continuer à jouer. */
+    private var pipMode = false
+
+    /**
+     * Nouvelles tentatives après un refus de lecture (401/403/405) : lien frais,
+     * puis autre jeu d'en-têtes, entre deux limites raisonnables.
+     */
+    private var authAttempts = 0
+    private var currentUrl = ""
+
+    /** Relances automatiques après coupure (réglages « Reconnexion auto »). */
+    private var reconnectAttempts = 0
+
+    private val reconnectNow = Runnable {
+        binding.errorText.visibility = View.GONE
+        binding.buffering.visibility = View.VISIBLE
+        val attempt = reconnectAttempts
+        lifecycleScope.launch {
+            // Un lien de portail expire : on en redemande un frais avant de rejouer.
+            if (repo.store.sourceMode == Store.MODE_STALKER && attempt >= 2) {
+                repo.renewStalkerSession()
+            }
+            val channel = current
+            val fresh = when {
+                episodeCmd.isNotBlank() -> repo.resolveEpisode(episodeCmd, episodeNumber)
+                channel != null && !directMode -> repo.streamUrl(channel)
+                else -> ""
+            }
+            playUrl(fresh.ifBlank { currentUrl })
+        }
+    }
+
+    /** Une lecture saine d'une minute remet le compteur de relances à zéro. */
+    private val reconnectHealthy = Runnable { reconnectAttempts = 0 }
+    private var seekThumb: android.graphics.drawable.Drawable? = null
+
+    private var nextUrl: String = ""
+    private var nextTitle: String = ""
+
+    /** Commande Stalker de l'épisode lu, pour redemander un lien après un 401. */
+    private var episodeCmd = ""
+    private var episodeNumber = 0
+    private var seriesId = ""
+    private var nextId = ""
+    private var nextCmd = ""
+    private var nextNumber = 0
+
+    /** Titre VOD en cours, pour mémoriser la position de reprise. */
+    private var vodId = ""
+    private var pendingSeek = 0L
+
+    private lateinit var drawerAdapter: ChannelAdapter
+    private val resizeModes = intArrayOf(
+        AspectRatioFrameLayout.RESIZE_MODE_FIT,
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+        AspectRatioFrameLayout.RESIZE_MODE_FILL,
+        AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+    )
+    private val resizeLabels = arrayOf("Ajusté", "Zoom", "Remplir", "Étiré (4:3)")
+    private var resizeIndex = 0
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            binding.clock.text = formatClock(System.currentTimeMillis())
+            if (directMode) updateDirectProgress()
+            updateProgramInfo()
+            updateMediaInfo()
+            updateRecordButton()
+            if (quickVisible) updateQuickLabels()
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val hideOverlayRunnable = Runnable {
+        val focused = if (quickVisible) isQuickFocused() else isOverlayButtonFocused()
+        if (!focused) hideMenus()
+    }
+
+    private val hideZapRunnable = Runnable {
+        binding.zapBadge.visibility = View.GONE
+    }
+
+    private val sleepRunnable = Runnable {
+        player?.pause()
+        Toast.makeText(this, "Minuteur : mise en veille", Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    private val numberAction = Runnable {
+        val target = numberBuffer.toIntOrNull()
+        val typed = numberBuffer
+        numberBuffer = ""
+        binding.zapBadge.visibility = View.GONE
+        if (target == null) return@Runnable
+        val position = list.indexOfFirst { it.number == target }
+        if (position >= 0) {
+            tune(position)
+        } else {
+            Toast.makeText(this, "Chaîne $typed introuvable", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityPlayerBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        resizeIndex = repo.store.resizeMode.coerceIn(0, resizeModes.size - 1)
+        binding.playerView.resizeMode = resizeModes[resizeIndex]
+
+        // Un film ou un épisode profite du cache disque ; le direct n'y touche pas.
+        val cacheable = !intent.getStringExtra(EXTRA_URL).isNullOrBlank() && repo.store.vodCache
+        setupPlayer(cacheable)
+        setupDrawer()
+        setupOverlayButtons()
+        setupQuickMenu()
+        setupSeekBar()
+
+        nextUrl = intent.getStringExtra(EXTRA_NEXT_URL).orEmpty()
+        nextTitle = intent.getStringExtra(EXTRA_NEXT_TITLE).orEmpty()
+        nextCmd = intent.getStringExtra(EXTRA_NEXT_CMD).orEmpty()
+        nextNumber = intent.getIntExtra(EXTRA_NEXT_NUMBER, 0)
+        nextId = intent.getStringExtra(EXTRA_NEXT_ID).orEmpty()
+
+        val directUrl = intent.getStringExtra(EXTRA_URL)
+        if (!directUrl.isNullOrBlank()) {
+            directMode = true
+            vodId = intent.getStringExtra(EXTRA_VOD_ID).orEmpty()
+            episodeCmd = intent.getStringExtra(EXTRA_EPISODE_CMD).orEmpty()
+            episodeNumber = intent.getIntExtra(EXTRA_EPISODE_NUMBER, 0)
+            seriesId = intent.getStringExtra(EXTRA_SERIES_ID).orEmpty()
+            pendingSeek = intent.getLongExtra(EXTRA_START_MS, 0L).coerceAtLeast(0L)
+            enterDirectMode(intent.getStringExtra(EXTRA_TITLE).orEmpty())
+            playUrl(directUrl)
+        } else {
+            val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID)
+            listKey = intent.getStringExtra(EXTRA_LIST_KEY) ?: "all"
+            list = repo.channelsFor(listKey).ifEmpty { repo.visibleChannels() }
+            if (channelId == null || list.isEmpty()) {
+                Toast.makeText(this, "Chaîne indisponible", Toast.LENGTH_SHORT).show()
+                finish()
+                return
+            }
+            // La liste demandée peut ne pas contenir la chaîne (vignette d'accueil,
+            // favoris…) : on retombe sur toutes les chaînes au lieu de jouer la première.
+            if (list.none { it.id == channelId } && repo.visibleChannels().isNotEmpty()) {
+                list = repo.visibleChannels()
+                listKey = "all"
+            }
+            index = list.indexOfFirst { it.id == channelId }.coerceAtLeast(0)
+            tune(index, showZap = true)
+        }
+
+        binding.root.requestFocus()
+        binding.root.setOnClickListener {
+            if (directMode) toggleOverlay() else toggleQuick()
+        }
+        binding.root.setOnLongClickListener {
+            showOverlay()
+            true
+        }
+        // Aucun menu au démarrage : ils n'apparaissent qu'après OK (menus rapides)
+        // ou un appui long (toutes les options).
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
+        saveVodPosition()
+        // En PiP l'activité est mise en pause mais la vidéo doit continuer.
+        if (!pipMode && !isInPictureInPictureMode) player?.pause()
+        commitWatchTime()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+        player?.play()
+        updateRecordButton()
+        startWatchTimer()
+        applyVideoFrameRate()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        saveVodPosition()
+        commitWatchTime()
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+
+    private fun startWatchTimer() {
+        val channel = current ?: return
+        if (watchChannelId != channel.id) {
+            watchChannelId = channel.id
+            watchStart = System.currentTimeMillis()
+        }
+    }
+
+    private fun commitWatchTime() {
+        val id = watchChannelId ?: return
+        if (watchStart <= 0L) return
+        repo.store.addWatchTime(id, System.currentTimeMillis() - watchStart)
+        watchStart = 0L
+    }
+
+    private fun setupPlayer(cacheable: Boolean = false) {
+        // Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge.
+        val bufferSec = when (repo.store.bufferLevel) {
+            0 -> 30
+            2 -> 90
+            3 -> 120
+            else -> 60
+        }
+        // Priorité Continuité : on attend d'avoir de la réserve avant de repartir,
+        // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
+        // vite, quitte à repasser par un court temps de chargement.
+        val lowLatency = repo.store.livePriority == "low"
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (lowLatency) bufferSec * 400 else bufferSec * 600,
+                if (lowLatency) bufferSec * 800 else bufferSec * 1000,
+                if (lowLatency) 1200 else 4000,
+                if (lowLatency) 2500 else 6000
+            )
+            .build()
+        val tracks = DefaultTrackSelector(this)
+        val (maxWidth, maxHeight) = when (repo.store.videoQuality) {
+            Store.QUALITY_1080P -> 1920 to 1080
+            Store.QUALITY_720P -> 1280 to 720
+            Store.QUALITY_480P -> 854 to 480
+            else -> 0 to 0
+        }
+        if (maxWidth > 0) {
+            tracks.setParameters(
+                tracks.buildUponParameters().setMaxVideoSize(maxWidth, maxHeight).build()
+            )
+        }
+        builtVideoMode = modeFor(current, audio = false)
+        builtAudioMode = modeFor(current, audio = true)
+        val renderers = AudioRenderersFactory(this, repo.store.audioPassthrough).apply {
+            setEnableDecoderFallback(true)
+            setMediaCodecSelector(DecoderSelector(builtVideoMode, builtAudioMode))
+        }
+        val exo = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderers)
+            .setMediaSourceFactory(MediaHttp.mediaSourceFactory(this, cacheable))
+            .setTrackSelector(tracks)
+            .setLoadControl(loadControl)
+            .build()
+        // Mode soirée : 0,90× absorbe les micro-coupures d'un serveur chargé.
+        exo.playbackParameters = PlaybackParameters(if (repo.store.eveningMode) 0.90f else 1f)
+        exo.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true
+        )
+        exo.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
+        binding.playerView.player = exo
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                binding.buffering.visibility =
+                    if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                if (state == Player.STATE_READY) {
+                    authAttempts = 0
+                    binding.errorText.visibility = View.GONE
+                    handler.removeCallbacks(reconnectHealthy)
+                    handler.postDelayed(reconnectHealthy, 60_000L)
+                }
+                if (state == Player.STATE_READY && pendingSeek > 0L) {
+                    val target = pendingSeek
+                    pendingSeek = 0L
+                    player?.seekTo(target)
+                    updateDirectProgress()
+                }
+                if (state == Player.STATE_ENDED &&
+                    (nextUrl.isNotBlank() || nextCmd.isNotBlank())
+                ) {
+                    val follow = nextUrl
+                    val followCmd = nextCmd
+                    val followNumber = nextNumber
+                    val followId = nextId
+                    nextUrl = ""
+                    nextCmd = ""
+                    nextId = ""
+                    authAttempts = 0
+                    val label = nextTitle
+                    binding.channelName.text = label
+                    lifecycleScope.launch {
+                        // Le lien de l'épisode suivant n'est demandé qu'ici, au
+                        // moment de le jouer : un lien résolu à l'avance serait
+                        // périmé (et un appel de trop invaliderait même celui de
+                        // l'épisode en cours sur ces stockages).
+                        val fresh = if (followCmd.isNotBlank()) {
+                            repo.resolveEpisode(followCmd, followNumber)
+                        } else {
+                            ""
+                        }
+                        episodeCmd = followCmd
+                        episodeNumber = followNumber
+                        // La position et la reprise suivent l'épisode réellement lu.
+                        if (followId.isNotBlank()) {
+                            vodId = followId
+                            if (seriesId.isNotBlank()) {
+                                repo.store.setLastEpisode(seriesId, followId)
+                            }
+                        }
+                        playUrl(fresh.ifBlank { follow })
+                        Toast.makeText(this@PlayerActivity, "Épisode suivant", Toast.LENGTH_SHORT)
+                            .show()
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val status = httpStatus(error)
+                if (retryThroughPortal(status)) return
+                binding.buffering.visibility = View.GONE
+                val (host, _) = httpInfo(error)
+                val reason = buildString {
+                    append("Lecture impossible\n")
+                    append(error.errorCodeName)
+                    if (status > 0) append(" · HTTP $status")
+                    if (host.isNotBlank()) append("\nHôte : $host")
+                }
+                binding.errorText.text = reason
+                binding.errorText.visibility = View.VISIBLE
+                scheduleReconnect(reason)
+            }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (repo.store.selectSurround) selectSurroundTrack()
+                updateVideoFrameRate()
+            }
+
+            override fun onRenderedFirstFrame() {
+                applyVideoFrameRate()
+            }
+        })
+        exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onBandwidthEstimate(
+                eventTime: AnalyticsListener.EventTime,
+                totalLoadTimeMs: Int,
+                totalBytesLoaded: Long,
+                bitrateEstimate: Long
+            ) {
+                if (bitrateEstimate > 0L) estimatedBitsPerSec = bitrateEstimate
+            }
+        })
+        player = exo
+    }
+
+    /**
+     * Coupure : relance automatique avec un délai qui s'allonge (2, 4, 8, 16 puis
+     * 30 s), dans la limite choisie. Le message affiché compte les tentatives ;
+     * sans relance possible, il reste à l'écran au lieu de laisser un écran noir.
+     */
+    private fun scheduleReconnect(reason: String) {
+        handler.removeCallbacks(reconnectHealthy)
+        val store = repo.store
+        if (!store.reconnectAuto || currentUrl.isBlank()) return
+        val limit = store.reconnectAttempts
+        if (limit > 0 && reconnectAttempts >= limit) {
+            binding.errorText.text = "$reason\nRelances épuisées ($limit) · changez de chaîne"
+            binding.buffering.visibility = View.GONE
+            return
+        }
+        reconnectAttempts++
+        val delayMs = minOf(30_000L, 2_000L shl (reconnectAttempts - 1).coerceAtMost(4))
+        val total = if (limit > 0) "$reconnectAttempts/$limit" else "$reconnectAttempts"
+        binding.errorText.text = "$reason\nNouvelle tentative $total dans ${delayMs / 1000} s"
+        binding.buffering.visibility = View.VISIBLE
+        handler.removeCallbacks(reconnectNow)
+        handler.postDelayed(reconnectNow, delayMs)
+    }
+
+    /**
+     * Refus de lecture (401/403/405) : un lien d'épisode est à usage limité, on en
+     * redemande donc un frais, puis on change de jeu d'en-têtes si le stockage
+     * tient à un cookie/agent particulier. Renvoie true si une tentative est partie.
+     */
+    private fun retryThroughPortal(status: Int): Boolean {
+        val denied = status == 401 || status == 403 || status == 405
+        if (!denied || repo.store.sourceMode != Store.MODE_STALKER) return false
+        if (authAttempts >= 3) return false
+        authAttempts++
+        val attempt = authAttempts
+        val host = runCatching { URL(currentUrl).host }.getOrNull()
+        binding.errorText.visibility = View.GONE
+        binding.buffering.visibility = View.VISIBLE
+        Toast.makeText(this, R.string.portal_retry, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            if (attempt > 1) repo.nextMediaMode(host)
+            if (attempt == 1 || attempt == 3) repo.renewStalkerSession()
+            // Lien frais joué sans vérification : la vérification consommerait le
+            // temps de validité du lien. L'essai 2 tente la variante sans `series`,
+            // que certains middlewares attendent pour un épisode.
+            val fresh = if (episodeCmd.isNotBlank()) {
+                repo.resolveEpisode(
+                    episodeCmd,
+                    episodeNumber,
+                    verify = false,
+                    plain = attempt == 2
+                )
+            } else {
+                ""
+            }
+            playUrl(fresh.ifBlank { currentUrl })
+        }
+        return true
+    }
+
+    /** Hôte du flux qui a échoué et code HTTP associé, pour diagnostic. */
+    private fun httpInfo(error: PlaybackException): Pair<String, Int> {
+        var host = ""
+        var code = httpStatus(error)
+        val cause = error.cause
+        if (cause is HttpDataSource.InvalidResponseCodeException) {
+            host = cause.dataSpec.uri.host.orEmpty()
+            if (code == 0) code = cause.responseCode
+        }
+        if (host.isBlank()) {
+            host = player?.currentMediaItem?.localConfiguration?.uri?.host.orEmpty()
+        }
+        return host to code
+    }
+
+    /** Code HTTP réel de l'erreur de lecture, pour diagnostiquer un refus du portail. */
+    private fun httpStatus(error: Throwable): Int {
+        var cause: Throwable? = error
+        var depth = 0
+        while (cause != null && depth < 10) {
+            if (cause is HttpDataSource.InvalidResponseCodeException) return cause.responseCode
+            cause = cause.cause
+            depth++
+        }
+        return 0
+    }
+
+    /**
+     * Bandeau technique du lecteur : résolution, débit vidéo, canaux et débit audio.
+     * Les valeurs viennent du flux réellement lu (débit estimé si le conteneur
+     * n'annonce pas de débit, cas fréquent en direct).
+     */
+    private fun updateMediaInfo() {
+        val exo = player ?: return
+        val video = exo.videoFormat
+        val audio = exo.audioFormat
+        val parts = ArrayList<String>(4)
+        if (video != null && video.width > 0 && video.height > 0) {
+            parts.add("${video.width}×${video.height}")
+        }
+        val videoBitrate = video?.bitrate?.takeIf { it > 0 }?.toLong() ?: estimatedBitsPerSec
+        if (videoBitrate > 0L) parts.add(formatBitrate(videoBitrate))
+        if (audio != null) {
+            audioLabel(audio.channelCount).takeIf { it.isNotBlank() }?.let { parts.add(it) }
+            if (audio.bitrate > 0) parts.add(formatBitrate(audio.bitrate.toLong()))
+        }
+        binding.mediaInfo.text = parts.joinToString("  ·  ")
+        binding.mediaInfo.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun formatBitrate(bitsPerSec: Long): String =
+        if (bitsPerSec >= 1_000_000L) {
+            String.format(Locale.FRANCE, "%.2f Mb/s", bitsPerSec / 1_000_000.0)
+        } else {
+            "${bitsPerSec / 1000L} kb/s"
+        }
+
+    private fun audioLabel(channels: Int): String = when (channels) {
+        0 -> ""
+        1 -> "Mono"
+        2 -> "Stéréo"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> "$channels canaux"
+    }
+
+    /** Lit la frequence d'images du flux video et l'applique a la surface. */
+    private fun updateVideoFrameRate() {
+        val rate = player?.videoFormat?.frameRate ?: 0f
+        if (rate > 0f) videoFrameRate = rate
+        applyVideoFrameRate()
+    }
+
+    /**
+     * Demande au compositeur/HDMI la frequence d'images du flux (Surface.setFrameRate,
+     * API 30+). Si le reglage est desactive, on revient au mode par defaut (0 Hz).
+     */
+    private fun applyVideoFrameRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val surface = (binding.playerView.videoSurfaceView as? SurfaceView)?.holder?.surface ?: return
+        if (!surface.isValid) return
+        val target = if (repo.store.autoFrameRate) videoFrameRate else 0f
+        if (target == appliedFrameRate) return
+        appliedFrameRate = target
+        surface.setFrameRate(target, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+    }
+
+    private fun selectSurroundTrack() {
+        val exo = player ?: return
+        val group = exo.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_AUDIO }
+            .maxByOrNull { candidate ->
+                val index = (0 until candidate.length).maxByOrNull { candidate.isTrackSupported(it) } ?: 0
+                val format = candidate.getTrackFormat(index)
+                format.channelCount
+            } ?: return
+        var best = 0
+        var bestChannels = 0
+        for (trackIndex in 0 until group.length) {
+            if (!group.isTrackSupported(trackIndex)) continue
+            val channels = group.getTrackFormat(trackIndex).channelCount
+            if (channels > bestChannels) {
+                bestChannels = channels
+                best = trackIndex
+            }
+        }
+        if (bestChannels >= 6) {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, best))
+                .build()
+        }
+    }
+
+    private fun setupDrawer() {
+        drawerAdapter = ChannelAdapter(
+            onClick = { row ->
+                val position = list.indexOfFirst { it.id == row.channel.id }
+                if (position >= 0) tune(position)
+                closeDrawer()
+            },
+            onLongClick = { row ->
+                ChannelOptions.show(
+                    activity = this,
+                    repo = repo,
+                    channel = row.channel,
+                    onWatch = {
+                        val position = list.indexOfFirst { it.id == row.channel.id }
+                        if (position >= 0) tune(position)
+                        closeDrawer()
+                    },
+                    onChanged = { applyDrawerFilter(binding.drawerSearch.text?.toString().orEmpty()) }
+                )
+            }
+        )
+        binding.drawerList.layoutManager = LinearLayoutManager(this)
+        binding.drawerList.adapter = drawerAdapter
+        binding.drawerSearch.doAfterTextChanged { text ->
+            applyDrawerFilter(text?.toString().orEmpty())
+        }
+    }
+
+    private fun setupOverlayButtons() {
+        binding.btnFavorite.setOnClickListener { toggleFavorite() }
+        binding.btnRew.setOnClickListener { seekBy(-repo.store.skipSec * 1000L) }
+        binding.btnFwd.setOnClickListener { seekBy(repo.store.skipSec * 1000L) }
+        binding.btnChannels.setOnClickListener {
+            if (drawerVisible) closeDrawer() else openDrawer()
+        }
+        binding.btnTracks.setOnClickListener { showTracksDialog() }
+        binding.btnFormat.setOnClickListener { cycleResizeMode() }
+        binding.btnReplay.setOnClickListener { showReplayDialog() }
+        binding.btnRecord.setOnClickListener { toggleRecording() }
+        binding.btnGuide.setOnClickListener { openGuide() }
+        binding.btnSearchPlayer.setOnClickListener {
+            openDrawer()
+            binding.drawerSearch.requestFocus()
+        }
+        binding.btnRecordings.setOnClickListener {
+            startActivity(Intent(this, RecordingsActivity::class.java))
+        }
+        binding.btnMulti.setOnClickListener {
+            startActivity(Intent(this, MultiScreenActivity::class.java))
+        }
+        binding.btnPip.setOnClickListener { enterPip() }
+        binding.btnSleep.setOnClickListener { showSleepTimer() }
+        binding.btnSubtitles.setOnClickListener { toggleSubtitles() }
+        binding.btnOptions.setOnClickListener { showChannelOptions() }
+        binding.btnSettingsP.setOnClickListener {
+            startActivity(Intent(this, PreferencesActivity::class.java))
+        }
+    }
+
+    /** Barre rapide de TiviMate : OK en lecture affiche Pause / Direct / Guide / Historique. */
+    private fun setupQuickMenu() {
+        binding.btnQuickPause.setOnClickListener { togglePause() }
+        binding.btnQuickLive.setOnClickListener { playLive() }
+        binding.btnQuickGuide.setOnClickListener {
+            hideMenus()
+            openGuide()
+        }
+        binding.btnQuickHistory.setOnClickListener {
+            hideMenus()
+            openDrawer(recents = true)
+        }
+        binding.btnQuickMore.setOnClickListener {
+            hideMenus()
+            showOverlay()
+            binding.btnOptions.requestFocus()
+        }
+    }
+
+    /**
+     * Barre d'avancement manipulable comme dans YouTube : on peut la faire glisser
+     * au doigt pour se déplacer dans un film ou un épisode. En direct, elle ne
+     * fait qu'afficher l'avancement du programme.
+     */
+    private fun setupSeekBar() {
+        seekThumb = binding.progress.thumb
+        // En direct la barre n'est qu'un indicateur : pas de curseur, pas de
+        // geste, pour ne pas laisser croire qu'elle est déplaçable.
+        if (!directMode) binding.progress.thumb = null
+        binding.progress.setOnTouchListener { _, _ -> !directMode }
+        binding.progress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, value: Int, fromUser: Boolean) {
+                if (!fromUser || !directMode) return
+                // Pendant le glissement on prévisualise la position ; le saut réel
+                // n'a lieu qu'au relâchement, comme dans YouTube.
+                val duration = player?.duration ?: 0L
+                binding.nowTime.text = if (duration > 0L) {
+                    "${formatDuration(value.toLong())} / ${formatDuration(duration)}"
+                } else {
+                    formatDuration(value.toLong())
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar) {
+                if (!directMode) return
+                progressTracking = true
+                handler.removeCallbacks(hideOverlayRunnable)
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar) {
+                if (!directMode) return
+                player?.seekTo(seekBar.progress.toLong())
+                progressTracking = false
+                scheduleHideOverlay()
+            }
+        })
+    }
+
+    private fun togglePause() {
+        val exo = player ?: return
+        if (exo.isPlaying) exo.pause() else exo.play()
+        updateQuickLabels()
+        scheduleHideOverlay()
+    }
+
+    private fun updateQuickLabels() {
+        binding.btnQuickPause.text = getString(
+            if (player?.isPlaying == true) R.string.quick_pause else R.string.quick_resume
+        )
+    }
+
+    /** Revenir au direct (quitte le replay en cours). */
+    private fun playLive() {
+        val channel = current ?: return
+        catchupProgram = null
+        hideMenus()
+        lifecycleScope.launch {
+            val url = repo.streamUrl(channel)
+            playUrl(url)
+            updateProgramInfo()
+            binding.channelMeta.text = "${channel.group} · ${index + 1}/${list.size}"
+        }
+    }
+
+    private fun showQuick() {
+        if (directMode) {
+            showOverlay()
+            return
+        }
+        quickVisible = true
+        binding.overlay.visibility = View.GONE
+        overlayVisible = false
+        binding.quickBar.visibility = View.VISIBLE
+        updateQuickLabels()
+        binding.btnQuickPause.requestFocus()
+        scheduleHideOverlay()
+    }
+
+    /** Ferme les menus rapide et complet, puis rend le focus à la vidéo. */
+    private fun hideMenus() {
+        overlayVisible = false
+        quickVisible = false
+        binding.overlay.visibility = View.GONE
+        binding.quickBar.visibility = View.GONE
+        handler.removeCallbacks(hideOverlayRunnable)
+        binding.root.requestFocus()
+    }
+
+    private fun toggleQuick() {
+        if (quickVisible) hideMenus() else showQuick()
+    }
+
+    private fun isQuickFocused(): Boolean {
+        var view: View? = currentFocus ?: return false
+        while (view != null) {
+            if (view === binding.quickBar) return true
+            view = view.parent as? View
+        }
+        return false
+    }
+
+    /** Décodeur effectif : celui réglé pour la chaîne, sinon le réglage global. */
+    private fun modeFor(channel: Channel?, audio: Boolean): String = when {
+        channel == null -> if (audio) repo.store.audioDecoder else repo.store.videoDecoder
+        audio -> repo.store.audioDecoderFor(channel.id)
+        else -> repo.store.videoDecoderFor(channel.id)
+    }
+
+    /** Recrée le lecteur si la chaîne impose un autre décodeur que celui en place. */
+    private fun syncDecoders() {
+        val channel = current ?: return
+        if (modeFor(channel, false) == builtVideoMode &&
+            modeFor(channel, true) == builtAudioMode
+        ) {
+            return
+        }
+        player?.release()
+        player = null
+        setupPlayer()
+    }
+
+    private fun enterDirectMode(title: String) {
+        current = null
+        binding.channelName.text = title.ifBlank { getString(R.string.play) }
+        binding.channelMeta.text = ""
+        binding.channelLogo.visibility = View.GONE
+        binding.nowTitle.visibility = View.VISIBLE
+        binding.nowTitle.text = title
+        binding.nowTime.visibility = View.VISIBLE
+        binding.progress.visibility = View.VISIBLE
+        binding.progress.max = 1000
+        binding.progress.progress = 0
+        binding.progress.thumb = seekThumb
+        binding.nextTitle.visibility = View.GONE
+        binding.hint.text = getString(R.string.player_hint_vod)
+        binding.btnRew.visibility = View.VISIBLE
+        binding.btnFwd.visibility = View.VISIBLE
+        binding.btnReplay.visibility = View.GONE
+        binding.btnRecord.visibility = View.GONE
+        binding.btnFavorite.visibility = View.GONE
+        binding.btnChannels.visibility = View.GONE
+        binding.btnGuide.visibility = View.GONE
+        binding.btnSearchPlayer.visibility = View.GONE
+        binding.btnOptions.visibility = View.GONE
+        binding.btnMulti.visibility = View.GONE
+    }
+
+    private fun leaveDirectMode() {
+        directMode = false
+        binding.hint.text = getString(R.string.player_hint)
+        binding.btnRew.visibility = View.GONE
+        binding.btnFwd.visibility = View.GONE
+        binding.channelLogo.visibility = View.VISIBLE
+        binding.nowTitle.visibility = View.VISIBLE
+        binding.nowTime.visibility = View.VISIBLE
+        binding.progress.visibility = View.VISIBLE
+        binding.progress.max = 1000
+        binding.progress.progress = 0
+        binding.progress.thumb = null
+        binding.nextTitle.visibility = View.VISIBLE
+        binding.btnReplay.visibility = View.VISIBLE
+        binding.btnRecord.visibility = View.VISIBLE
+        binding.btnFavorite.visibility = View.VISIBLE
+        binding.btnChannels.visibility = View.VISIBLE
+        binding.btnGuide.visibility = View.VISIBLE
+        binding.btnSearchPlayer.visibility = View.VISIBLE
+        binding.btnOptions.visibility = View.VISIBLE
+        binding.btnMulti.visibility = View.VISIBLE
+    }
+
+    private fun playUrl(url: String) {
+        currentUrl = url
+        binding.errorText.visibility = View.GONE
+        val item = MediaItem.Builder().setUri(url).build()
+        player?.let { exo ->
+            exo.setMediaItem(item)
+            exo.prepare()
+            exo.playWhenReady = true
+        }
+    }
+
+    private fun tune(position: Int, showZap: Boolean = true) {
+        if (list.isEmpty()) return
+        if (directMode) leaveDirectMode()
+        authAttempts = 0
+        hideMenus()
+        commitWatchTime()
+        catchupProgram = null
+        index = ((position % list.size) + list.size) % list.size
+        val channel = list[index]
+        current = channel
+        repo.addRecent(channel.id)
+        syncDecoders()
+
+        binding.channelName.text = repo.displayName(channel)
+        binding.channelMeta.text = "${channel.group} · ${index + 1}/${list.size}"
+        binding.channelLogo.load(channel.logo.takeIf { it.isNotBlank() }) {
+            placeholder(R.drawable.bg_logo)
+            error(R.drawable.bg_logo)
+        }
+
+        updateFavoriteButton()
+        updateProgramInfo()
+        startWatchTimer()
+        if (showZap) flashZap(channel)
+
+        val external = repo.store.externalPlayer || repo.store.groupPref(channel.group).external
+        if (external) {
+            lifecycleScope.launch {
+                val url = repo.streamUrl(channel)
+                if (current?.id != channel.id) return@launch
+                openExternalPlayer(this@PlayerActivity, url, channel.name)
+                finish()
+            }
+            return
+        }
+        val token = ++playToken
+        lifecycleScope.launch {
+            val url = repo.streamUrl(channel)
+            if (token != playToken) return@launch
+            playUrl(url)
+        }
+    }
+
+    private fun flashZap(channel: Channel) {
+        val name = repo.displayName(channel)
+        val label = if (channel.number > 0) "${channel.number}   $name" else name
+        binding.zapBadge.text = label
+        binding.zapBadge.visibility = View.VISIBLE
+        handler.removeCallbacks(hideZapRunnable)
+        handler.postDelayed(hideZapRunnable, 2000L)
+    }
+
+    private fun zap(delta: Int) {
+        if (list.isEmpty()) return
+        val target = index + delta
+        val channel = list[((target % list.size) + list.size) % list.size]
+        if (repo.isLocked(channel)) {
+            Parental.gate(this, repo, channel) { tune(target) }
+            return
+        }
+        tune(target)
+    }
+
+    private fun updateFavoriteButton() {
+        val channel = current ?: return
+        val favorite = repo.isFavorite(channel.id)
+        binding.btnFavorite.text = if (favorite) "★ Favori" else "Favori"
+        binding.btnFavorite.setTextColor(
+            if (favorite) getColorCompat(R.color.accent) else getColorCompat(R.color.text)
+        )
+    }
+
+    private fun getColorCompat(id: Int): Int =
+        androidx.core.content.ContextCompat.getColor(this, id)
+
+    private fun toggleFavorite() {
+        val channel = current ?: return
+        val added = repo.toggleFavorite(channel.id)
+        updateFavoriteButton()
+        Toast.makeText(
+            this,
+            if (added) "Ajouté aux favoris" else "Retiré des favoris",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun updateProgramInfo() {
+        if (directMode) return
+        val channel = current ?: return
+        val replay = catchupProgram
+        if (replay != null) {
+            binding.nowTitle.text = replay.title
+            binding.nowTime.text = "${formatTime(replay.start)} - ${formatTime(replay.stop)}"
+            binding.progress.progress =
+                (progressOf(replay.start, replay.stop, System.currentTimeMillis()) * 1000).toInt()
+            binding.nextTitle.text = "Replay · ↑/↓ pour revenir au direct"
+            return
+        }
+        val (now, next) = repo.nowNext(channel)
+        binding.nowTitle.text = now?.title ?: getString(R.string.no_program)
+        binding.nowTime.text =
+            if (now != null) "${formatTime(now.start)} - ${formatTime(now.stop)}" else ""
+        binding.progress.progress =
+            if (now != null) (progressOf(now.start, now.stop, System.currentTimeMillis()) * 1000).toInt()
+            else 0
+        binding.nextTitle.text =
+            if (next != null) "Ensuite · ${formatTime(next.start)}  ${next.title}"
+            else ""
+    }
+
+    private fun updateRecordButton() {
+        if (directMode) return
+        val active = repo.store.activeRecPath.isNotBlank()
+        binding.btnRecord.text = if (active) "■ Arrêter" else "● Enregistrer"
+    }
+
+    private fun toggleRecording() {
+        if (repo.store.activeRecPath.isNotBlank() || RecordingService.running) {
+            RecordingService.stop(this)
+            Toast.makeText(this, R.string.recording_stopped, Toast.LENGTH_SHORT).show()
+            handler.postDelayed({ updateRecordButton() }, 600L)
+            return
+        }
+        val channel = current ?: return
+        lifecycleScope.launch {
+            val url = repo.streamUrl(channel)
+            RecordingService.start(this@PlayerActivity, url, channel.name)
+            Toast.makeText(this@PlayerActivity, R.string.recording_started, Toast.LENGTH_SHORT)
+                .show()
+        }
+        handler.postDelayed({ updateRecordButton() }, 800L)
+    }
+
+    private fun showReplayDialog() {
+        val channel = current ?: return
+        if (!Catchup.available(channel)) {
+            Toast.makeText(this, R.string.replay_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val past = repo.programsFor(channel)
+            .filter { it.stop <= now + 60_000L }
+            .takeLast(14)
+            .reversed()
+        if (past.isEmpty()) {
+            Toast.makeText(this, R.string.replay_no_program, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = past.map { "${formatTime(it.start)}  ${it.title}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.replay_title))
+            .setItems(labels) { _, which -> playCatchup(past[which]) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun playCatchup(program: Program) {
+        val channel = current ?: return
+        val url = repo.catchupUrl(channel, program)
+        if (url.isNullOrBlank()) {
+            Toast.makeText(this, R.string.replay_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        catchupProgram = program
+        binding.channelMeta.text = "Replay · ${channel.group}"
+        playUrl(url)
+        updateProgramInfo()
+        hideMenus()
+    }
+
+    private fun showOverlay() {
+        overlayVisible = true
+        quickVisible = false
+        binding.quickBar.visibility = View.GONE
+        binding.overlay.visibility = View.VISIBLE
+        binding.root.requestFocus()
+        scheduleHideOverlay()
+    }
+
+    private fun toggleOverlay() {
+        if (overlayVisible) hideMenus() else showOverlay()
+    }
+
+    private fun scheduleHideOverlay() {
+        handler.removeCallbacks(hideOverlayRunnable)
+        handler.postDelayed(hideOverlayRunnable, OVERLAY_TIMEOUT)
+    }
+
+    private fun isOverlayButtonFocused(): Boolean {
+        val focus = currentFocus ?: return false
+        return focus.id != R.id.root && focus.id != R.id.overlay
+    }
+
+    /** Pose le focus sur le premier bouton visible du menu (lecture ou film). */
+    private fun focusOverlayActions() {
+        val buttons = arrayOf(
+            binding.btnRew,
+            binding.btnFavorite,
+            binding.btnChannels,
+            binding.btnTracks,
+            binding.btnOptions
+        )
+        for (button in buttons) {
+            if (button.visibility == View.VISIBLE && button.requestFocus()) return
+        }
+    }
+
+    private fun openDrawer(recents: Boolean = false) {
+        if (list.isEmpty()) {
+            Toast.makeText(this, R.string.no_channels, Toast.LENGTH_SHORT).show()
+            return
+        }
+        drawerVisible = true
+        drawerRecents = recents
+        hideMenus()
+        drawerAll = if (recents) recentChannels() else list
+        binding.drawerTitle.text = getString(
+            if (recents) R.string.quick_history else R.string.channels
+        )
+        binding.drawerSearch.setText("")
+        applyDrawerFilter("")
+        binding.drawer.visibility = View.VISIBLE
+        binding.drawerList.requestFocus()
+    }
+
+    /** Chaînes regardées récemment, dans l'ordre de l'historique. */
+    private fun recentChannels(): List<Channel> {
+        val byId = list.associateBy { it.id }
+        val recents = repo.store.recents.mapNotNull { byId[it] }
+        return recents.ifEmpty { list }
+    }
+
+    private fun applyDrawerFilter(query: String) {
+        val rows = if (query.isBlank()) {
+            drawerAll
+        } else {
+            val needle = normalizeName(query)
+            drawerAll.filter { normalizeName(repo.displayName(it)).contains(needle) }
+        }
+        drawerAdapter.submit(
+            rows.map { channel ->
+                val info = if (repo.isLocked(channel)) "🔒" else channel.group
+                ChannelRow(channel, info, repo.isFavorite(channel.id), repo.displayName(channel))
+            }
+        )
+    }
+
+    private fun closeDrawer() {
+        drawerVisible = false
+        drawerRecents = false
+        binding.drawer.visibility = View.GONE
+        // La lecture reprend sans faire réapparaître de menu.
+        binding.root.requestFocus()
+    }
+
+    private fun openGuide() {
+        val groupKey = current?.let { "g:${it.group}" } ?: listKey
+        startActivity(
+            Intent(this, GuideActivity::class.java)
+                .putExtra(GuideActivity.EXTRA_GROUP, groupKey)
+        )
+    }
+
+    private fun showChannelOptions() {
+        val channel = current ?: return
+        ChannelOptions.show(
+            activity = this,
+            repo = repo,
+            channel = channel,
+            onWatch = { },
+            onChanged = {
+                updateFavoriteButton()
+                updateProgramInfo()
+                updateRecordButton()
+                if (repo.store.hiddenChannels.contains(channel.id)) finish()
+            }
+        )
+    }
+
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            Toast.makeText(this, "Mini-player indisponible sur cette version d'Android", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .build()
+        pipMode = true
+        val ok = runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
+        if (!ok) {
+            pipMode = false
+            Toast.makeText(this, "Mini-player non pris en charge par l'appareil", Toast.LENGTH_SHORT).show()
+        } else {
+            player?.play()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipMode = isInPictureInPictureMode
+        binding.overlay.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        if (isInPictureInPictureMode) {
+            overlayVisible = false
+            binding.zapBadge.visibility = View.GONE
+        } else {
+            showOverlay()
+        }
+    }
+
+    private fun showSleepTimer() {
+        val labels = arrayOf("Désactivé", "15 min", "30 min", "45 min", "60 min", "90 min", "120 min")
+        val minutes = intArrayOf(0, 15, 30, 45, 60, 90, 120)
+        AlertDialog.Builder(this)
+            .setTitle("Minuteur de mise en veille")
+            .setItems(labels) { _, which ->
+                handler.removeCallbacks(sleepRunnable)
+                val value = minutes[which]
+                if (value > 0) {
+                    handler.postDelayed(sleepRunnable, value * 60_000L)
+                    Toast.makeText(this, "Mise en veille dans $value min", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Minuteur annulé", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun toggleSubtitles() {
+        subtitlesEnabled = !subtitlesEnabled
+        val exo = player ?: return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+            .build()
+        Toast.makeText(
+            this,
+            if (subtitlesEnabled) "Sous-titres activés" else "Sous-titres désactivés",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun showTracksDialog() {
+        val exo = player ?: return
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+
+        val audioGroups = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        audioGroups.forEach { group ->
+            for (trackIndex in 0 until group.length) {
+                if (!group.isTrackSupported(trackIndex)) continue
+                labels.add("Audio · ${trackLabel(group.getTrackFormat(trackIndex), trackIndex)}")
+                actions.add {
+                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                        .build()
+                }
+            }
+        }
+
+        val textGroups = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        labels.add("Sous-titres · Désactivés")
+        actions.add {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
+        textGroups.forEach { group ->
+            for (trackIndex in 0 until group.length) {
+                if (!group.isTrackSupported(trackIndex)) continue
+                labels.add("Sous-titres · ${trackLabel(group.getTrackFormat(trackIndex), trackIndex)}")
+                actions.add {
+                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                        .build()
+                }
+            }
+        }
+
+        if (labels.isEmpty()) {
+            Toast.makeText(this, R.string.tracks_none, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.tracks)
+            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun trackLabel(format: Format, index: Int): String =
+        format.label ?: format.language ?: "Piste ${index + 1}"
+
+    private fun cycleResizeMode() {
+        resizeIndex = (resizeIndex + 1) % resizeModes.size
+        binding.playerView.resizeMode = resizeModes[resizeIndex]
+        repo.store.resizeMode = resizeIndex
+        Toast.makeText(this, resizeLabels[resizeIndex], Toast.LENGTH_SHORT).show()
+    }
+
+    private fun appendNumber(digit: String) {
+        numberBuffer += digit
+        binding.zapBadge.text = numberBuffer
+        binding.zapBadge.visibility = View.VISIBLE
+        handler.removeCallbacks(hideZapRunnable)
+        handler.removeCallbacks(numberAction)
+        handler.postDelayed(numberAction, 1800L)
+    }
+
+    /**
+     * Pas de déplacement d'une pression : un appui bref avance de [Store.skipSec],
+     * et maintenir la touche accélère progressivement (comme YouTube).
+     */
+    private fun seekStep(repeat: Int): Long {
+        val base = repo.store.skipSec.coerceIn(5, 120).toLong()
+        val factor = when {
+            repeat >= 24 -> 12
+            repeat >= 12 -> 6
+            repeat >= 4 -> 3
+            else -> 1
+        }
+        return base * factor * 1000L
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        val exo = player ?: return
+        val duration = exo.duration
+        var position = (exo.currentPosition + deltaMs).coerceAtLeast(0L)
+        if (duration > 0L) position = position.coerceAtMost(duration)
+        exo.seekTo(position)
+        updateDirectProgress()
+        showSeekBadge(position, duration, deltaMs)
+        scheduleHideOverlay()
+    }
+
+    /** HUD de déplacement : position visée et pas appliqué (⏪ 10 s, ⏩ 1 min…). */
+    private fun showSeekBadge(position: Long, duration: Long, deltaMs: Long) {
+        val amount = abs(deltaMs) / 1000L
+        val label = if (amount >= 60L) "${amount / 60L} min" else "$amount s"
+        val direction = if (deltaMs >= 0L) "⏩" else "⏪"
+        binding.zapBadge.text = buildString {
+            append(formatDuration(position))
+            if (duration > 0L) append(" / ${formatDuration(duration)}")
+            append("\n$direction $label")
+        }
+        binding.zapBadge.visibility = View.VISIBLE
+        handler.removeCallbacks(hideZapRunnable)
+        handler.postDelayed(hideZapRunnable, 1200L)
+    }
+
+    /** Barre de progression et compteur temps pour un film ou un épisode. */
+    private fun updateDirectProgress() {
+        val exo = player ?: return
+        val position = exo.currentPosition.coerceAtLeast(0L)
+        val duration = exo.duration
+        if (!progressTracking) {
+            if (duration > 0L) {
+                val max = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (binding.progress.max != max) binding.progress.max = max
+                binding.progress.progress = position.coerceAtMost(max.toLong()).toInt()
+            } else {
+                if (binding.progress.max != 1000) binding.progress.max = 1000
+                binding.progress.progress = 0
+            }
+            binding.nowTime.text = if (duration > 0L) {
+                "${formatDuration(position)} / ${formatDuration(duration)}"
+            } else {
+                formatDuration(position)
+            }
+        }
+    }
+
+    /** Mémorise la position pour que « Reprendre la lecture » reprenne vraiment. */
+    private fun saveVodPosition() {
+        if (!directMode || vodId.isBlank()) return
+        val exo = player ?: return
+        val position = exo.currentPosition
+        val duration = exo.duration
+        when {
+            duration > 0L && position >= duration - 15_000L ->
+                repo.store.setVodPosition(vodId, 0L)
+            position > 20_000L -> repo.store.setVodPosition(vodId, position)
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            when {
+                drawerVisible -> closeDrawer()
+                overlayVisible || quickVisible -> hideMenus()
+                else -> finish()
+            }
+            return true
+        }
+
+        // Menus du lecteur : depuis la vidéo, ↓/↑ amène le focus sur les boutons
+        // (la racine occupant tout l'écran, les flèches ne trouvaient aucune cible
+        // et le menu restait inaccessible) ; depuis les boutons, ↑ revient à la vidéo.
+        if (overlayVisible && !quickVisible && !drawerVisible) {
+            if (!isOverlayButtonFocused() &&
+                (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_DPAD_UP)
+            ) {
+                focusOverlayActions()
+                return true
+            }
+            if (isOverlayButtonFocused() && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                binding.root.requestFocus()
+                scheduleHideOverlay()
+                return true
+            }
+        }
+
+        if (!isOverlayButtonFocused() && !drawerVisible) {
+            val repeat = event?.repeatCount ?: 0
+            val step = seekStep(repeat)
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (!overlayVisible && !directMode && repo.store.zapUpDown) {
+                        zap(-1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (!overlayVisible && !directMode && repo.store.zapUpDown) {
+                        zap(1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    if (directMode) {
+                        seekBy(-step)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    if (directMode) {
+                        seekBy(step)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    toggleOverlay()
+                    return true
+                }
+                KeyEvent.KEYCODE_MENU -> {
+                    if (repo.store.menuOpensGuide) openGuide() else openDrawer()
+                    return true
+                }
+            }
+            if (!directMode && repo.store.numericZap &&
+                keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9
+            ) {
+                appendNumber((keyCode - KeyEvent.KEYCODE_0).toString())
+                return true
+            }
+        }
+
+        if (overlayVisible || quickVisible) scheduleHideOverlay()
+        return super.onKeyDown(keyCode, event)
+    }
+}

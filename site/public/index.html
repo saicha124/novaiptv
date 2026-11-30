@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NovaTV 2.10.3 — Téléchargement</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    background: radial-gradient(circle at 15% 0%, #3a1220 0%, #12070d 40%, #08090d 75%);
+    color: #ffffff;
+    display: flex; align-items: center; justify-content: center;
+    padding: 32px 20px;
+  }
+  main {
+    width: 100%; max-width: 560px;
+    background: rgba(255,255,255,0.045);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 20px;
+    padding: 34px 30px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.5);
+  }
+  .badge {
+    display: inline-block; font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+    color: #ff7a8f; border: 1px solid rgba(255,51,85,.45);
+    border-radius: 999px; padding: 5px 12px; margin-bottom: 18px;
+  }
+  h1 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.02em; }
+  p.lead { color: #a6acba; margin: 0 0 20px; line-height: 1.55; }
+  a.dl {
+    display: block; text-align: center; text-decoration: none;
+    background: linear-gradient(135deg, #ff3355, #ff7a45);
+    color: #fff; font-weight: 700; font-size: 17px;
+    padding: 16px 20px; border-radius: 999px;
+    box-shadow: 0 10px 26px rgba(255,51,85,.35);
+  }
+  a.dl:hover { filter: brightness(1.08); }
+  a.dl.alt {
+    margin-top: 12px; font-size: 15px; padding: 13px 18px;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: none; color: #e7ecf5; font-weight: 600;
+  }
+  a.dl.alt:hover { background: rgba(255,255,255,0.12); filter: none; }
+  .meta {
+    margin-top: 14px; font-size: 13px; color: #93a2ba;
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .1em; color: #7f8da5; margin: 30px 0 10px; }
+  ol, ul { margin: 0; padding-left: 20px; color: #c3cddd; line-height: 1.75; font-size: 14.5px; }
+  code {
+    background: rgba(255,255,255,.07); padding: 2px 6px; border-radius: 6px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px;
+  }
+  .hash { margin-top: 22px; font-size: 11.5px; color: #6f7d93; word-break: break-all; line-height: 1.6; }
+</style>
+</head>
+<body>
+<main>
+  <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
+  <h1>NovaTV 2.10.4</h1>
+  <p class="lead">versionCode 57, minSdk 21, cible Android 14. Cette version range les colonnes de l’onglet TV à mesure que l’on avance : choisir une catégorie replie le menu principal, choisir une chaîne replie aussi la colonne des catégories, et le bouton Retour les rouvre dans l’ordre inverse — catégories d’abord, menu ensuite, puis la question de fermeture.</p>
+
+  <a class="dl" href="/NovaTV-2.10.4.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.4.apk</span><span>8 885 955 octets</span></div>
+
+  <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>273 950 octets · 185 fichiers</span></div>
+
+  <h2>Installer sur la Mi Box S</h2>
+  <ol>
+    <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.4.apk</code></li>
+    <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
+  </ol>
+
+  <h2>Nouveautés 2.10.4</h2>
+  <ul>
+    <li><strong>Choisir une catégorie range le menu principal.</strong> La colonne des destinations (Accueil, En direct, Guide, Films…) disparaît dès qu’une catégorie est sélectionnée : la liste des chaînes et l’aperçu gagnent toute la largeur restante.</li>
+    <li><strong>Choisir une chaîne range aussi les catégories.</strong> Une pression sur OK sur une chaîne replie la colonne des catégories ; au retour de la lecture, la liste des chaînes occupe donc tout l’écran.</li>
+    <li><strong>Le retour rouvre dans l’ordre inverse.</strong> Retour rouvre d’abord les catégories, un second retour ramène le menu principal, et le suivant pose la question de fermeture. Le repli est piloté par un niveau explicite : le rafraîchissement périodique de la liste ne rouvre plus une colonne rangée, et l’accueil garde toujours son menu.</li>
+  </ul>
+
+  <h2>Nouveautés 2.10.3</h2>
+  <ul>
+    <li><strong>Colonne des catégories stable.</strong> Sélectionner une catégorie ou naviguer dans la liste des chaînes avec la télécommande ne fait plus disparaître la colonne des catégories ni le menu ; elle reste affichée et réapparaît sans avoir à appuyer sur Retour.</li>
+    <li><strong>Revue du mini-player.</strong> La détection d’écran (<code>Screen.fitsPreview</code>) repose sur la largeur courante (700 dp et plus) et non sur la plus petite largeur, donc le panneau apparaît sur un téléphone en paysage (Galaxy S23 Ultra) et reste masqué en portrait. Aucun chemin (survol, retour sur l’onglet, URL arrivée après coup) ne crée de lecteur quand l’option « Aperçu vidéo dans l’onglet TV » est décochée ; le panneau garde le cadre, le logo, le nom, les horaires et la description.</li>
+  </ul>
+
+  <h2>Nouveautés 2.10.2</h2>
+  <ul>
+    <li><strong>Mini-player sur téléphone.</strong> Le panneau d’aperçu s’affiche maintenant sur un téléphone tenu en paysage (Galaxy S23 Ultra), et non plus seulement sur une box qui s’annonce Android TV : la condition portait sur la plus petite largeur de l’écran, qui reste d’environ 410 dp sur un téléphone même en paysage. Elle porte désormais sur la largeur courante (700 dp et plus), donc le panneau apparaît en paysage et reste masqué en portrait, où il n’y a pas la place.</li>
+    <li><strong>Option valable partout.</strong> « Aperçu vidéo dans l’onglet TV » (Réglages → Télévision) coupe la vidéo sur téléphone comme sur box ; le panneau garde le cadre, le logo, le nom de la chaîne, les horaires et la description.</li>
+    <li><strong>Code simplifié.</strong> Un seul chemin coupe l’aperçu (message, chargement d’URL annulé, lecteur relâché) au lieu de trois copies : pause, option décochée et chaîne verrouillée. Aucun chemin ne peut plus créer un lecteur quand l’option est décochée : ni le survol, ni le retour sur l’onglet, ni l’URL qui arrive après coup.</li>
+  </ul>
+
+  <h2>Nouveautés 2.10.1</h2>
+  <ul>
+    <li><strong>Mini-player désactivable.</strong> Nouvelle case <strong>Réglages → Télévision → « Aperçu vidéo dans l’onglet TV »</strong>. Décochez-la si la box rame : aucun flux n’est ouvert, plus de décodeur occupé ni de saccades, mais le panneau reste en place avec le cadre, le logo, le nom de la chaîne, les horaires et la description du programme en cours. La case s’applique aussitôt, sans recharger la playlist.</li>
+    <li><strong>Panneau plus fiable.</strong> En plus du mode TV, la largeur de l’écran (600 dp et plus) suffit maintenant à afficher l’aperçu : une box qui ne se déclare pas Android TV montre quand même le panneau à droite de la liste.</li>
+    <li>Reprend 2.10.0 : menu d’appui long qui reste ouvert, focus visible sur les affiches, catégories qui redeviennent blanches, boutons du lecteur atteignables à la télécommande, mini-player avec description.</li>
+  </ul>
+
+  <h2>Nouveautés 2.10.0</h2>
+  <ul>
+    <li><strong>Mini-player dans l’onglet TV.</strong> La chaîne survolée s’affiche à droite dans un petit lecteur muet, avec son logo, le titre et la description du programme en cours, les horaires et une barre d’avancement, comme dans TiviMate. La vidéo démarre après un court temps d’arrêt sur la ligne, et le décodeur est libéré avant toute lecture plein écran.</li>
+    <li><strong>Le menu d’appui long reste ouvert.</strong> Le menu n’est plus ouvert pendant que OK est encore enfoncé : il s’ouvre au relâchement, donc il n’est plus refermé aussitôt par la fin de la pression. Vaut pour les chaînes, les vignettes de l’accueil, les catégories et le guide.</li>
+    <li><strong>On voit sur quel film on est.</strong> Le liseré de focus des affiches était caché par l’image : il est maintenant visible autour de chaque affiche, et épaissi partout ailleurs.</li>
+    <li><strong>Les catégories ne restent plus rouges.</strong> Seule la catégorie sélectionnée est rouge ; les autres repassent en blanc dès que le focus les quitte.</li>
+    <li><strong>Menus du lecteur accessibles à la télécommande.</strong> En lecture, OK affiche les infos ; flèche bas amène le focus sur les boutons (⏪, ⏩, pistes, options…), flèche haut revient à la vidéo. Les flèches gauche/droite continuent d’avancer et reculer dans les films.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.23</h2>
+  <ul>
+    <li><strong>Le bandeau défile vraiment.</strong> Passer d’une ligne à l’autre amène la ligne visée en haut de la page : dès la première descente, « À l’affiche » sort de l’écran, et il revient quand on remonte sur lui. Le défilement ne dépend plus du comportement implicite de la liste.</li>
+    <li><strong>Un seul adaptateur pour l’accueil.</strong> Le bandeau est devenu un élément comme un autre de la liste : plus de second adaptateur à assembler, un seul endroit qui décide de ce qui s’affiche.</li>
+    <li><strong>Rien ne régresse.</strong> Le premier focus va au bandeau une seule fois au démarrage, sinon à la première vignette ; les rails films ne gardent que le français, et sans marqueur VF/FR le catalogue entier reste affiché ; l’écran « aucun contenu » ne s’affiche que sans aucune rangée ni bandeau.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.22</h2>
+  <ul>
+    <li><strong>Le bandeau ne reste plus figé en haut.</strong> « À l’affiche » est devenu la première ligne de la liste : bandeau, puis rangées. En descendant dans l’accueil, il défile avec les rails et ne s’affiche donc qu’au début de la page.</li>
+    <li><strong>Plus jamais d’accueil vide à cause du filtre.</strong> Si le portail ne marque aucun film VF/VOSTFR/FR, le filtre ne retire plus rien : bandeau et rails films gardent tout le catalogue au lieu de disparaître.</li>
+    <li><strong>Un seul film en tête, une seule fois le focus.</strong> Au lancement, le bandeau reçoit le focus s’il est là ; sinon, et à chaque retour sur l’accueil, c’est la première vignette. Si le bandeau n’est pas encore posé, le focus retombe proprement sur la première carte.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.21</h2>
+  <ul>
+    <li><strong>Le bandeau ne vole plus le focus.</strong> Au lancement, « À l’affiche » est le premier élément focalisé ; dès qu’on revient à l’accueil, c’est la première vignette, comme avant. Le bandeau ne reprend le focus qu’une seule fois par démarrage, et seulement si vous n’avez pas déjà navigué.</li>
+    <li><strong>Films en français uniquement.</strong> Le bandeau, « Films récents », « Reprendre la lecture » et « Films par catégorie » ne gardent que les titres marqués VF, VFF, VOSTFR, FRENCH, FRANÇAIS ou FR dans leur nom ou leur catégorie.</li>
+    <li><strong>Plus de fausse description.</strong> Quand le portail ne fournit pas de résumé, le texte « Fiche détaillée non disponible pour cette source » n’apparaît plus : le bandeau et la fiche restent avec le titre, l’année et la note.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.20</h2>
+  <ul>
+    <li><strong>« À l’affiche » : un seul film, avec sa description.</strong> La rangée est remplacée par un bandeau en haut de l’accueil : affiche, titre, année et note, puis le résumé du film sur trois lignes. Une pression sur OK ouvre la fiche complète.</li>
+    <li><strong>Un film différent à chaque démarrage.</strong> Le tirage se fait au lancement parmi les films du catalogue et évite le film proposé au démarrage précédent, mémorisé par profil.</li>
+    <li><strong>Description chargée sans bloquer l’accueil.</strong> Le bandeau apparaît immédiatement avec l’affiche, puis le résumé arrive depuis la fiche du portail ; s’il est absent, seul le titre reste.</li>
+    <li><strong>Télécommande.</strong> Le bandeau est le premier élément focalisé de l’accueil ; flèche bas passe à la première vignette, OK ouvre la fiche. Le rail du soir, lui, reste une rangée d’au moins trois chaînes.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.19</h2>
+  <ul>
+    <li><strong>Plus de rangée à vignette unique.</strong> Une rangée de l’accueil ne s’affiche qu’à partir de trois vignettes. « À l’affiche » attend donc trois films identifiés dans le guide ; sinon, elle bascule en entier sur une sélection du catalogue, sans jamais laisser une carte isolée.</li>
+    <li><strong>Pas de doublon avec « Films récents ».</strong> La sélection de repli puise dans les films du catalogue qui ne figurent pas déjà dans « Films récents », avec un tirage qui change chaque jour.</li>
+    <li><strong>Titre plus juste.</strong> La rangée du soir s’intitule « Chaînes françaises · ce soir » : après 23 h elle montre les émissions en cours, pas seulement celles de 21 h.</li>
+    <li><strong>Code simplifié.</strong> Une seule action « Toutes les chaînes » partagée par les rangées concernées, deux constantes pour le nombre de vignettes, plus de variable d’action temporaire ni de liste dupliquée.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.18</h2>
+  <ul>
+    <li><strong>Jamais une émission terminée.</strong> Une chaîne n'est retenue que si son programme de 21 h n'est pas fini. Une fois la soirée commencée, c'est l'émission en cours qui prend le relais, sinon la suivante si elle démarre dans les 30 minutes. Le rail est reconstruit au passage de chaque fin d'émission, sans attendre minuit ni un nouveau guide.</li>
+    <li><strong>Rail du soir enrichi.</strong> Chaque vignette affiche le type de programme lu dans la catégorie du guide — Film, Série, Sport, Documentaire, Jeunesse, Info ou Émission — puis les horaires et le titre.</li>
+    <li><strong>Rangée « À l'affiche ».</strong> Les films de la soirée relevés dans le guide sont proposés en tête de l'accueil (un appui ouvre la chaîne). Si le guide ne fournit aucune catégorie, un film du catalogue est proposé à la place, un par jour.</li>
+    <li><strong>Code allégé.</strong> Un seul parcours du guide par soirée, cache invalidé par la version du guide, le nombre de chaînes, le jour ou la fin d'une émission. Les triples temporaires, les doublons de filtrage et la seconde liste de vignettes ont disparu.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.17</h2>
+  <ul>
+    <li><strong>Rail du soir : tout nouveau guide invalide le cache.</strong> Chaque guide installé reçoit une version interne, incrémentée même quand le nombre de chaînes et la taille du guide ne changent pas. Le rail du soir est donc recalculé dès le remplacement de l'EPG, y compris après le guide court Stalker et au retour des réglages, au lieu de conserver les programmes de l'ancien guide.</li>
+    <li><strong>Programme de 21 h réellement vérifié.</strong> Une chaîne n'est retenue que si son programme couvre 21 h (début ≤ 21:00 &lt; fin). Si le guide laisse un trou, seule la prochaine émission commençant dans les 30 minutes est acceptée : une émission déjà terminée n'est plus affichée comme programme du soir. L'heure de début, l'heure de fin et le titre restent visibles sous la chaîne.</li>
+    <li><strong>Films et séries : deux rails distincts.</strong> Chaque rangée garde sa propre catégorie, son propre tirage et son propre bouton « Changer ». Le contenu est filtré par type avant affichage, et les en-têtes « Films » / « Séries » distinguent clairement les deux rails au lieu de les confondre.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.16</h2>
+  <ul>
+    <li><strong>Rails par catégorie factorisés.</strong> Films et séries utilisent désormais le même code : une seule logique de chargement, de rotation toutes les 15 minutes et de bouton « Changer ». Le rail reste affiché pendant le rechargement au lieu de disparaître, et une catégorie vide ou en erreur est remplacée par une autre au lieu de laisser un trou.</li>
+    <li><strong>Rail du soir : les programmes de 21 h.</strong> Les chaînes françaises sont retenues et classées selon leur programme de 21 h (heure de début la plus proche), et non selon leur numéro. Le rail se rafraîchit au rechargement du guide ou au changement de journée, sans être recalculé toutes les 15 minutes.</li>
+    <li><strong>Films et séries récents visibles.</strong> Les deux rangées comparent les millésimes même quand le portail renvoie une date complète ; l'année en cours passe en premier, puis les plus récentes. Les doublons de titre sont retirés et un titre sans année n'est plus éliminé. Sur les portails Stalker, l'aperçu charge plusieurs pages récentes au lieu d'une seule.</li>
+    <li><strong>Rails stables.</strong> Le tirage aléatoire ne change qu'à la rotation de 15 minutes ou après un choix de catégorie ; revenir des chaînes, des films, des séries ou des réglages ne le remélange plus.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.15</h2>
+  <ul>
+    <li><strong>Accueil : rail des chaînes françaises ce soir.</strong> Une nouvelle rangée présente les chaînes françaises qui diffusent un programme à partir de 21 h ce soir (ou demain si la soirée est passée), avec le titre du programme en sous-titre.</li>
+    <li><strong>Films récents : année en cours, sans doublon.</strong> La rangée « Films récents » ne garde que les films de l'année en cours et retire les doublons.</li>
+    <li><strong>Séries par catégorie.</strong> Comme pour les films, une rangée tire 20 séries d'une catégorie (Action, Comédie, etc.) avec le bouton « Changer » et une rotation toutes les 15 minutes.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.14</h2>
+  <ul>
+    <li><strong>Lecteur vidéo : animation propre.</strong> Le lecteur n'utilise plus le fondu court à 0,3 qui faisait clignoter la vidéo pendant la lecture : son propre fondu léger (0,85 → 1,0) est appliqué à l'ouverture et à la fermeture.</li>
+    <li><strong>Mesures de temps dans les journaux.</strong> Le journal Android (tag <code>NovaTV-Timing</code>) indique désormais le temps de relecture du cache disque, de construction de l'accueil et de retour d'un écran, pour repérer ce qui reste lent sur la Mi Box.</li>
+    <li><strong>Réglages : affichage par sections.</strong> La page des réglages regroupe désormais les entrées sous des titres de section (Contenu, Affichage et lecture, Contrôle, Système) pour une meilleure lisibilité.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.13</h2>
+  <ul>
+    <li><strong>Ouverture de l'accueil plus rapide.</strong> Les chaînes, le guide et les catalogues en cache sont désormais relus hors du fil principal : après le choix du profil, l'écran s'affiche puis se remplit, au lieu de rester figé pendant l'analyse des fichiers.</li>
+    <li><strong>Retour d'un écran plus rapide.</strong> Le rafraîchissement de l'accueil attend la fin de la transition, et il est sauté quand rien n'a changé (mêmes favoris, mêmes récents, même guide). Une liste de chaînes identique n'est plus reconstruite ni rechargée image par image.</li>
+    <li><strong>Catégories calculées une seule fois</strong> par rafraîchissement : le compte des chaînes et le tri des catégories ne sont plus refaits deux fois d'affilée.</li>
+    <li><strong>Transitions d'écran courtes</strong> (130 ms au lieu de l'animation système) : plus de temps d'attente perçu à l'ouverture d'une chaîne, des réglages ou du retour.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.12</h2>
+  <ul>
+    <li><strong>Télécommande web verrouillée après 5 codes faux.</strong> Le compteur est remis à zéro par une saisie correcte ; au cinquième échec, toute requête reçoit une page « Trop de codes incorrects » pendant 5 minutes, code juste compris. Les essais restants sont annoncés à chaque erreur.</li>
+    <li><strong>La télécommande s'arrête avec l'application.</strong> Dès qu'aucun écran de NovaTV n'est visible (retour à l'accueil, extinction), le serveur du port 8970 est fermé et le port libéré : plus aucune page accessible depuis le Wi-Fi tant que la télécommande n'est pas réactivée dans Playlists.</li>
+    <li>Corrige aussi un plantage possible au démarrage du serveur : le résolveur DoH est maintenant un objet explicite, compatible avec le client HTTP utilisé.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.11</h2>
+  <ul>
+    <li><strong>Anti-coupure, réglable.</strong> Réglages › Lecture : tampon de 30, 60, 90 ou 120 s ; priorité « Continuité » (attend d'avoir de la réserve avant de repartir) ou « Direct » (redémarre au plus vite) ; mode soirée à 0,90× pour absorber un serveur chargé ; qualité vidéo plafonnée à 1080p, 720p ou 480p ; reconnexion auto avec 3, 5, 10, 20 tentatives ou illimité, délai de 2 à 30 s qui s'allonge à chaque essai.</li>
+    <li><strong>Reconnexion dans le lecteur simple aussi.</strong> Une coupure affiche désormais « Lecture impossible · HTTP … · nouvelle tentative 2/5 dans 4 s », redemande un lien frais au portail Stalker et reprend la lecture toute seule. Une minute de lecture saine remet le compteur à zéro.</li>
+    <li><strong>Cache VOD de 800 Mo.</strong> Les films et épisodes déjà vus viennent du disque (éviction des plus anciens), donc moins de coupures et une reprise qui ne retélécharge pas le début. Le direct n'entre jamais dans ce cache. Activation et vidage du cache dans Lecture, avec la place occupée affichée.</li>
+    <li><strong>Sauvegarde des playlists.</strong> Dans Playlists › « Importer / Exporter » : JSON complet (M3U, Xtream, Stalker, guide, favoris, catégories masquées) et TXT d'une ligne par serveur, réimportables. Les doublons sont détectés au lieu d'être ajoutés deux fois.</li>
+    <li><strong>Télécommande web (port 8970).</strong> Une page mobile servie par la box permet d'ajouter un serveur M3U/Xtream/Stalker, d'activer ou de supprimer une playlist et de télécharger la sauvegarde, depuis le téléphone. Accès protégé par un code à 4 chiffres, écoute limitée au réseau local, arrêt depuis la télévision.</li>
+    <li><strong>DNS chiffré (DoH)</strong> en option dans Autres réglages : la résolution des portails passe par Cloudflare en HTTPS, avec repli automatique sur le DNS de la box si le réseau la bloque.</li>
+    <li>Conserve 2.9.10 : relance des tuiles du multi-écrans avec message au centre de l'image, et 2.9.9 : qualité du multi-écrans, fusion du guide, guide TV rapide, rail « Films par catégorie ».</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.10</h2>
+  <ul>
+    <li><strong>Plus d'abandon silencieux d'une tuile.</strong> Après trois relances, le multi-écrans laissait l'image figée sans le moindre message. Chaque tuile affiche maintenant son état au centre de l'image : « Image figée · tentative 2 dans 4 s », « Reconnexion… », « Flux interrompu · appui long pour changer de chaîne ». Le message disparaît dès que l'image repart.</li>
+    <li><strong>Délai qui s'allonge.</strong> Les relances ne se succèdent plus à la seconde : 2 s, puis 4, 8, 16 et 30 s au maximum entre deux essais, pour ne pas marteler le portail et laisser le temps au serveur de se remettre. Une lecture saine pendant une minute remet le compteur à zéro, donc un incident isolé ne fait pas grimper le délai pour toute la séance.</li>
+    <li><strong>Réglable, comme demandé.</strong> Réglages › Lecture : « Reconnexion auto des tuiles » (oui/non) et « Tentatives de reconnexion » (illimité par défaut, 10, 5 ou 3). Si la reconnexion est coupée, la tuile reste marquée « reconnexion auto désactivée » au lieu de se relancer toute seule.</li>
+    <li>Conserve 2.9.9 : qualité du multi-écrans au choix (automatique, 1080p maximum, qualité d'origine), fusion du guide public qui prolonge réellement les grilles, guide TV rapide sur les grosses playlists, rail « Films par catégorie » qui obéit au bouton « Changer ».</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.9</h2>
+  <ul>
+    <li><strong>Qualité du multi-écrans réglable.</strong> Réglages › Lecture › « Qualité du multi-écrans » propose désormais trois choix : <em>Automatique</em> (comportement précédent, 720p dès 3 écrans pour laisser un décodeur à chacun), <em>1080p maximum</em> (plus de bridage à 720p, quel que soit le nombre d'écrans) et <em>Qualité d'origine</em> (aucune limite : l'application prend le flux tel que le fournisseur l'envoie). Le réglage s'applique au prochain multi-écrans ouvert.</li>
+    <li><strong>Guide public : la prolongation fonctionne.</strong> La fusion ajoutait les chaînes sans programme, mais les programmes ajoutés après la fin de la grille du fournisseur étaient immédiatement écrasés par cette même grille : une chaîne dont l'EPG s'arrête ce soir restait vide ensuite. Le guide du fournisseur reste prioritaire, et les programmes publics le complètent maintenant réellement, sans doublon de catégorie.</li>
+    <li><strong>Guide TV plus rapide.</strong> Le tableau recalculait la liste complète des chaînes pour chaque catégorie (une quarantaine de passes sur toute la playlist, filtrage adulte compris) : sur un portail à plusieurs milliers de chaînes, l'ouverture et le remplissage par le guide public pouvaient durer plusieurs secondes. Une seule passe suffit désormais, et l'arrivée des programmes ne reconstruit plus le tableau — la position de défilement est conservée.</li>
+    <li><strong>Rail films : « Changer » répond toujours.</strong> Un choix de catégorie demandé pendant qu'une catégorie se chargeait (portail Stalker) était ignoré sans rien afficher ; il est maintenant rejoué dès la fin du chargement. Une catégorie réellement vide n'affiche plus tout le catalogue sous son nom.</li>
+    <li><strong>Multi-écrans simplifié.</strong> L'état « 2 × 2 » était mémorisé à part de la visibilité réelle des tuiles et pouvait diverger : la seconde rangée se déduit maintenant des tuiles affichées. Même comportement, un état de moins à maintenir.</li>
+    <li>Conserve 2.9.8 : multi-écrans sans blocage toutes les 5 secondes (client HTTP parallèle, tampon et audio adaptés), guide TV direct classé par catégorie, programmes complétés depuis le web, rail « Films par catégorie » renouvelé toutes les 15 minutes.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.8</h2>
+  <ul>
+    <li><strong>Multi-écrans : fin des blocages toutes les 5 secondes.</strong> Le client HTTP du lecteur ne laissait que 5 requêtes parallèles par serveur : les quatre tuiles se disputaient ces places, les playlists HLS attendaient leur tour et chaque flux se figeait le temps d'un segment. Le multi-écrans a désormais son propre client (32 requêtes parallèles par hôte), un tampon vidéo de 60 secondes et une marge d'avance plus large. Les tuiles muettes ne décodent plus l'audio, la bascule de cadence est coupée et la définition est bridée (720p, 2,5 Mbit/s) dès 3 écrans pour laisser des décodeurs à chacun. Moins de 3 écrans : jusqu'à 1080p.</li>
+    <li><strong>Guide TV direct, classé par catégorie.</strong> Le bouton Guide n'ouvre plus une liste de catégories à choisir : il affiche immédiatement le tableau des chaînes, avec un intertitre par catégorie (françaises en tête, comme le menu) et leur programme sur 6 heures. Les chaînes dont la catégorie est masquée restent visibles en fin de tableau.</li>
+    <li><strong>Programmes complétés depuis les guides publics.</strong> Dès qu'une chaîne n'a aucun programme, l'application récupère une grille francophone en ligne (deux sources vérifiées, gzip) et la fusionne sans jamais écraser le guide du fournisseur : elle ajoute les chaînes manquantes et prolonge les grilles qui s'arrêtent trop tôt. Le guide s'ouvre sans attendre et se remplit tout seul quand le téléchargement est terminé.</li>
+    <li><strong>Rail « Films par catégorie » sur l'accueil.</strong> Sous les films récents, une rangée tire 20 films au hasard dans une catégorie du catalogue, avec le bouton « Changer » pour choisir par exemple Action. La rangée change de catégorie et de tirage toutes les 15 minutes, ou immédiatement quand vous choisissez une catégorie ; « Rotation automatique » rend la main au changement périodique.</li>
+    <li>Conserve 2.9.7 : profils utilisateur au démarrage avec leurs propres playlists, guide de secours qui ne remplace pas un EPG fournisseur partiel et n'attend pas pour afficher l'accueil, confirmation avant de quitter l'application.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.7</h2>
+  <ul>
+    <li><strong>Profils utilisateur au démarrage.</strong> L'application s'ouvre sur « Qui regarde ? ». Chaque profil a ses propres playlists, donc ses chaînes, son guide, son catalogue, ses favoris et ses réglages : rien ne se mélange entre deux profils. « Nouveau profil » en crée un autre, un appui long sur une vignette permet de le renommer ou de le supprimer (ses données sont alors effacées). Le premier profil garde les données déjà présentes sur la box : la mise à jour ne perd rien.</li>
+    <li><strong>Le guide de secours ne remplace plus un EPG fournisseur.</strong> Si la playlist fournit des programmes, même pour une partie seulement des chaînes, ils sont conservés tels quels : le guide public ne remplit que les chaînes restées sans programme. Le secours ne se déclenche que si moins de la moitié des chaînes ont un programme.</li>
+    <li><strong>L'accueil ne l'attend plus.</strong> Le téléchargement du guide public se fait désormais après l'affichage de l'accueil et de la liste des chaînes : l'écran n'est plus bloqué par cette étape, et tout se rafraîchit dès que le guide est prêt.</li>
+    <li><strong>Retour : confirmation avant de quitter.</strong> Depuis l'accueil, la touche Retour de la télécommande (ou le geste de retour du téléphone) demande « Quitter NovaTV ? » : « Rester » garde l'application ouverte, « Quitter » la ferme. Pendant une recherche, Retour ferme toujours la recherche d'abord.</li>
+    <li>Conserve 2.9.6 : multi-écrans qui relance un flux figé, catégorie « ★ Favoris » pour les films et séries, guide par catégorie (françaises en tête), guide public en secours.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.6</h2>
+  <ul>
+    <li><strong>Multi-écrans : le live ne reste plus figé.</strong> Chaque tuile est surveillée : si l'image n'avance plus pendant 15 secondes, le flux est relancé tout seul avec un lien neuf (session du portail rouverte dès le deuxième essai), sans toucher aux autres écrans ni au son.</li>
+    <li><strong>Favoris films et séries retrouvés.</strong> Une catégorie « ★ Favoris » (avec le nombre) ouvre désormais la liste des onglets Films et Séries : les titres mis en favori depuis une fiche y sont, et elle s'ouvre en premier si vous en avez. Retirer un favori le fait disparaître de la liste.</li>
+    <li><strong>Guide TV : la catégorie d'abord.</strong> Le bouton Guide demande la catégorie, classée comme le menu (françaises en premier, puis belges, arabes, anglaises), avant d'afficher les chaînes de cette catégorie. « Toutes les chaînes », les favoris et les récents restent proposés en tête.</li>
+    <li><strong>Guide de secours en ligne.</strong> Si l'EPG du fournisseur est vide, refusé ou ne correspond à aucune chaîne, les programmes TV sont téléchargés depuis un guide public francophone (trois sources essayées dans l'ordre, gzip accepté) : la grille et « En ce moment » se remplissent quand même. Nouvel essai au plus toutes les 12 heures.</li>
+    <li>Conserve 2.9.5 : les tentatives de focus de la fiche série s'arrêtent dès que vous déplacez le focus vous-même.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.5</h2>
+  <ul>
+    <li><strong>Le focus vous reste acquis.</strong> Pendant que la fiche série défile vers l'épisode déjà joué, elle retente de placer le focus sur la vignette image par image. Si vous bougez le focus vous-même entre-temps (vers le bouton « Regarder », une autre vignette, une autre saison), ces tentatives s'arrêtent immédiatement : la fiche ne vous reprend plus le focus en cours de route.</li>
+    <li><strong>Le placement automatique reste fiable.</strong> Sans intervention de votre part, l'ouverture arrive toujours sur la vignette de l'épisode joué, même avec beaucoup de saisons.</li>
+    <li>Conserve 2.9.4 : défilement vers l'épisode joué retenté image par image, ouverture sur le premier épisode de la première saison sans historique, version nettoyée de la 2.9.3.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.4</h2>
+  <ul>
+    <li><strong>Défilement fiable vers l'épisode joué.</strong> Avec beaucoup de saisons, le focus était demandé avant que la saison visée soit réellement affichée : la fiche retombait sur la première vignette de la bonne saison. La liste est maintenant positionnée avec sa saison calée en haut, puis le focus sur la vignette est retenté image par image jusqu'à ce que la vignette de l'épisode existe à l'écran.</li>
+    <li><strong>Ouverture sans historique.</strong> Sans épisode connu, la fiche se place sur le premier épisode de la première saison, sans code de secours séparé.</li>
+    <li><strong>Nettoyage 2.9.3.</strong> Une méthode de mise en évidence devenue inutilisée et un paramètre de défilement jamais activé ont été retirés, ainsi qu'un contrôle redondant du sélecteur multi-écrans. Comportement identique, moins de code.</li>
+    <li>Conserve 2.9.3 : vignette et libellé de l'épisode joué mis en évidence, mise à jour au retour du lecteur, multi-écrans simultané avec son sur l'écran actif, parcours catégorie puis chaîne (françaises d'abord), mini-player (PiP) qui continue à jouer.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.3</h2>
+  <ul>
+    <li><strong>Épisode joué mis en évidence.</strong> Dans la fiche série, la vignette de l'épisode déjà lancé est encadrée en couleur et son libellé passe en couleur d'accent. La fiche défile toute seule jusqu'à la bonne saison et place le focus sur cet épisode : plus besoin de la chercher à la main.</li>
+    <li><strong>Mise à jour au retour du lecteur.</strong> Si l'enchaînement automatique est passé à l'épisode suivant, la vignette et le bouton « Regarder » désignent ce nouvel épisode.</li>
+    <li><strong>Multi-écrans vraiment simultané.</strong> Chaque tuile demandait le focus audio : le décodeur qui l'obtenait mettait les autres en pause. Les quatre flux jouent maintenant en même temps, et le volume reste sur l'écran sélectionné (un 🔊 devant son nom indique lequel émet le son).</li>
+    <li><strong>Choisir une chaîne comme dans le menu.</strong> « Changer de chaîne » propose d'abord les catégories classées à l'identique du menu (françaises en premier, puis belges, arabes, anglaises), puis les chaînes de la catégorie dans l'ordre choisi pour ce groupe.</li>
+    <li><strong>Mini-player (PiP) qui continue.</strong> L'entrée en PiP mettait l'activité en pause, donc le flux aussi : la vidéo continue désormais à jouer dans la vignette flottante.</li>
+    <li>Conserve 2.9.2 : bouton « Regarder » sur le dernier épisode lancé, « Reprendre S1 E3 » avec la position du bon épisode, mise à jour au retour du lecteur et enchaînement qui met à jour l'épisode courant.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.2</h2>
+  <ul>
+    <li><strong>Le bouton « Regarder » suit votre série.</strong> Il indiquait toujours S1 E1 : il affiche désormais l'épisode que vous avez lancé (par exemple S1 E3), toutes saisons confondues, et c'est cet épisode qu'il ouvre. L'application mémorise le dernier épisode vu pour chaque série.</li>
+    <li><strong>« Reprendre » au bon endroit.</strong> Si l'épisode affiché a une position de reprise, le bouton devient « Reprendre S1 E3 » ; la position enregistrée est celle de l'épisode réellement lu.</li>
+    <li><strong>Mise à jour au retour du lecteur.</strong> Après une lecture, la fiche se rafraîchit immédiatement au lieu de garder l'ancien libellé.</li>
+    <li><strong>Enchaînement automatique.</strong> Quand l'épisode suivant démarre tout seul, il devient l'épisode courant : sa position de reprise est enregistrée sous son propre identifiant, et la fiche le proposera à la prochaine ouverture.</li>
+    <li><strong>Bouton VLC / MX Player.</strong> Il ouvre lui aussi l'épisode courant plutôt que le premier de la série.</li>
+    <li>Conserve 2.9.1 : un seul lien par épisode, joué immédiatement (plus de 401 sur les séries), enchaînement résolu à la fin de l'épisode, repli sans <code>series</code> puis session renouvelée.</li>
+  </ul>
+
+  <h2>Nouveautés 2.9.1</h2>
+  <ul>
+    <li><strong>Un seul lien par épisode.</strong> Le portail était interrogé deux fois pour un même épisode (avec le numéro d'épisode, puis sans). Chaque appel renouvelle le jeton signé du stockage : le second invalidait le premier, et la lecture partait sur un lien mort — d'où le 401 de <code>zk.1.az11111.com</code> sur les séries alors que les films, demandés une seule fois, passaient. Un épisode ne demande plus qu'un lien, comme un film.</li>
+    <li><strong>Lecture immédiate.</strong> Plus de vérification du lien avant d'ouvrir le lecteur : elle consommait sa durée de validité. Le lien est joué dès réception, ce qui est précisément ce qui fait fonctionner les films.</li>
+    <li><strong>Enchaînement corrigé.</strong> Le lien de l'épisode suivant n'est plus demandé au lancement de l'épisode en cours (cet appel supplémentaire périmait aussi le lien courant) : il est résolu au moment de le jouer. L'autoplay fonctionne donc sans pré-résolution.</li>
+    <li><strong>Repli sans <code>series</code>.</strong> Si un refus persiste, la deuxième tentative redemande le lien sans le paramètre <code>series</code>, certains middlewares l'attendant ainsi pour un épisode ; la troisième renouvelle la session du portail.</li>
+  </ul>
+
+  <h2>Nouveautés 2.8.8</h2>
+  <ul>
+    <li><strong>Séries : 401 corrigé à la source.</strong> Un film et un épisode ne sont pas liés de la même façon par le portail : l'épisode se demande avec le numéro d'épisode, et certains middlewares refusent alors le lien (le stockage répond 401) là où le film, demandé avec son seul <code>cmd</code>, passe. L'app demande désormais les deux formes et garde celle que le stockage accepte pour ce titre.</li>
+    <li><strong>Lien vérifié avant lecture.</strong> Le lecteur n'est plus ouvert sur un lien mort : l'app contrôle d'abord la réponse du stockage (requête d'un octet, sans télécharger) et n'ouvre la vidéo que si le fichier est réellement servi. Un refus 401/403 fait essayer la forme suivante au lieu d'afficher l'erreur.</li>
+    <li><strong>En-têtes négociés par hôte.</strong> Le stockage qui exige le jeton du portail le reçoit maintenant, celui qui le refuse ne l'a plus : le choix est mémorisé après la vérification, hôte par hôte.</li>
+    <li><strong>Fin d'épisode :</strong> le lien de l'épisode suivant était demandé au début de l'épisode précédent, donc souvent expiré au moment de l'enchaînement. Il est redemandé juste avant la lecture. Même chose après un 401 en cours de lecture : nouveau lien, puis reprise, au lieu de rejouer celui qui vient d'être refusé.</li>
+    <li>Conserve 2.8.7 : diagnostic « Lecture impossible » avec l'hôte et le code HTTP, curseur absent et barre non manipulable en direct, épisode en <code>localhost</code> résolu par <code>create_link</code>, client HTTP du lecteur sans durée d'appel, menus absents au démarrage (OK = menus rapides, appui long = options sur une ligne), boutons de fiche compacts sur Android TV.</li>
+  </ul>
+
+  <div class="hash">
+    APK — SHA-256 : a1126b4b367bccb7af1a7e96e9d2761af15af4e467ee48c7d4c5becf1579a2ff<br>
+    Sources — SHA-256 : 3d835d9d4febdd33405051003b5f2cb039ca83300f623655c8861532295c461c
+  </div>
+</main>
+</body>
+</html>

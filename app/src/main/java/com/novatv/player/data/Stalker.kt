@@ -1,0 +1,853 @@
+package com.novatv.player.data
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.novatv.player.model.Channel
+import com.novatv.player.model.Program
+import com.novatv.player.model.VodCategory
+import com.novatv.player.model.VodDetails
+import com.novatv.player.model.VodEpisode
+import com.novatv.player.model.VodItem
+import com.novatv.player.model.VodSeason
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+/**
+ * Client minimal pour les portails Stalker / Ministra (authentification par adresse MAC).
+ * Le portail est interrogé via `server/load.php` et les flux sont reconstruits avec
+ * `play/live.php`, ce qui fonctionne sur la majorité des middlewares MAG.
+ */
+object Stalker {
+
+    data class Session(
+        val loadUrl: String,
+        val root: String,
+        val mac: String,
+        val token: String
+    )
+
+    /**
+     * Lien de lecture renvoyé par `create_link` : l'URL du fichier et les en-têtes
+     * que le portail impose pour ce stockage (`http://…|User-Agent=…`). Sans ces
+     * en-têtes, le CDN d'épisodes répond 401 alors que le film passe.
+     */
+    data class StreamLink(val url: String, val headers: Map<String, String>)
+
+    /** User-Agent MAG envoyé au portail, et repris par le lecteur média. */
+    const val UA =
+        "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) " +
+            "MAG200 stbapp ver: 2 rev: 250 Safari/533.3"
+    /** En-tête `X-User-Agent`, également envoyé avec les flux média. */
+    const val XUA = "Model: MAG250; Link: WiFi"
+
+    /** Pages de `get_ordered_list` téléchargées en parallèle (le middleware en sert 14 par page). */
+    private const val PAGE_WORKERS = 10
+    private const val PAGE_ATTEMPTS = 5
+    private const val MAX_PAGES = 8000
+    /** Pages lues pour l'aperçu de l'accueil (au lieu de la seule première page). */
+    private const val MAX_PREVIEW_PAGES = 8
+
+    /** Requêtes parallèles pour interroger `total_items` de chaque catégorie VOD. */
+    private const val COUNT_WORKERS = 6
+
+    fun rootOf(portal: String): String {
+        var value = portal.trim()
+        if (value.isEmpty()) return ""
+        if (!value.startsWith("http")) value = "http://$value"
+        val scheme = value.substringBefore("://")
+        val host = value.substringAfter("://").substringBefore('/')
+        return "$scheme://$host"
+    }
+
+    /**
+     * Points d'entrée possibles du middleware : les anciens portails exposent
+     * `portal.php`, les plus récents `server/load.php`. On teste les deux.
+     */
+    private fun loadCandidates(portal: String): List<String> {
+        var value = portal.trim()
+        if (value.isEmpty()) return emptyList()
+        if (!value.startsWith("http")) value = "http://$value"
+        value = value.substringBefore('?').trimEnd('/')
+        val out = LinkedHashSet<String>()
+        if (value.endsWith("load.php") || value.endsWith("portal.php")) {
+            out.add(value)
+            return out.toList()
+        }
+        if (value.endsWith("/c")) {
+            out.add("$value/portal.php")
+            out.add("$value/server/load.php")
+        } else if (value.contains("/stalker_portal")) {
+            out.add("$value/c/portal.php")
+            out.add("$value/c/server/load.php")
+        } else {
+            out.add("$value/c/portal.php")
+            out.add("$value/c/server/load.php")
+            out.add("$value/portal.php")
+            out.add("$value/server/load.php")
+        }
+        return out.toList()
+    }
+
+    fun connect(http: OkHttpClient, portal: String, mac: String): Session {
+        val candidates = loadCandidates(portal)
+        if (candidates.isEmpty()) error("Adresse du portail manquante")
+        val root = rootOf(portal)
+        var reachable = false
+        for (load in candidates) {
+            val handshake = runCatching {
+                js(
+                    http,
+                    "$load?type=stb&action=handshake&token=&prehash=false&JsHttpRequest=1-xml",
+                    null,
+                    mac
+                )
+            }.getOrNull()
+            if (handshake == null) continue
+            reachable = true
+            val token = handshake.str("token")
+            if (token.isBlank()) continue
+            val session = Session(load, root, mac, token)
+            runCatching {
+                js(
+                    http,
+                    "$load?type=stb&action=get_profile&hd=1&stb_type=MAG250" +
+                        "&client_type=STB&image_version=218&video_out=hdmi&auth_second_step=0" +
+                        "&not_valid_token=0&JsHttpRequest=1-xml",
+                    session,
+                    mac
+                )
+            }
+            return session
+        }
+        error(
+            if (reachable) {
+                "Handshake refusé : vérifiez l'adresse du portail et l'adresse MAC"
+            } else {
+                "Portail injoignable : vérifiez l'adresse du portail"
+            }
+        )
+    }
+
+    /** Résout l'URL réelle d'une chaîne live via `create_link`. */
+    fun liveLink(http: OkHttpClient, session: Session, cmd: String, id: String): StreamLink? {
+        val value = cmd.trim().ifBlank { "ffmpeg http://localhost/ch/${id}_" }
+        return createLink(http, session, "itv", value)
+    }
+
+    /** Résout l'URL réelle d'un film via `create_link` (champ `cmd` du catalogue). */
+    fun vodLink(http: OkHttpClient, session: Session, cmd: String): StreamLink? {
+        val value = cmd.trim()
+        if (value.isEmpty()) return null
+        return createLink(http, session, "vod", value)
+    }
+
+    /**
+     * URL d'un épisode : le `cmd` de la saison (base64 côté portail) plus le numéro
+     * d'épisode dans `series` donnent chaque fichier. `series` doit rester vide
+     * pour un film, sinon le middleware renvoie un lien invalide.
+     */
+    fun episodeLink(
+        http: OkHttpClient,
+        session: Session,
+        cmd: String,
+        number: Int
+    ): StreamLink? {
+        val value = cmd.trim()
+        if (value.isEmpty() || number <= 0) return null
+        return createLink(http, session, "vod", value, series = number.toString())
+    }
+
+    private fun createLink(
+        http: OkHttpClient,
+        session: Session,
+        type: String,
+        cmd: String,
+        series: String = ""
+    ): StreamLink? {
+        val encoded = runCatching { URLEncoder.encode(cmd, "UTF-8") }.getOrNull() ?: return null
+        val json = js(
+            http,
+            "${session.loadUrl}?type=$type&action=create_link&cmd=$encoded" +
+                "&series=$series&forced_storage=0&disable_ad=0&download=0&JsHttpRequest=1-xml",
+            session,
+            session.mac
+        ) ?: return null
+        val link = json.str("cmd").removePrefix("ffmpeg ").trim()
+        // Le portail peut renvoyer un cmd du type `http://…|User-Agent=…` : l'URL
+        // seule ne suffit pas, le stockage contrôle parfois l'agent annoncé. On
+        // sépare donc les deux et on transmet les en-têtes du portail au lecteur.
+        val url = link.substringBefore('|').trim()
+        if (!url.startsWith("http")) return null
+        return StreamLink(url, pipeHeaders(link.substringAfter('|', "")))
+    }
+
+    /** En-têtes du portail après le `|` d'un lien (`User-Agent=…&Cookie=…`). */
+    private fun pipeHeaders(rest: String): Map<String, String> {
+        if (rest.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        rest.split('|', '&').forEach { part ->
+            val name = part.substringBefore('=', "").trim()
+            val value = part.substringAfter('=', "").trim()
+            if (name.isEmpty() || value.isEmpty()) return@forEach
+            when (name.lowercase(Locale.ROOT)) {
+                "user-agent" -> out["User-Agent"] = value
+                "cookie" -> out["Cookie"] = value
+                "referer", "referrer" -> out["Referer"] = value
+                "authorization" -> out["Authorization"] = value
+                "x-user-agent" -> out["X-User-Agent"] = value
+            }
+        }
+        return out
+    }
+
+    fun genres(http: OkHttpClient, session: Session, type: String): Map<String, String> {
+        val json = js(
+            http,
+            "${session.loadUrl}?type=stb&action=get_genres&type=$type&JsHttpRequest=1-xml",
+            session,
+            session.mac
+        ) ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        json.keySet().forEach { key ->
+            val value = json.get(key) ?: return@forEach
+            when {
+                value.isJsonPrimitive -> out[key] = value.asString
+                value.isJsonObject -> out[key] = value.asJsonObject.str("title")
+                value.isJsonArray -> value.asJsonArray.objects().forEach { obj ->
+                    val id = obj.str("id").ifBlank { key }
+                    out[id] = obj.str("title").ifBlank { obj.str("name") }
+                }
+            }
+        }
+        return out
+    }
+
+    fun channels(
+        http: OkHttpClient,
+        session: Session,
+        onProgress: ((Int, Int) -> Unit)? = null
+    ): List<Channel> {
+        val genres = runCatching { genres(http, session, "itv") }.getOrDefault(emptyMap())
+        val raw = ArrayList<JsonObject>()
+
+        val all = js(
+            http,
+            "${session.loadUrl}?type=stb&action=get_all_channels&JsHttpRequest=1-xml",
+            session,
+            session.mac
+        )
+        all?.arr("data")?.objects()?.let { raw.addAll(it) }
+
+        if (raw.isEmpty()) {
+            raw.addAll(fetchOrderedPages(http, session, "itv", onProgress = onProgress))
+        }
+        if (raw.isEmpty()) error("Aucune chaîne sur ce portail Stalker")
+
+        val output = LinkedHashMap<String, Channel>()
+        var number = 1
+        raw.forEach { obj ->
+            val id = obj.str("id")
+            if (id.isEmpty()) return@forEach
+            val name = obj.str("name").ifBlank { "Chaîne $id" }
+            val cmd = obj.str("cmd")
+            val genreId = obj.str("tv_genre_id")
+            val logo = obj.firstString("logo", "tv_icon", "icon")
+            output[id] = Channel(
+                id = "stk:$id",
+                name = name,
+                url = streamUrl(session, id, cmd),
+                logo = absolute(session, logo),
+                group = genres[genreId] ?: "Non classé",
+                tvgId = id,
+                number = number++,
+                catchupDays = if (obj.flag("tv_archive") || obj.flag("enable_tv_archive")) {
+                    obj.num("tv_archive_duration").toInt().coerceAtLeast(1)
+                } else 0,
+                xtreamId = id,
+                xtreamExt = "m3u8",
+                cmd = cmd
+            )
+        }
+        return output.values.toList()
+    }
+
+    /**
+     * Récupère l'intégralité d'un catalogue paginé. Le middleware annonce `total_items`
+     * et `max_page_items` : on en déduit le nombre exact de pages au lieu de s'arrêter
+     * à un plafond arbitraire, puis on les demande par paquets de [PAGE_WORKERS] pour
+     * qu'un portail de plusieurs milliers de chaînes reste rapide à rafraîchir.
+     */
+    private fun fetchOrderedPages(
+        http: OkHttpClient,
+        session: Session,
+        type: String,
+        genreId: String = "*",
+        onProgress: ((Int, Int) -> Unit)? = null,
+        sortby: String? = null
+    ): List<JsonObject> {
+        val first = orderedPage(http, session, type, genreId, 1, sortby) ?: return emptyList()
+        val perPage = first.num("max_page_items").toInt().let { if (it in 1..500) it else 14 }
+        val total = first.num("total_items").toInt()
+        val knownPages = if (total > 0) (total + perPage - 1) / perPage else 0
+        val last = if (knownPages > 0) knownPages.coerceIn(1, MAX_PAGES) else MAX_PAGES
+        val collected = ArrayList<JsonObject>(if (total in 1..400_000) total else 2048)
+
+        collected.addAll(first.arr("data")?.objects().orEmpty())
+        onProgress?.invoke(collected.size, total)
+
+        val failed = ArrayList<Int>()
+        val executor = Executors.newFixedThreadPool(PAGE_WORKERS) { runnable ->
+            Thread(runnable, "stalker-pages").apply { isDaemon = true }
+        }
+        try {
+            var next = 2
+            while (next <= last) {
+                val end = minOf(last, next + PAGE_WORKERS - 1)
+                val futures = (next..end).map { page ->
+                    page to executor.submit(
+                        Callable { orderedPage(http, session, type, genreId, page, sortby) }
+                    )
+                }
+                var reachedEnd = false
+                for ((page, future) in futures) {
+                    val json = runCatching { future.get() }.getOrNull()
+                    if (json == null) {
+                        failed.add(page)
+                        continue
+                    }
+                    val objects = json.arr("data")?.objects().orEmpty()
+                    if (objects.isEmpty()) {
+                        // Portail sans `total_items` : la première page vide termine la liste.
+                        if (knownPages == 0) reachedEnd = true
+                        continue
+                    }
+                    collected.addAll(objects)
+                }
+                onProgress?.invoke(collected.size, total)
+                if (reachedEnd) break
+                next = end + 1
+            }
+            if (failed.isNotEmpty()) {
+                // Seconde chance, une page à la fois, pour les pages perdues en parallèle.
+                failed.toList().forEach { page ->
+                    val json = orderedPage(http, session, type, genreId, page, sortby)
+                        ?: return@forEach
+                    collected.addAll(json.arr("data")?.objects().orEmpty())
+                }
+                onProgress?.invoke(collected.size, total)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+        return collected
+    }
+
+    /** Une page de `get_ordered_list`, avec quelques tentatives (le portail renvoie parfois un 503). */
+    private fun orderedPage(
+        http: OkHttpClient,
+        session: Session,
+        type: String,
+        genreId: String = "*",
+        page: Int = 1,
+        sortby: String? = null
+    ): JsonObject? {
+        var url = "${session.loadUrl}?type=$type&action=get_ordered_list&genre=$genreId&p=$page" +
+            "&JsHttpRequest=1-xml"
+        if (sortby != null) url += "&sortby=$sortby"
+        var attempt = 0
+        while (attempt < PAGE_ATTEMPTS) {
+            val json = js(http, url, session, session.mac)
+            if (json?.arr("data") != null) return json
+            if (attempt < PAGE_ATTEMPTS - 1) {
+                runCatching { Thread.sleep(300L * (attempt + 1) + (1..250).random().toLong()) }
+            }
+            attempt++
+        }
+        return null
+    }
+
+    private fun vodType(kind: String): String =
+        if (kind == VodItem.KIND_SERIES) "series" else "vod"
+
+    /**
+     * Catégories VOD du portail. Les middlewares récents les exposent via
+     * `get_categories` (tableau `{id, title}`), les plus anciens via `get_genres`.
+     */
+    fun vodCategories(http: OkHttpClient, session: Session, kind: String): List<VodCategory> {
+        val type = vodType(kind)
+        val out = LinkedHashMap<String, VodCategory>()
+        val categories = jsArray(
+            http,
+            "${session.loadUrl}?type=$type&action=get_categories&JsHttpRequest=1-xml",
+            session,
+            session.mac
+        )
+        categories?.objects()?.forEach { obj ->
+            val id = obj.firstString("id", "alias").ifBlank { obj.str("title") }
+            if (id.isEmpty()) return@forEach
+            out[id] = VodCategory(id, obj.firstString("title", "alias").ifBlank { "Catégorie $id" })
+        }
+        if (out.isEmpty()) {
+            genres(http, session, type).forEach { (id, title) ->
+                if (id.isNotBlank()) out[id] = VodCategory(id, title.ifBlank { "Catégorie $id" })
+            }
+        }
+        return out.values.sortedBy { it.name.lowercase(Locale.ROOT) }
+    }
+
+    /** Nombre d'éléments annoncé par le portail pour chaque catégorie (`total_items`). */
+    fun vodCategoryCounts(
+        http: OkHttpClient,
+        session: Session,
+        kind: String,
+        ids: List<String>,
+        onProgress: ((Int, Int) -> Unit)? = null
+    ): Map<String, Int> {
+        val out = LinkedHashMap<String, Int>()
+        if (ids.isEmpty()) return out
+        val type = vodType(kind)
+        val executor = Executors.newFixedThreadPool(COUNT_WORKERS) { runnable ->
+            Thread(runnable, "stalker-counts").apply { isDaemon = true }
+        }
+        try {
+            val futures = ids.map { id ->
+                id to executor.submit(Callable {
+                    orderedPage(http, session, type, id, 1, "added")
+                        ?.num("total_items")?.toInt() ?: 0
+                })
+            }
+            var done = 0
+            futures.forEach { (id, future) ->
+                out[id] = runCatching { future.get() }.getOrDefault(0)
+                done++
+                onProgress?.invoke(done, ids.size)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+        return out
+    }
+
+    /**
+     * Tout le contenu d'une catégorie, paginé sur `total_items` : le middleware sert
+     * 14 éléments par page (311 pages pour 4 341 films), téléchargées en parallèle.
+     */
+    fun vodCategory(
+        http: OkHttpClient,
+        session: Session,
+        kind: String,
+        genreId: String,
+        categoryName: String = "",
+        onProgress: ((Int, Int) -> Unit)? = null
+    ): List<VodItem> {
+        val type = vodType(kind)
+        val names = if (genreId == "*") {
+            vodCategories(http, session, kind).associate { it.id to it.name }
+        } else {
+            emptyMap()
+        }
+        val raw = fetchOrderedPages(
+            http, session, type, genreId = genreId, onProgress = onProgress, sortby = "added"
+        )
+        val fallback = categoryName.ifBlank {
+            names[genreId].orEmpty().ifBlank { if (kind == VodItem.KIND_SERIES) "Séries" else "Films" }
+        }
+        return toVodItems(session, raw, kind, names, fallback)
+    }
+
+    /**
+     * Première page du catalogue, triée par ajout récent : aperçu léger pour
+     * l'accueil, sans télécharger les milliers de pages du catalogue complet.
+     */
+    fun vodPreview(
+        http: OkHttpClient,
+        session: Session,
+        kind: String,
+        limit: Int = 20
+    ): List<VodItem> {
+        val type = vodType(kind)
+        val raw = ArrayList<JsonObject>()
+        var page = 1
+        // L'accueil a besoin de plusieurs pages récentes pour trouver les films
+        // de l'année en cours ; une seule page (14 titres) ne suffisait pas.
+        while (raw.size < limit && page <= MAX_PREVIEW_PAGES) {
+            val json = orderedPage(http, session, type, "*", page, "added") ?: break
+            val objects = json.arr("data")?.objects().orEmpty()
+            if (objects.isEmpty()) break
+            raw.addAll(objects)
+            val total = json.num("total_items").toInt()
+            val perPage = json.num("max_page_items").toInt()
+                .let { if (it in 1..500) it else objects.size }
+            if (total > 0 && perPage > 0 && page * perPage >= total) break
+            page++
+        }
+        val fallback = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
+        return toVodItems(session, raw, kind, emptyMap(), fallback).take(limit)
+    }
+
+    /** Catalogue complet, catégorie après catégorie (l'app charge plutôt à la demande). */
+    fun vod(
+        http: OkHttpClient,
+        session: Session,
+        kind: String,
+        onProgress: ((Int, Int) -> Unit)? = null
+    ): List<VodItem> {
+        val type = vodType(kind)
+        val categories = vodCategories(http, session, kind)
+        val names = categories.associate { it.id to it.name }
+        val fallback = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
+        if (categories.isEmpty()) {
+            val raw = fetchOrderedPages(
+                http, session, type, genreId = "*", onProgress = onProgress, sortby = "added"
+            )
+            return toVodItems(session, raw, kind, names, fallback)
+        }
+        val merged = LinkedHashMap<String, VodItem>()
+        var done = 0
+        categories.forEach { category ->
+            val raw = fetchOrderedPages(
+                http, session, type, genreId = category.id, onProgress = null, sortby = "added"
+            )
+            toVodItems(session, raw, kind, names, category.name).forEach { merged[it.id] = it }
+            done++
+            onProgress?.invoke(done, categories.size)
+        }
+        return merged.values.toList()
+    }
+
+    private fun toVodItems(
+        session: Session,
+        raw: List<JsonObject>,
+        kind: String,
+        names: Map<String, String>,
+        fallbackCategory: String
+    ): List<VodItem> {
+        val output = LinkedHashMap<String, VodItem>()
+        raw.forEach { obj ->
+            val id = obj.str("id")
+            if (id.isEmpty()) return@forEach
+            val poster = obj.firstString("screenshot_uri", "cover", "pic")
+            val genreId = obj.str("category_id").ifBlank { obj.str("tv_genre_id") }
+            output[id] = VodItem(
+                id = id,
+                name = obj.str("name").ifBlank { "Vidéo $id" },
+                poster = absolute(session, poster),
+                category = names[genreId].orEmpty().ifBlank { fallbackCategory },
+                kind = kind,
+                rating = obj.firstString("rating_imdb", "rating"),
+                year = obj.firstString("year", "added"),
+                ext = obj.firstString("container_extension", "ext").ifBlank { "mp4" },
+                cmd = obj.str("cmd")
+            )
+        }
+        return output.values.toList()
+    }
+
+    fun vodDetails(
+        http: OkHttpClient,
+        session: Session,
+        id: String,
+        kind: String
+    ): VodDetails? {
+        val type = if (kind == VodItem.KIND_SERIES) "series" else "vod"
+        val detail = runCatching {
+            val json = js(
+                http,
+                "${session.loadUrl}?type=$type&action=get_ordered_list&genre=&movie_id=$id" +
+                    "&p=1&JsHttpRequest=1-xml",
+                session,
+                session.mac
+            )
+            json?.arr("data")?.objects()?.firstOrNull()
+        }.getOrNull()
+
+        val obj = detail ?: return null
+        val seasons = if (kind == VodItem.KIND_SERIES) {
+            runCatching { seriesSeasons(http, session, id) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        return VodDetails(
+            plot = obj.firstString("description", "descr", "plot"),
+            cast = obj.firstString("actors", "cast"),
+            director = obj.str("director"),
+            genre = obj.firstString("genres_str", "genre"),
+            released = obj.firstString("year", "added"),
+            duration = obj.firstString("time", "duration"),
+            backdrop = absolute(session, obj.firstString("screenshot_uri", "cover")),
+            trailer = "",
+            rating = obj.firstString("rating_imdb", "rating"),
+            seasons = seasons,
+            url = "${
+                session.root
+            }/play/movie.php?mac=${session.mac}&stream=$id&extension=${obj.firstString("container_extension", "ext").ifBlank { "mp4" }}"
+        )
+    }
+
+    /**
+     * Saisons et épisodes d'une série. Le middleware liste d'abord les saisons
+     * (`season_id=0`), puis les épisodes saison par saison ; selon les portails la
+     * réponse contient des saisons imbriquant `series`, les épisodes directement,
+     * ou seulement les saisons à interroger une à une.
+     */
+    private fun seriesSeasons(
+        http: OkHttpClient,
+        session: Session,
+        seriesId: String
+    ): List<VodSeason> {
+        val first = seriesPage(http, session, seriesId, "0")
+        if (first.isEmpty()) return emptyList()
+
+        val seasons = ArrayList<VodSeason>()
+        first.forEachIndexed { index, obj ->
+            val number = seasonNumber(obj, index + 1)
+            val list = seasonEpisodes(session, obj, number)
+            if (list.isNotEmpty()) seasons.add(VodSeason(number, list))
+        }
+        if (seasons.isNotEmpty()) return seasons.sortedBy { it.number }
+
+        // Certains portails renvoient directement les épisodes, sans objet saison.
+        if (first.any { it.str("cmd").isNotBlank() || it.num("series_number") > 0L }) {
+            return first
+                .groupBy { seasonNumber(it, 1) }
+                .map { (number, raw) ->
+                    VodSeason(number, raw.mapIndexed { index, obj -> episodeOf(session, obj, number, index) })
+                }
+                .filter { it.episodes.isNotEmpty() }
+                .sortedBy { it.number }
+        }
+        return emptyList()
+    }
+
+    /**
+     * Une saison du portail : `series` liste les numéros d'épisodes et `cmd` est la
+     * commande base64 commune, complétée du numéro pour obtenir chaque fichier.
+     */
+    private fun seasonEpisodes(
+        session: Session,
+        obj: JsonObject,
+        season: Int
+    ): List<VodEpisode> {
+        val raw = obj.arr("series") ?: return emptyList()
+        val numbers = raw.filter { it.isJsonPrimitive }
+            .mapNotNull { it.asString.toIntOrNull() }
+        if (numbers.isNotEmpty()) {
+            val cmd = obj.str("cmd")
+            val seasonId = obj.str("id").ifBlank { "s$season" }
+            return numbers.sorted().map { number ->
+                VodEpisode(
+                    id = "$seasonId#$number",
+                    title = "Épisode $number",
+                    season = season,
+                    number = number,
+                    url = "",
+                    cmd = cmd
+                )
+            }
+        }
+        return raw.objects().mapIndexed { index, episode ->
+            episodeOf(session, episode, season, index)
+        }
+    }
+
+    private fun episodeOf(
+        session: Session,
+        obj: JsonObject,
+        season: Int,
+        index: Int
+    ): VodEpisode {
+        val id = obj.str("id")
+        val number = obj.num("series_number").toInt().takeIf { it > 0 }
+            ?: obj.num("episode_number").toInt().takeIf { it > 0 }
+            ?: (index + 1)
+        val cmd = obj.str("cmd")
+        val direct = cmd.removePrefix("ffmpeg ").trim().substringBefore('|').trim()
+        // `localhost` est un espace réservé du portail : l'URL réécrite n'est pas
+        // autorisée (401 du stockage). Seul create_link délivre un lien valide.
+        val placeholder = direct.isEmpty() ||
+            Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?").containsMatchIn(direct)
+        val url = when {
+            placeholder -> ""
+            direct.startsWith("/") -> session.root + direct
+            direct.startsWith("http") -> direct
+            else -> ""
+        }
+        return VodEpisode(
+            id = id.ifBlank { "stk-$season-$number" },
+            title = obj.firstString("name", "title").ifBlank { "Épisode $number" },
+            season = season,
+            number = number,
+            url = url,
+            plot = obj.firstString("description", "descr", "plot"),
+            duration = obj.firstString("time", "duration"),
+            image = absolute(session, obj.firstString("screenshot_uri", "cover", "pic")),
+            cmd = if (url.isBlank()) cmd else ""
+        )
+    }
+
+    private fun seriesPage(
+        http: OkHttpClient,
+        session: Session,
+        seriesId: String,
+        seasonId: String
+    ): List<JsonObject> {
+        val json = js(
+            http,
+            "${session.loadUrl}?type=series&action=get_ordered_list&movie_id=$seriesId" +
+                "&season_id=$seasonId&episode_id=0&p=1&JsHttpRequest=1-xml",
+            session,
+            session.mac
+        ) ?: return emptyList()
+        return json.arr("data")?.objects().orEmpty()
+    }
+
+    private fun seasonNumber(obj: JsonObject, fallback: Int): Int {
+        obj.num("season_number").toInt().takeIf { it > 0 }?.let { return it }
+        obj.num("season").toInt().takeIf { it > 0 }?.let { return it }
+        val digits = Regex("(\\d+)").find(obj.firstString("name", "title"))
+        return digits?.groupValues?.get(1)?.toIntOrNull() ?: fallback
+    }
+
+
+
+    fun epg(http: OkHttpClient, session: Session, channelId: String, limit: Int = 8): List<Program> {
+        val json = js(
+            http,
+            "${session.loadUrl}?type=itv&action=get_short_epg&ch_id=$channelId&limit=$limit" +
+                "&JsHttpRequest=1-xml",
+            session,
+            session.mac
+        ) ?: return emptyList()
+        val objects = json.arr("data")?.objects() ?: return emptyList()
+        val output = ArrayList<Program>(objects.size)
+        objects.forEach { obj ->
+            val title = obj.firstString("name", "title")
+            if (title.isBlank()) return@forEach
+            var start = obj.num("start_timestamp") * 1000L
+            var stop = obj.num("stop_timestamp") * 1000L
+            if (start <= 0L) {
+                start = obj.str("time").toClockToday(obj.num("start_timestamp"))
+            }
+            if (stop <= 0L) {
+                stop = obj.str("time_to").toClockToday(0L)
+            }
+            if (stop <= start) stop = start + 30 * 60_000L
+            output.add(
+                Program(
+                    start = start,
+                    stop = stop,
+                    title = title,
+                    desc = obj.firstString("descr", "description"),
+                    category = ""
+                )
+            )
+        }
+        return output.sortedBy { it.start }
+    }
+
+    fun streamUrl(session: Session, id: String, cmd: String): String {
+        val clean = cmd.removePrefix("ffmpeg ").trim().substringBefore('|').trim()
+        if (clean.startsWith("http")) {
+            return clean.replace(
+                Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?"),
+                session.root
+            )
+        }
+        return "${session.root}/play/live.php?mac=${session.mac}&stream=$id&extension=m3u8"
+    }
+
+    private fun absolute(session: Session, value: String): String {
+        val clean = value.trim()
+        if (clean.isEmpty()) return ""
+        if (clean.startsWith("http")) return clean
+        if (clean.startsWith("/")) return session.root + clean
+        return "${session.root}/stalker_portal/screenshots/$clean"
+    }
+
+    private fun String.toClockToday(fallback: Long): Long {
+        if (isBlank() || !contains(":")) return fallback
+        val parts = split(":")
+        val hour = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: return fallback
+        val minute = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+        val calendar = Calendar.getInstance()
+        calendar.set(Calendar.HOUR_OF_DAY, hour)
+        calendar.set(Calendar.MINUTE, minute)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        return calendar.timeInMillis
+    }
+
+    private fun js(
+        http: OkHttpClient,
+        url: String,
+        session: Session?,
+        mac: String
+    ): JsonObject? {
+        val root = call(http, url, session, mac) ?: return null
+        if (!root.isJsonObject) return null
+        val obj = root.asJsonObject
+        val js = obj.get("js")
+        return if (js != null && js.isJsonObject) js.asJsonObject else obj
+    }
+
+    /** Réponse dont la racine (ou `js`) est un tableau JSON, comme `get_categories`. */
+    private fun jsArray(
+        http: OkHttpClient,
+        url: String,
+        session: Session?,
+        mac: String
+    ): JsonArray? {
+        val root = call(http, url, session, mac) ?: return null
+        if (root.isJsonArray) return root.asJsonArray
+        if (!root.isJsonObject) return null
+        val obj = root.asJsonObject
+        val js = obj.get("js")
+        if (js != null) {
+            if (js.isJsonArray) return js.asJsonArray
+            if (js.isJsonObject) {
+                val data = js.asJsonObject.get("data")
+                if (data != null && data.isJsonArray) return data.asJsonArray
+            }
+        }
+        val data = obj.get("data")
+        return if (data != null && data.isJsonArray) data.asJsonArray else null
+    }
+
+    private fun call(
+        http: OkHttpClient,
+        url: String,
+        session: Session?,
+        mac: String
+    ): JsonElement? {
+        val builder = Request.Builder().url(url).header("User-Agent", UA).header("X-User-Agent", XUA)
+        var cookie = "mac=$mac; stb_lang=fr; timezone=Europe/Paris"
+        if (session != null) {
+            if (session.root.isNotBlank()) builder.header("Referer", session.root)
+            if (session.token.isNotBlank()) {
+                builder.header("Authorization", "Bearer ${session.token}")
+                cookie += "; token=${session.token}"
+            }
+        }
+        builder.header("Cookie", cookie)
+        http.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string() ?: return null
+            val trimmed = body.trim()
+            if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null
+            return runCatching { JsonParser.parseString(trimmed) }.getOrNull()
+        }
+    }
+
+    @Suppress("unused")
+    private fun now(): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+}

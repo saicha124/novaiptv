@@ -1,0 +1,221 @@
+package com.novatv.player.ui
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.novatv.player.App
+import com.novatv.player.R
+import com.novatv.player.data.Repo
+import com.novatv.player.data.Store
+import com.novatv.player.databinding.ActivitySettingsBinding
+import kotlinx.coroutines.launch
+
+class SettingsActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_NEW = "new_playlist"
+    }
+
+    private lateinit var binding: ActivitySettingsBinding
+    private val repo: Repo by lazy { (application as App).repo }
+    private var busy = false
+    private var creatingNew = false
+
+    private val pickPlaylist = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        binding.playlistUrl.setText(uri.toString())
+        binding.modeM3u.isChecked = true
+        updateModeVisibility()
+        Toast.makeText(this, "Playlist locale sélectionnée", Toast.LENGTH_SHORT).show()
+    }
+
+    private val pickEpg = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        binding.epgUrl.setText(uri.toString())
+        binding.xtreamEpgUrl.setText(uri.toString())
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivitySettingsBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        creatingNew = intent.getBooleanExtra(EXTRA_NEW, false)
+        val store = repo.store
+
+        if (creatingNew) {
+            binding.playlistName.setText("")
+            binding.playlistUrl.setText("")
+            binding.epgUrl.setText("")
+            binding.xtreamHost.setText("")
+            binding.xtreamUser.setText("")
+            binding.xtreamPass.setText("")
+            binding.xtreamEpgUrl.setText("")
+            binding.stalkerUrl.setText("")
+            binding.stalkerMac.setText(store.suggestedMac)
+            binding.modeM3u.isChecked = true
+        } else {
+            binding.playlistName.setText(store.activePlaylist?.name.orEmpty())
+            binding.playlistUrl.setText(store.playlistUrl)
+            binding.epgUrl.setText(store.epgUrl)
+            binding.xtreamHost.setText(store.xtreamHost)
+            binding.xtreamUser.setText(store.xtreamUser)
+            binding.xtreamPass.setText(store.xtreamPass)
+            binding.xtreamEpgUrl.setText(store.epgUrl)
+            binding.stalkerUrl.setText(store.stalkerUrl)
+            binding.stalkerMac.setText(store.stalkerMac.ifBlank { store.effectiveMac })
+            binding.modeXtream.isChecked = store.sourceMode == Store.MODE_XTREAM
+            binding.modeStalker.isChecked = store.sourceMode == Store.MODE_STALKER
+            binding.modeM3u.isChecked = store.sourceMode == Store.MODE_M3U
+        }
+        binding.stalkerMac.hint = store.suggestedMac
+        updateModeVisibility()
+
+        binding.parentalEnabled.isChecked = store.parentalEnabled
+        binding.parentalPin.setText(store.parentalPin)
+        binding.lockAdult.isChecked = store.lockAdult
+        binding.hideAdult.isChecked = store.hideAdult
+        binding.tvMiniPlayer.isChecked = store.tvMiniPlayer
+        binding.tvMiniPlayer.setOnCheckedChangeListener { _, checked ->
+            store.tvMiniPlayer = checked
+        }
+
+        binding.modeGroup.setOnCheckedChangeListener { _, _ -> updateModeVisibility() }
+        binding.btnSave.setOnClickListener { saveAndLoad() }
+        binding.btnClear.setOnClickListener {
+            repo.clearCache()
+            binding.statusText.text = getString(R.string.cache_cleared)
+        }
+        binding.btnLocks.setOnClickListener {
+            startActivity(Intent(this, LockPickerActivity::class.java))
+        }
+        binding.btnRecordings.setOnClickListener {
+            startActivity(Intent(this, RecordingsActivity::class.java))
+        }
+        binding.btnPaste.setOnClickListener { pasteFromClipboard() }
+        binding.btnLocal.setOnClickListener {
+            runCatching { pickPlaylist.launch(arrayOf("*/*")) }
+                .onFailure { Toast.makeText(this, "Sélecteur indisponible", Toast.LENGTH_SHORT).show() }
+        }
+
+        binding.statusText.text =
+            if (repo.hasChannels) "${repo.channelCount} chaînes en cache" else ""
+        if (creatingNew) binding.playlistName.requestFocus() else binding.modeM3u.requestFocus()
+    }
+
+    private fun pasteFromClipboard() {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = manager.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (text.isBlank()) {
+            Toast.makeText(this, "Presse-papiers vide", Toast.LENGTH_SHORT).show()
+        } else {
+            binding.playlistUrl.setText(text.trim())
+            binding.modeM3u.isChecked = true
+            updateModeVisibility()
+        }
+    }
+
+    private fun updateModeVisibility() {
+        val xtream = binding.modeXtream.isChecked
+        val stalker = binding.modeStalker.isChecked
+        binding.m3uGroup.visibility = if (!xtream && !stalker) View.VISIBLE else View.GONE
+        binding.xtreamGroup.visibility = if (xtream) View.VISIBLE else View.GONE
+        binding.stalkerGroup.visibility = if (stalker) View.VISIBLE else View.GONE
+    }
+
+    private fun saveAndLoad() {
+        if (busy) return
+        val store = repo.store
+        val xtream = binding.modeXtream.isChecked
+        val stalker = binding.modeStalker.isChecked
+        val name = binding.playlistName.text.toString().trim()
+
+        store.sourceMode = when {
+            xtream -> Store.MODE_XTREAM
+            stalker -> Store.MODE_STALKER
+            else -> Store.MODE_M3U
+        }
+        store.playlistUrl = binding.playlistUrl.text.toString().trim()
+        if (xtream) {
+            store.xtreamHost = binding.xtreamHost.text.toString().trim()
+            store.xtreamUser = binding.xtreamUser.text.toString().trim()
+            store.xtreamPass = binding.xtreamPass.text.toString()
+            store.epgUrl = binding.xtreamEpgUrl.text.toString().trim()
+        } else if (stalker) {
+            store.stalkerUrl = binding.stalkerUrl.text.toString().trim()
+            val mac = binding.stalkerMac.text.toString().trim()
+            store.stalkerMac = mac.ifBlank { store.suggestedMac }
+            store.epgUrl = ""
+        } else {
+            store.epgUrl = binding.epgUrl.text.toString().trim()
+        }
+
+        val pin = binding.parentalPin.text.toString().trim()
+        if (binding.parentalEnabled.isChecked && pin.length < 4) {
+            binding.statusText.text = getString(R.string.parental_pin_error)
+            return
+        }
+        if (pin.isNotBlank() && (pin.length < 4 || pin.any { !it.isDigit() })) {
+            binding.statusText.text = getString(R.string.parental_pin_error)
+            return
+        }
+        store.parentalEnabled = binding.parentalEnabled.isChecked
+        store.parentalPin = pin
+        store.lockAdult = binding.lockAdult.isChecked
+        store.hideAdult = binding.hideAdult.isChecked
+
+        if (!store.hasSource) {
+            binding.statusText.text = getString(R.string.source_incomplete)
+            return
+        }
+
+        if (creatingNew) {
+            val id = store.addPlaylistFromCurrent(
+                name.ifBlank { binding.playlistName.hint?.toString().orEmpty() }
+            )
+            if (id.isNotBlank()) repo.resetMemory()
+        } else {
+            store.syncActivePlaylist(name)
+        }
+
+        busy = true
+        binding.btnSave.isEnabled = false
+        lifecycleScope.launch {
+            val result = repo.refresh(includeEpg = true) { status ->
+                runOnUiThread { binding.statusText.text = status }
+            }
+            busy = false
+            binding.btnSave.isEnabled = true
+            result.onSuccess { count ->
+                binding.statusText.text = "$count chaînes chargées"
+                finish()
+            }.onFailure {
+                binding.statusText.text =
+                    "Erreur : ${repo.lastError ?: "chargement impossible"}"
+            }
+        }
+    }
+}

@@ -1,0 +1,103 @@
+package com.novatv.player.util
+
+import android.content.Context
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun Context.dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+fun formatTime(ms: Long): String {
+    if (ms <= 0L) return "--:--"
+    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+}
+
+fun formatDay(ms: Long): String {
+    if (ms <= 0L) return ""
+    return SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(ms))
+}
+
+fun formatClock(ms: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
+fun normalizeName(input: String): String {
+    val noAccents = Normalizer.normalize(input, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+    return noAccents.lowercase(Locale.ROOT)
+        .replace(Regex("[^a-z0-9]+"), "")
+}
+
+fun formatDuration(millis: Long): String {
+    val total = (millis / 1000L).coerceAtLeast(0L)
+    val hours = total / 3600L
+    val minutes = (total % 3600L) / 60L
+    val seconds = total % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, seconds)
+    }
+}
+
+fun formatSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 Mo"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) {
+        String.format(Locale.getDefault(), "%.1f Go", mb / 1024.0)
+    } else {
+        String.format(Locale.getDefault(), "%.0f Mo", mb)
+    }
+}
+
+fun startOfDay(time: Long = System.currentTimeMillis()): Long {
+    val calendar = java.util.Calendar.getInstance()
+    calendar.timeInMillis = time
+    calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+    calendar.set(java.util.Calendar.MINUTE, 0)
+    calendar.set(java.util.Calendar.SECOND, 0)
+    calendar.set(java.util.Calendar.MILLISECOND, 0)
+    return calendar.timeInMillis
+}
+
+fun progressOf(start: Long, stop: Long, now: Long): Float {
+    if (stop <= start) return 0f
+    val value = (now - start).toFloat() / (stop - start).toFloat()
+    return value.coerceIn(0f, 1f)
+}
+
+/**
+ * Appui long à la télécommande. Le menu n'est ouvert qu'au relâchement de OK :
+ * ouvert pendant l'appui, il recevait la fin de la pression et se refermait
+ * aussitôt (le bouton « Annuler » du dialogue prenait le clic). Au doigt, rien
+ * ne change : le menu s'ouvre dès la détection de l'appui long.
+ */
+fun View.onTvLongClick(action: () -> Unit) {
+    var armedUntil = 0L
+    setOnLongClickListener {
+        if (isInTouchMode) {
+            action()
+        } else {
+            // Fenêtre courte : une pression relâchée hors délai n'ouvre rien.
+            armedUntil = SystemClock.uptimeMillis() + 3_000L
+        }
+        true
+    }
+    setOnKeyListener { _, keyCode, event ->
+        val center = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+        if (!center || armedUntil == 0L) return@setOnKeyListener false
+        if (SystemClock.uptimeMillis() > armedUntil) {
+            armedUntil = 0L
+            return@setOnKeyListener false
+        }
+        if (event.action != KeyEvent.ACTION_UP) return@setOnKeyListener false
+        armedUntil = 0L
+        action()
+        true
+    }
+}

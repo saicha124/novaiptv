@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dimensions par défaut : téléphone tenu en paysage (Galaxy S23 Ultra, 414 x 900 dp). -->
+<resources>
+    <dimen name="rail_width">104dp</dimen>
+    <dimen name="rail_pad_h">6dp</dimen>
+    <dimen name="rail_pad_top">4dp</dimen>
+    <dimen name="rail_pad_bottom">4dp</dimen>
+    <dimen name="rail_brand">48dp</dimen>
+    <dimen name="rail_brand_pad">11dp</dimen>
+    <dimen name="rail_item_height">32dp</dimen>
+    <dimen name="rail_item_gap">1dp</dimen>
+    <dimen name="rail_icon">17dp</dimen>
+    <dimen name="rail_icon_gap">6dp</dimen>
+    <dimen name="rail_divider_top">6dp</dimen>
+    <dimen name="rail_divider_bottom">6dp</dimen>
+
+    <dimen name="pane_width">212dp</dimen>
+    <dimen name="toolbar_height">72dp</dimen>
+    <dimen name="toolbar_height_live">78dp</dimen>
+    <dimen name="toolbar_pad_home">18dp</dimen>
+    <dimen name="toolbar_pad_list">16dp</dimen>
+    <dimen name="content_pad">16dp</dimen>
+
+    <dimen name="home_card_width">150dp</dimen>
+    <dimen name="home_card_poster_width">138dp</dimen>
+    <dimen name="home_card_poster_height">192dp</dimen>
+    <dimen name="poster_height">184dp</dimen>
+    <dimen name="poster_scrim_height">88dp</dimen>
+
+    <dimen name="guide_channel_width">168dp</dimen>
+    <dimen name="detail_pad">20dp</dimen>
+    <dimen name="detail_pad_top">14dp</dimen>
+    <dimen name="detail_title_size">23sp</dimen>
+    <dimen name="detail_button_size">13sp</dimen>
+    <dimen name="detail_button_pad">8dp</dimen>
+    <dimen name="detail_button_gap">6dp</dimen>
+    <integer name="detail_plot_lines">3</integer>
+    <dimen name="section_title_size">20sp</dimen>
+
+    <dimen name="channel_row_height">62dp</dimen>
+    <dimen name="channel_logo_width">56dp</dimen>
+    <dimen name="channel_logo_height">38dp</dimen>
+
+    <dimen name="overlay_pad">22dp</dimen>
+
+    <!-- Aperçu de la chaîne survolée dans l'onglet TV. -->
+    <dimen name="preview_width">196dp</dimen>
+    <dimen name="preview_video_height">110dp</dimen>
+</resources>

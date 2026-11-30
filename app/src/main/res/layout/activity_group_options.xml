@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:padding="24dp">
+
+    <LinearLayout
+        android:layout_width="820dp"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_panel"
+        android:orientation="vertical"
+        android:padding="26dp">
+
+        <TextView
+            style="@style/SectionTitle"
+            android:text="Options de la catégorie"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/groupTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/textDim"
+            android:textSize="14sp" />
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Nom du groupe" />
+
+        <EditText
+            android:id="@+id/groupName"
+            style="@style/SettingInput"
+            android:inputType="text" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnRestoreName"
+                style="@style/TvButton"
+                android:text="Restaurer le nom" />
+
+            <Button
+                android:id="@+id/btnSort"
+                style="@style/TvButton"
+                android:layout_marginLeft="10dp"
+                android:text="Tri : playlist" />
+
+            <Button
+                android:id="@+id/btnFavOnly"
+                style="@style/TvButton"
+                android:layout_marginLeft="10dp"
+                android:text="Favoris seulement : non" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnHidden"
+                style="@style/TvButton"
+                android:text="Masquer le groupe" />
+
+            <Button
+                android:id="@+id/btnLocked"
+                style="@style/TvButton"
+                android:layout_marginLeft="10dp"
+                android:text="Verrouiller (PIN)" />
+
+            <Button
+                android:id="@+id/btnExternal"
+                style="@style/TvButton"
+                android:layout_marginLeft="10dp"
+                android:text="Lecteur externe : non" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Décalage du guide (minutes)" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnOffsetMinus"
+                style="@style/TvButton"
+                android:text="− 30 min" />
+
+            <TextView
+                android:id="@+id/offsetText"
+                android:layout_width="110dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="0 min"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnOffsetPlus"
+                style="@style/TvButton"
+                android:text="+ 30 min" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Ces réglages s'appliquent immédiatement à la catégorie sélectionnée."
+            android:textColor="@color/textFaint"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnDone"
+            style="@style/TvButton"
+            android:layout_marginTop="18dp"
+            android:text="@string/done" />
+    </LinearLayout>
+</ScrollView>

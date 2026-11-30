@@ -1,0 +1,3 @@
+-keep class com.novatv.player.model.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

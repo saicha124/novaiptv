@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:padding="24dp">
+
+    <LinearLayout
+        android:layout_width="820dp"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_panel"
+        android:orientation="vertical"
+        android:padding="26dp">
+
+        <TextView
+            style="@style/SectionTitle"
+            android:text="Enregistrement programmé"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/channelLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/textDim"
+            android:textSize="14sp" />
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Nom de l'enregistrement" />
+
+        <EditText
+            android:id="@+id/scheduleName"
+            style="@style/SettingInput"
+            android:inputType="text" />
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Date de début" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnDayMinus"
+                style="@style/TvButton"
+                android:text="−" />
+
+            <TextView
+                android:id="@+id/dayText"
+                android:layout_width="200dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnDayPlus"
+                style="@style/TvButton"
+                android:text="+" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Heure de début" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnHourMinus"
+                style="@style/TvButton"
+                android:text="−" />
+
+            <TextView
+                android:id="@+id/hourText"
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="@color/text"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/btnHourPlus"
+                style="@style/TvButton"
+                android:text="+" />
+
+            <View
+                android:layout_width="26dp"
+                android:layout_height="1dp" />
+
+            <Button
+                android:id="@+id/btnMinMinus"
+                style="@style/TvButton"
+                android:text="−" />
+
+            <TextView
+                android:id="@+id/minText"
+                android:layout_width="80dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="@color/text"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/btnMinPlus"
+                style="@style/TvButton"
+                android:text="+" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Durée" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnDurMinus"
+                style="@style/TvButton"
+                android:text="−" />
+
+            <TextView
+                android:id="@+id/durText"
+                android:layout_width="140dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="@color/text"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/btnDurPlus"
+                style="@style/TvButton"
+                android:text="+" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/SettingLabel"
+            android:text="Répéter (aucun jour sélectionné = une seule fois)" />
+
+        <LinearLayout
+            android:id="@+id/repeatChips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Un compte disposant d'au moins 2 connexions est conseillé : une pour regarder, une pour enregistrer en arrière-plan."
+            android:textColor="@color/textFaint"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSchedule"
+                style="@style/TvButton"
+                android:text="Programmer" />
+
+            <Button
+                android:id="@+id/btnCancel"
+                style="@style/TvButton"
+                android:layout_marginLeft="12dp"
+                android:text="Annuler" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

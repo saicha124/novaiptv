@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NovaTV</string>
+
+    <string name="nav_home">Accueil</string>
+    <string name="nav_live">TV</string>
+    <string name="nav_guide">Guide</string>
+    <string name="nav_movies">Films</string>
+    <string name="nav_series">Séries</string>
+    <string name="nav_replay">Replay</string>
+    <string name="nav_multi">Multi</string>
+    <string name="nav_recordings">Enreg.</string>
+    <string name="nav_search">Recherche</string>
+    <string name="nav_settings">Réglages</string>
+
+    <string name="live_title">Chaînes</string>
+    <string name="movies_title">Films</string>
+    <string name="series_title">Séries</string>
+    <string name="search_hint">Rechercher une chaîne…</string>
+    <string name="categories">Catégories</string>
+
+    <string name="home_resume">Reprendre la lecture</string>
+    <string name="home_recent_movies">Films récents</string>
+    <string name="home_recent_series">Séries récentes</string>
+    <string name="home_series">Séries à découvrir</string>
+    <string name="home_live">Chaînes en direct</string>
+    <string name="home_see_all">Tout voir</string>
+    <string name="home_all_channels">Toutes les chaînes</string>
+    <string name="home_eyebrow_continue">Continuer</string>
+    <string name="home_eyebrow_movies">Films</string>
+    <string name="home_eyebrow_series">Séries</string>
+    <string name="home_eyebrow_live">En direct</string>
+    <string name="home_empty_title">Rien à afficher pour le moment</string>
+    <string name="home_loading">Chargement du catalogue…</string>
+    <string name="home_empty_text">Ajoutez une source, puis revenez ici : vos chaînes, vos films et vos séries apparaîtront dans cet accueil.</string>
+
+    <string name="loading">Chargement…</string>
+    <string name="no_source_title">Aucune source configurée</string>
+    <string name="no_source_text">Ajoutez une playlist M3U, un compte Xtream ou un portail Stalker pour commencer.</string>
+    <string name="configure">Configurer</string>
+    <string name="no_channels">Aucune chaîne trouvée.</string>
+    <string name="no_channels_filter">Aucun contenu dans cette catégorie.</string>
+
+    <string name="settings_title">Réglages</string>
+    <string name="source_m3u">Playlist M3U</string>
+    <string name="source_xtream">Xtream Codes</string>
+    <string name="source_stalker">Portail Stalker</string>
+    <string name="playlist_url">URL de la playlist M3U</string>
+    <string name="epg_url">URL du guide (XMLTV / EPG)</string>
+    <string name="xtream_host">Serveur (http://hôte:port)</string>
+    <string name="xtream_user">Utilisateur</string>
+    <string name="xtream_pass">Mot de passe</string>
+    <string name="stalker_url">Adresse du portail Stalker</string>
+    <string name="stalker_mac">Adresse MAC du boîtier</string>
+    <string name="stalker_hint">Le portail doit autoriser cette adresse MAC. Laissez vide pour utiliser l\'adresse suggérée.</string>
+    <string name="save_and_load">Enregistrer et charger</string>
+    <string name="clear_cache">Vider le cache</string>
+    <string name="cache_cleared">Cache vidé</string>
+    <string name="source_incomplete">Source incomplète : renseignez les champs nécessaires</string>
+    <string name="settings_hint">Laissez le champ EPG vide pour utiliser le guide du fournisseur Xtream. Stalker charge le guide chaîne par chaîne.</string>
+
+    <string name="parental_title">Contrôle parental</string>
+    <string name="parental_enable">Activer le contrôle parental</string>
+    <string name="parental_pin">Code PIN (4 chiffres minimum)</string>
+    <string name="parental_lock_adult">Verrouiller automatiquement le contenu adulte</string>
+    <string name="parental_manage">Gérer les chaînes verrouillées</string>
+    <string name="hide_adult">Masquer les chaînes et films pour adultes</string>
+    <string name="hide_adult_hint">Les catégories, chaînes, films et séries adultes disparaissent des listes et des recherches.</string>
+    <string name="parental_pin_error">Code PIN invalide : 4 chiffres minimum</string>
+    <string name="locks_title">Verrouillage</string>
+    <string name="locks_hint">Sélectionnez les catégories et chaînes à protéger par code PIN. OK pour verrouiller ou déverrouiller.</string>
+    <string name="locks_unlock">Déverrouiller</string>
+    <string name="done">Terminé</string>
+
+    <string name="player_hint">OK : menu · ↓ : boutons · appui long : options · ↑↓ : zapper · Retour : quitter</string>
+    <string name="player_hint_vod">◀ ▶ : ±10 s, maintenir : accélérer · OK : infos · ↓ : boutons · Retour : quitter</string>
+    <string name="quick_more">Appui long : plus d\'options</string>
+    <string name="quick_pause">Pause</string>
+    <string name="portal_retry">Nouvelle tentative avec une session portail à jour…</string>
+    <string name="quick_resume">Reprendre</string>
+    <string name="quick_live">Direct</string>
+    <string name="quick_guide">Guide TV</string>
+    <string name="quick_history">Historique</string>
+    <string name="quick_tv">TV</string>
+    <string name="quick_more_tile">Plus…</string>
+    <string name="now">Maintenant</string>
+    <string name="next">Ensuite</string>
+    <string name="favorite">Favori</string>
+    <string name="trailer">Bande annonce</string>
+    <string name="trailer_unavailable">Aucune bande annonce disponible</string>
+    <!-- Libellé court sur téléphone : la ligne d'actions doit tenir sans troncature.
+         La formulation longue d'Android TV est dans values-television/strings.xml. -->
+    <string name="external_player">Ouvrir avec…</string>
+    <string name="add_my_list">Ajouter à ma liste</string>
+    <string name="remove_my_list">Retirer de ma liste</string>
+    <string name="remove_history">Retirer de l\'historique</string>
+    <string name="history_removed">Retiré de l\'historique</string>
+    <string name="my_list_added">Ajouté à ma liste</string>
+    <string name="my_list_removed">Retiré de ma liste</string>
+    <string name="channels">Chaînes</string>
+    <string name="tracks">Pistes</string>
+    <string name="format">Format</string>
+    <string name="no_program">Aucune information EPG</string>
+    <string name="audio_tracks">Piste audio</string>
+    <string name="sub_tracks">Sous-titres</string>
+    <string name="tracks_none">Aucune piste disponible</string>
+    <string name="guide_title">Guide TV</string>
+    <string name="guide_hint">OK : regarder la chaîne · Retour : fermer</string>
+
+    <string name="record">● Enregistrer</string>
+    <string name="recording_started">Enregistrement démarré</string>
+    <string name="recording_stopped">Enregistrement arrêté</string>
+    <string name="recordings_title">Enregistrements</string>
+    <string name="recordings_hint">OK : lire l\'enregistrement · appui long : supprimer</string>
+    <string name="recordings_empty">Aucun enregistrement pour le moment.</string>
+    <string name="delete_recording">Supprimer cet enregistrement ?</string>
+    <string name="delete">Supprimer</string>
+    <string name="recording_deleted">Enregistrement supprimé</string>
+
+    <string name="replay_title">Replay</string>
+    <string name="replay_choose">Choisissez une chaîne</string>
+    <string name="replay_hint">OK : lire le programme en replay · ↑↓ : naviguer</string>
+    <string name="replay_unavailable">Replay indisponible pour cette chaîne</string>
+    <string name="replay_no_epg">Aucun guide pour cette chaîne : créneaux horaires proposés</string>
+    <string name="replay_no_program">Aucun programme récent disponible</string>
+
+    <string name="multi_layout">2 × 2</string>
+    <string name="multi_pick">Choisir une chaîne</string>
+
+    <string name="play">Lecture</string>
+    <string name="resume">Reprendre</string>
+    <string name="rewind">◀ 10 s</string>
+    <string name="forward">10 s ▶</string>
+    <string name="watch">Regarder</string>
+    <string name="watch_episode">Regarder S%1$d E%2$d</string>
+    <string name="resume_episode">Reprendre S%1$d E%2$d</string>
+    <string name="season_number">Saison %1$d</string>
+    <string name="vod_empty_title">Catalogue vide</string>
+    <string name="vod_empty_text">Aucun film ou série n\'a été trouvé pour cette source. Vérifiez que votre fournisseur propose un catalogue VOD.</string>
+    <string name="vod_no_play">Lecture indisponible pour ce titre</string>
+    <string name="no_episode">Aucun épisode disponible</string>
+</resources>

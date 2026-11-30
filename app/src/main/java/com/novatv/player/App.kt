@@ -1,0 +1,49 @@
+package com.novatv.player
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import com.novatv.player.data.Repo
+import com.novatv.player.remote.RemoteServer
+import com.novatv.player.util.Screen
+
+class App : Application() {
+
+    lateinit var repo: Repo
+        private set
+
+    /** Nombre d'écrans visibles : à zéro, l'application est quittée. */
+    private var started = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        repo = Repo(this)
+        // Les enregistrements et rappels sont replanifiés par ProfileActivity une
+        // fois le profil choisi : chaque profil garde ses propres programmations.
+        val phone = !Screen.isTelevision(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                if (phone) Screen.immersive(activity)
+            }
+
+            override fun onActivityResumed(activity: Activity) {
+                if (phone) Screen.immersive(activity)
+            }
+
+            override fun onActivityStarted(activity: Activity) {
+                started += 1
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                started = (started - 1).coerceAtLeast(0)
+                // Sécurité : la télécommande web ne survit pas à la fermeture de
+                // l'application, elle est rouverte à la demande depuis Playlists.
+                if (started == 0) RemoteServer.stop()
+            }
+
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
+}

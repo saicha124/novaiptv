@@ -1,0 +1,1049 @@
+package com.novatv.player.data
+
+import android.content.Context
+import com.novatv.player.model.Channel
+import com.novatv.player.model.GroupItem
+import com.novatv.player.model.Program
+import com.novatv.player.model.VodCategory
+import com.novatv.player.model.VodDetails
+import com.novatv.player.model.VodEpisode
+import com.novatv.player.model.VodItem
+import com.novatv.player.util.Adult
+import com.novatv.player.util.CategoryOrder
+import com.novatv.player.util.Doh
+import com.novatv.player.util.normalizeName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+class Repo(context: Context) {
+
+    val store = Store(context.applicationContext)
+    private val appContext = context.applicationContext
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(180, TimeUnit.SECONDS)
+        .dns(Doh.resolver(store))
+        .build()
+
+    /**
+     * Client dédié à la lecture : pas de `callTimeout`, sinon un film de plus de
+     * trois minutes serait coupé en pleine lecture. Les en-têtes Stalker (MAC,
+     * jeton) sont ajoutés à chaque requête, car la session peut n'être créée
+     * qu'après l'ouverture du lecteur.
+     */
+    private val mediaHttp = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .dns(Doh.resolver(store))
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val builder = request.newBuilder()
+            mediaHeaders(request.url.host).forEach { (name, value) -> builder.header(name, value) }
+            chain.proceed(builder.build())
+        }
+        // Les liens de stockage redirigent souvent vers un autre CDN : sans ce
+        // second passage, le saut perdrait les en-têtes (dont le jeton) et le
+        // nouveau serveur répondrait 401. On réapplique le jeu propre à chaque hôte.
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            val builder = request.newBuilder()
+            mediaHeaders(request.url.host).forEach { (name, value) -> builder.header(name, value) }
+            chain.proceed(builder.build())
+        }
+        .build()
+
+    /**
+     * Client de vérification d'un lien de stockage : on demande un octet du flux
+     * avant de lancer la lecture, pour ne pas ouvrir le lecteur sur un 401.
+     */
+    private val probeHttp = OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
+        .dns(Doh.resolver(store))
+        .build()
+
+    /**
+     * Variante d'en-têtes retenue par hôte de stockage (0 = sans jeton, 1 = avec).
+     * Les liens d'épisodes de certains CDN exigent le jeton du portail là où les
+     * films n'en ont pas besoin : on garde le choix fait à la vérification.
+     */
+    private val storageAuth = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * En-têtes que le portail attache lui-même au lien d'un stockage
+     * (`http://…|User-Agent=…`), par hôte. Les CDN d'épisodes refusent le MAG200
+     * générique en 401 alors qu'ils acceptent l'agent annoncé par `create_link`.
+     */
+    private val streamHeaders = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
+    /** Jeu d'en-têtes retenu par hôte : 0 = complet, 1 = sans cookie/jeton, 2 = minimal. */
+    private val mediaMode = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** Liste brute de la playlist : passer par [visibleChannels] pour l'affichage. */
+    @Volatile
+    private var channels: List<Channel> = emptyList()
+
+    /** Une playlist est chargée en mémoire (même si tout est masqué). */
+    val hasChannels: Boolean get() = channels.isNotEmpty()
+
+    /** Nombre de chaînes réellement visibles, pour les compteurs de l'interface. */
+    val channelCount: Int get() = visibleChannels().size
+
+    @Volatile
+    var epg: Map<String, List<Program>> = emptyMap()
+        private set
+
+    private val epgVersionCounter = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * Incrémenté à chaque guide installé, même si le nombre de chaînes et la
+     * taille du guide ne changent pas. Les écrans s'en servent pour invalider
+     * leurs cache sans comparer tout le contenu.
+     */
+    val epgVersion: Int get() = epgVersionCounter.get()
+
+    private fun replaceEpg(value: Map<String, List<Program>>) {
+        epg = value
+        epgVersionCounter.incrementAndGet()
+    }
+
+    @Volatile
+    var loaded: Boolean = false
+        private set
+
+    @Volatile
+    var lastError: String? = null
+        private set
+
+    @Volatile
+    private var stalkerSession: Stalker.Session? = null
+
+    /** Client HTTP du catalogue (API du portail, pas les flux). */
+    fun httpClient(): OkHttpClient = http
+
+    /** Client des flux média : en-têtes à jour, sans limite de durée d'appel. */
+    fun mediaClient(): OkHttpClient = mediaHttp
+
+    /**
+     * Client des flux quand plusieurs écrans lisent en même temps. OkHttp ne
+     * laisse par défaut que 5 requêtes parallèles par hôte : les playlists HLS
+     * des tuiles attendent leur tour et les flux se figent à chaque segment.
+     */
+    private val mediaFanoutHttp = mediaHttp.newBuilder()
+        .dispatcher(
+            okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 32
+            }
+        )
+        .connectionPool(okhttp3.ConnectionPool(24, 5, TimeUnit.MINUTES))
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    /** Client dédié au multi-écrans (requêtes parallèles par hôte). */
+    fun mediaFanoutClient(): OkHttpClient = mediaFanoutHttp
+
+    /**
+     * En-têtes envoyés avec les flux : les portails Stalker refusent une requête
+     * sans l'adresse MAC ni le jeton de session (HTTP 401/403 dans le lecteur),
+     * et les proxys MAG attendent leur propre User-Agent. Le MAC est envoyé même
+     * avant l'ouverture de session, sinon une playlist déjà en cache joue sans
+     * cookie et se fait refuser.
+     */
+    fun mediaHeaders(host: String? = null): Map<String, String> =
+        mediaHeaders(host, host?.let { mediaMode[it] } ?: 0)
+
+    private fun mediaHeaders(host: String?, mode: Int): Map<String, String> {
+        if (store.sourceMode != Store.MODE_STALKER) {
+            return mapOf("User-Agent" to M3u.USER_AGENT)
+        }
+        val session = stalkerSession
+        val mac = session?.mac ?: store.effectiveMac
+        val root = session?.root ?: Stalker.rootOf(store.stalkerUrl)
+        val token = session?.token.orEmpty()
+        var cookie = "mac=$mac; stb_lang=fr; timezone=Europe/Paris"
+        if (token.isNotBlank()) cookie += "; token=$token"
+        val portalHost = runCatching { java.net.URL(store.stalkerUrl).host }.getOrNull()
+        val isPortal = host != null && portalHost != null &&
+            (host == portalHost || host.endsWith(".$portalHost"))
+        // Un stockage (CDN) refuse souvent un jeton Bearer inconnu : par défaut on
+        // ne l'envoie qu'au portail. Si la vérification du lien d'épisode montre
+        // qu'un hôte l'exige, on le lui envoie ensuite. Le cookie reste toujours là.
+        val needsToken = isPortal || (host != null && storageAuth[host] == 1)
+        val headers = linkedMapOf<String, String>()
+        headers["User-Agent"] = Stalker.UA
+        headers["Cookie"] = cookie
+        if (root.isNotBlank()) headers["Referer"] = root
+        if (isPortal) headers["X-User-Agent"] = Stalker.XUA
+        if (needsToken && token.isNotBlank()) headers["Authorization"] = "Bearer $token"
+        // Un CDN peut refuser le cookie/le jeton du portail : les profils 1 et 2
+        // sont les replis testés quand la vérification d'un lien répond 401.
+        when {
+            mode >= 2 && !isPortal -> {
+                headers.clear()
+                headers["User-Agent"] = Stalker.UA
+            }
+            mode >= 1 && !isPortal -> {
+                headers.remove("Cookie")
+                headers.remove("Referer")
+                headers.remove("Authorization")
+            }
+        }
+        // Les en-têtes dictés par le portail pour ce stockage priment sur les nôtres.
+        if (host != null) streamHeaders[host]?.let { headers.putAll(it) }
+        return headers
+    }
+
+    /** Retient les en-têtes que le portail attache au lien d'un stockage. */
+    private fun rememberStream(link: Stalker.StreamLink) {
+        if (link.headers.isEmpty()) return
+        runCatching { java.net.URL(link.url).host }.getOrNull()
+            ?.let { streamHeaders[it] = link.headers }
+    }
+
+    /** Rouvre une session Stalker (jeton expiré, flux refusé en 401/403). */
+    suspend fun renewStalkerSession(): Boolean = withContext(Dispatchers.IO) {
+        stalkerSession = null
+        runCatching { ensureStalker() }.isSuccess
+    }
+
+    /** URL réellement lisible d'une chaîne (résolution Stalker `create_link` si besoin). */
+    suspend fun streamUrl(channel: Channel): String = withContext(Dispatchers.IO) {
+        if (!channel.id.startsWith("stk:")) return@withContext channel.url
+        val session = runCatching { ensureStalker() }.getOrNull()
+            ?: return@withContext channel.url
+        val link = runCatching { Stalker.liveLink(http, session, channel.cmd, channel.tvgId) }
+            .getOrNull()
+        link?.let { rememberStream(it) }
+        link?.url?.takeIf { it.isNotBlank() } ?: channel.url
+    }
+
+    /** URL réellement lisible d'un film / d'une série Stalker. */
+    suspend fun vodUrl(item: VodItem): String = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER || item.cmd.isBlank()) {
+            return@withContext item.url
+        }
+        val session = runCatching { ensureStalker() }.getOrNull()
+            ?: return@withContext item.url
+        val link = runCatching { Stalker.vodLink(http, session, item.cmd) }.getOrNull()
+        link?.let { rememberStream(it) }
+        link?.url?.takeIf { it.isNotBlank() } ?: item.url
+    }
+
+    /**
+     * Lien d'un épisode, joué immédiatement : comme pour un film, un seul
+     * `create_link` est demandé et il n'est pas vérifié au préalable.
+     */
+    suspend fun episodeUrl(episode: VodEpisode): String = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER) return@withContext episode.url
+        val session = runCatching { ensureStalker() }.getOrNull()
+            ?: return@withContext episode.url.ifBlank { "" }
+        episodeUrl(session, episode.cmd, episode.number, episode.url, verify = false)
+    }
+
+    /**
+     * Lien fraîchement résolu (reprise après un 401, épisode suivant, film).
+     * `plain = true` redemande le lien sans le paramètre `series`, pour les
+     * middlewares qui refusent ce paramètre sur un épisode.
+     */
+    suspend fun resolveEpisode(
+        cmd: String,
+        number: Int,
+        verify: Boolean = false,
+        plain: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER || cmd.isBlank()) return@withContext ""
+        val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+        episodeUrl(session, cmd, number, "", verify, plain)
+    }
+
+    /**
+     * Résolution d'un épisode en **un seul** appel à `create_link` : sur ces
+     * middlewares chaque appel renouvelle le jeton signé du stockage, donc demander
+     * deux variantes (avec puis sans `series`) invalidait la première et la lecture
+     * partait sur un lien mort — d'où le 401 des séries alors que le film, qui ne
+     * demande qu'un lien, passait.
+     */
+    private fun episodeUrl(
+        session: Stalker.Session,
+        cmd: String,
+        number: Int,
+        direct: String,
+        verify: Boolean,
+        plain: Boolean = false
+    ): String {
+        val link = if (cmd.isNotBlank()) {
+            runCatching {
+                if (plain) Stalker.vodLink(http, session, cmd)
+                else Stalker.episodeLink(http, session, cmd, number)
+            }.getOrNull()
+        } else {
+            null
+        }
+        link?.let { rememberStream(it) }
+        val url = link?.url?.takeIf { it.isNotBlank() }
+            ?: direct.takeIf { it.isNotBlank() }
+            ?: return ""
+        // Une vérification consomme le lien signé : jamais avant la lecture.
+        if (verify) probe(url)
+        return url
+    }
+
+    /**
+     * Vérifie qu'un lien de stockage répond vraiment, sans jeton puis avec le jeton
+     * du portail. Le mode retenu est mémorisé pour cet hôte : la lecture utilise
+     * alors exactement les en-têtes qui ont fonctionné.
+     */
+    private fun probe(url: String): Boolean {
+        val host = runCatching { java.net.URL(url).host }.getOrNull() ?: return false
+        val deadline = System.currentTimeMillis() + 12_000L
+        val modes = listOf(mediaMode[host] ?: 0, 0, 1, 2).distinct()
+        val bearers = listOf(storageAuth[host] == 1, false, true).distinct()
+        for (mode in modes) {
+            for (bearer in bearers) {
+                if (System.currentTimeMillis() >= deadline) return false
+                if (probe(url, host, bearer, mode)) {
+                    mediaMode[host] = mode
+                    storageAuth[host] = if (bearer) 1 else 0
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * Passe au jeu d'en-têtes suivant pour un hôte, après un 401 en lecture :
+     * cookie du portail refusé, puis sans jeton, puis requête minimale MAG.
+     */
+    fun nextMediaMode(host: String?): Int {
+        if (host.isNullOrBlank()) return 0
+        val mode = ((mediaMode[host] ?: 0) + 1) % 3
+        mediaMode[host] = mode
+        return mode
+    }
+
+    private fun probe(url: String, host: String, bearer: Boolean, mode: Int): Boolean = runCatching {
+        val token = stalkerSession?.token.orEmpty()
+        val request = okhttp3.Request.Builder()
+            .url(url)
+            .apply {
+                mediaHeaders(host, mode).forEach { (name, value) -> header(name, value) }
+                if (bearer && token.isNotBlank()) header("Authorization", "Bearer $token")
+                else removeHeader("Authorization")
+            }
+            .build()
+        probeHttp.newCall(request).execute().use { response ->
+            // On ne considère le lien utilisable que s'il répond réellement (2xx/3xx).
+            // Un 405 (méthode refusée) ou tout autre 4xx/5xx signale un lien cassé,
+            // ce que l'ancien test (« pas 401-403 ») masquait.
+            response.code in 200..399
+        }
+    }.getOrDefault(false)
+
+    fun loadFromCache() {
+        if (loaded) return
+        channels = store.loadChannels()
+        replaceEpg(store.loadEpg())
+        loaded = channels.isNotEmpty()
+    }
+
+    private fun ensureStalker(): Stalker.Session {
+        stalkerSession?.let { return it }
+        val session = Stalker.connect(http, store.stalkerUrl, store.effectiveMac)
+        stalkerSession = session
+        return session
+    }
+
+    suspend fun refresh(
+        includeEpg: Boolean = true,
+        onStatus: (String) -> Unit = {}
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            lastError = null
+            stalkerSession = null
+            store.clearVodCache()
+            onStatus("Téléchargement de la playlist…")
+
+            val list = when (store.sourceMode) {
+                Store.MODE_STALKER -> Stalker.channels(http, ensureStalker()) { loaded, total ->
+                    onStatus(
+                        if (total > 0) "Chaînes… $loaded / $total" else "Chaînes… $loaded"
+                    )
+                }
+                Store.MODE_XTREAM -> Xtream.channels(
+                    http,
+                    store.xtreamHost,
+                    store.xtreamUser,
+                    store.xtreamPass
+                )
+                else -> {
+                    val url = store.playlistUrl.trim()
+                    if (url.isEmpty()) error("Aucune URL de playlist configurée")
+                    M3u.parse(M3u.read(appContext, http, url))
+                }
+            }
+            if (list.isEmpty()) error("La playlist ne contient aucune chaîne")
+
+            channels = list
+            store.saveChannels(list)
+            store.lastRefresh = System.currentTimeMillis()
+
+            if (includeEpg) {
+                val url = when {
+                    store.epgUrl.isNotBlank() -> store.epgUrl.trim()
+                    store.sourceMode == Store.MODE_XTREAM ->
+                        Xtream.epgUrl(store.xtreamHost, store.xtreamUser, store.xtreamPass)
+                    else -> ""
+                }
+                if (url.isNotBlank()) {
+                    onStatus("Téléchargement du guide…")
+                    runCatching {
+                        val file = store.epgFile()
+                        M3u.readTo(appContext, http, url, file)
+                        onStatus("Analyse du guide…")
+                        val parsed = Xmltv.parse(file)
+                        replaceEpg(pruneEpg(parsed))
+                        store.saveEpg(epg)
+                    }.onFailure { error ->
+                        lastError = "EPG : ${error.message}"
+                    }
+                }
+            }
+
+            // Le guide de secours n'est jamais téléchargé ici : il retarderait
+            // l'affichage de l'accueil. Les écrans le demandent en tâche de fond
+            // (voir [needsFallbackEpg]).
+            loaded = true
+            Result.success(channels.size)
+        } catch (error: Throwable) {
+            lastError = error.message ?: "Erreur inconnue"
+            Result.failure(error)
+        }
+    }
+
+    /** Guides publics de secours, essayés dans l'ordre quand le fournisseur n'en donne pas. */
+    private val fallbackEpgUrls = listOf(
+        "https://epg.lat/files/fr.xml.gz",
+        "https://xmltvfr.fr/xmltv/xmltv_tnt.xml.gz",
+        "https://iptv-epg.org/files/epg-fr.xml.gz"
+    )
+
+    /** Ne garde que les jours utiles et retire les descriptions si l'option est coupée. */
+    private fun pruneEpg(parsed: Map<String, List<Program>>): Map<String, List<Program>> {
+        val cutoff = System.currentTimeMillis() - store.epgDays.coerceAtLeast(1) * 24 * 60 * 60 * 1000L
+        val withDesc = store.epgStoreDesc
+        val pruned = HashMap<String, List<Program>>(parsed.size)
+        parsed.forEach { (key, programs) ->
+            val kept = programs
+                .filter { it.stop > cutoff }
+                .map { program -> if (withDesc) program else program.copy(desc = "") }
+            if (kept.isNotEmpty()) pruned[key] = kept
+        }
+        return pruned
+    }
+
+    /** Part des chaînes dont le guide fournit au moins un programme (0.0 à 1.0). */
+    fun epgCoverage(): Double {
+        val list = visibleChannels().ifEmpty { channels }
+        if (list.isEmpty() || epg.isEmpty()) return 0.0
+        val sample = list.take(300)
+        val covered = sample.count { programsFor(it).isNotEmpty() }
+        return covered.toDouble() / sample.size
+    }
+
+    /**
+     * true dès qu'une chaîne visible n'a aucun programme : un guide public
+     * complète alors les trous. Un EPG fournisseur qui marche en partie n'est
+     * jamais remplacé (voir [loadInternetEpg]).
+     */
+    fun needsFallbackEpg(): Boolean {
+        val list = visibleChannels().ifEmpty { channels }
+        if (list.isEmpty()) return false
+        return list.take(300).any { programsFor(it).isEmpty() }
+    }
+
+    /**
+     * Guide de secours : quand l'EPG du fournisseur est vide ou trop incomplet,
+     * les programmes manquants sont repris d'un guide public francophone. Les
+     * programmes déjà fournis sont conservés tels quels.
+     * Renvoie true si le guide a été complété.
+     */
+    suspend fun loadInternetEpg(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        if (!force && !needsFallbackEpg()) return@withContext false
+        val now = System.currentTimeMillis()
+        if (!force && now - store.lastFallbackEpg < 12 * 60 * 60 * 1000L) return@withContext false
+        store.lastFallbackEpg = now
+        val file = java.io.File(appContext.cacheDir, "epg_fallback.xml")
+        for (url in fallbackEpgUrls) {
+            val parsed = runCatching {
+                M3u.readTo(appContext, http, url, file)
+                Xmltv.parse(file)
+            }.getOrDefault(emptyMap())
+            if (parsed.isEmpty()) continue
+            val pruned = pruneEpg(parsed)
+            if (pruned.isEmpty()) continue
+            // Le guide du fournisseur prime : le guide public ne remplit que les
+            // chaînes restées sans programme, et prolonge celles dont le
+            // fournisseur s'arrête plus tôt (aucun programme n'est remplacé).
+            val supplier = epg
+            val merged = LinkedHashMap(supplier)
+            pruned.forEach { (key, programs) ->
+                val existing = supplier[key]
+                if (existing == null) {
+                    // Chaîne sans guide : la clé publique est ajoutée telle quelle.
+                    val covered = supplier.containsKey(key.lowercase(Locale.ROOT))
+                    if (!covered) merged[key] = programs
+                } else {
+                    val lastStop = existing.lastOrNull()?.stop ?: 0L
+                    val extra = programs.filter { it.start >= lastStop }
+                    if (extra.isNotEmpty()) merged[key] = existing + extra
+                }
+            }
+            replaceEpg(merged)
+            store.saveEpg(merged)
+            runCatching { file.delete() }
+            return@withContext true
+        }
+        runCatching { file.delete() }
+        false
+    }
+
+    /** Changement de profil : tout ce qui était chargé en mémoire est oublié. */
+    fun resetForProfile() {
+        channels = emptyList()
+        replaceEpg(emptyMap())
+        loaded = false
+        lastError = null
+        stalkerSession = null
+        mediaMode.clear()
+        storageAuth.clear()
+        streamHeaders.clear()
+    }
+
+    /** Complète le guide des chaînes Stalker (short EPG), par lots. */
+    suspend fun loadStalkerEpg(targets: List<Channel>, limit: Int = 40) = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER) return@withContext
+        val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext
+        val map = HashMap(epg)
+        var count = 0
+        for (channel in targets) {
+            if (count >= limit) break
+            if (map.containsKey(channel.id)) continue
+            val programs = runCatching { Stalker.epg(http, session, channel.tvgId, 8) }
+                .getOrDefault(emptyList())
+            if (programs.isNotEmpty()) {
+                map[channel.id] = programs
+                count++
+            }
+        }
+        if (count > 0) {
+            replaceEpg(map)
+            store.saveEpg(map)
+        }
+    }
+
+    suspend fun loadVod(
+        kind: String,
+        force: Boolean = false,
+        onStatus: (String) -> Unit = {}
+    ): List<VodItem> = withContext(Dispatchers.IO) {
+        if (!force) {
+            val cached = store.loadVod(kind)
+            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
+        }
+        onStatus("Chargement du catalogue…")
+        val list = runCatching {
+            when (store.sourceMode) {
+                Store.MODE_XTREAM -> if (kind == VodItem.KIND_SERIES) {
+                    Xtream.series(http, store.xtreamHost, store.xtreamUser, store.xtreamPass)
+                } else {
+                    Xtream.vod(http, store.xtreamHost, store.xtreamUser, store.xtreamPass)
+                }
+                Store.MODE_STALKER -> Stalker.vod(http, ensureStalker(), kind)
+                else -> vodFromChannels(kind)
+            }
+        }.getOrElse { error ->
+            lastError = error.message
+            emptyList()
+        }
+        if (list.isNotEmpty()) store.saveVod(kind, list)
+        visibleVod(list)
+    }
+
+    /** Catégories VOD (Stalker) ou catalogue unique pour les autres sources. */
+    suspend fun vodCategories(
+        kind: String,
+        onStatus: (String) -> Unit = {}
+    ): List<VodCategory> = withContext(Dispatchers.IO) {
+        val list = when (store.sourceMode) {
+            Store.MODE_STALKER -> {
+                onStatus("Chargement des catégories…")
+                runCatching { Stalker.vodCategories(http, ensureStalker(), kind) }
+                    .getOrElse { error ->
+                        lastError = error.message
+                        emptyList()
+                    }
+            }
+            else -> listOf(VodCategory("*", "Tout le catalogue"))
+        }
+        val visible = if (store.hideAdult) list.filterNot { Adult.matches(it.name) } else list
+        CategoryOrder.sort(visible) { it.name }
+    }
+
+    /** Nombre de titres par catégorie, sans télécharger toutes les pages. */
+    suspend fun vodCategoryCounts(
+        kind: String,
+        ids: List<String>,
+        onProgress: (Int, Int) -> Unit = { _, _ -> }
+    ): Map<String, Int> = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER || ids.isEmpty()) {
+            return@withContext emptyMap()
+        }
+        val session = runCatching { ensureStalker() }.getOrNull()
+            ?: return@withContext emptyMap()
+        runCatching {
+            Stalker.vodCategoryCounts(http, session, kind, ids, onProgress)
+        }.getOrDefault(emptyMap())
+    }
+
+    /**
+     * Charge une catégorie entière à la demande, puis la garde en cache disque.
+     * Les sources non Stalker conservent le chargement complet habituel.
+     */
+    suspend fun loadVodCategory(
+        kind: String,
+        genreId: String,
+        name: String = "",
+        onStatus: (String) -> Unit = {}
+    ): List<VodItem> = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER) {
+            return@withContext loadVod(kind, onStatus = onStatus)
+        }
+        if (genreId != "*") {
+            val cached = store.loadVodCategory(kind, genreId)
+            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
+        }
+        val session = runCatching { ensureStalker() }.getOrNull()
+            ?: return@withContext emptyList()
+        val label = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
+        val list = runCatching {
+            if (genreId == "*") {
+                Stalker.vod(http, session, kind) { done, total ->
+                    onStatus(
+                        if (total > 0) "Catégories… $done / $total" else "Catégories… $done"
+                    )
+                }
+            } else {
+                Stalker.vodCategory(http, session, kind, genreId, name) { loaded, total ->
+                    onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
+                }
+            }
+        }.getOrElse { error ->
+            lastError = error.message
+            emptyList()
+        }
+        if (list.isNotEmpty()) {
+            if (genreId == "*") store.saveVod(kind, list)
+            else store.saveVodCategory(kind, genreId, list)
+        }
+        visibleVod(list)
+    }
+
+    /**
+     * Aperçu du catalogue pour l'accueil : cache complet s'il existe, sinon la
+     * première page triée par ajout récent (une seule requête pour Stalker).
+     */
+    suspend fun vodPreview(kind: String, limit: Int = 20): List<VodItem> =
+        withContext(Dispatchers.IO) {
+            val cached = store.loadVod(kind)
+            if (cached.isNotEmpty()) return@withContext visibleVod(cached).take(limit)
+            if (store.sourceMode == Store.MODE_STALKER) {
+                val session = runCatching { ensureStalker() }.getOrNull()
+                    ?: return@withContext emptyList()
+                val preview = runCatching {
+                    Stalker.vodPreview(http, session, kind, limit)
+                }.getOrDefault(emptyList())
+                return@withContext visibleVod(preview)
+            }
+            loadVod(kind).take(limit)
+        }
+
+    suspend fun vodDetails(item: VodItem): VodDetails = withContext(Dispatchers.IO) {
+        runCatching {
+            when (store.sourceMode) {
+                Store.MODE_XTREAM -> if (item.kind == VodItem.KIND_SERIES) {
+                    Xtream.seriesInfo(
+                        http,
+                        store.xtreamHost,
+                        store.xtreamUser,
+                        store.xtreamPass,
+                        item.id
+                    )
+                } else {
+                    Xtream.vodInfo(
+                        http,
+                        store.xtreamHost,
+                        store.xtreamUser,
+                        store.xtreamPass,
+                        item.id
+                    )
+                }
+                Store.MODE_STALKER -> {
+                    val session = ensureStalker()
+                    val info = Stalker.vodDetails(http, session, item.id, item.kind)
+                        ?: fallbackDetails(item)
+                    val link = runCatching { Stalker.vodLink(http, session, item.cmd) }
+                        .getOrNull()
+                    link?.let { rememberStream(it) }
+                    if (link == null || link.url.isBlank()) info else info.copy(url = link.url)
+                }
+                else -> fallbackDetails(item)
+            }
+        }.getOrElse { fallbackDetails(item) }
+    }
+
+    /** Sans fiche du portail : aucune description inventée, seulement les métadonnées. */
+    private fun fallbackDetails(item: VodItem) = VodDetails(
+        plot = "",
+        genre = item.category,
+        released = item.year,
+        rating = item.rating,
+        url = item.url
+    )
+
+    private fun vodFromChannels(kind: String): List<VodItem> {
+        val words = if (kind == VodItem.KIND_SERIES) {
+            listOf("serie", "série", "series", "saison", "novela")
+        } else {
+            listOf("vod", "film", "movie", "cinema", "cinéma", "video club")
+        }
+        return visibleChannels().filter { channel ->
+            val group = channel.group.lowercase(Locale.ROOT)
+            val name = channel.name.lowercase(Locale.ROOT)
+            words.any { group.contains(it) || name.contains(it) }
+        }.map { channel ->
+            VodItem(
+                id = channel.id,
+                name = channel.name,
+                poster = channel.logo,
+                category = channel.group,
+                kind = kind,
+                url = channel.url,
+                ext = "ts"
+            )
+        }
+    }
+
+    /** Catalogue en cache, déjà filtré, pour un premier rendu sans attendre le réseau. */
+    fun cachedVod(kind: String): List<VodItem> = visibleVod(store.loadVod(kind))
+
+    /**
+     * Catégories de films du rail de l'accueil : celles du portail (Stalker) ou,
+     * à défaut, les genres déjà connus du catalogue en cache.
+     */
+    suspend fun movieCategoriesForRail(): List<VodCategory> = withContext(Dispatchers.IO) {
+        val portal = runCatching { vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
+        if (named.isNotEmpty()) return@withContext named
+        store.loadVod(VodItem.KIND_MOVIE)
+            .map { it.category }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+            .map { VodCategory(it, it) }
+    }
+
+    /** Catégories de séries du rail de l'accueil, même logique que pour les films. */
+    suspend fun seriesCategoriesForRail(): List<VodCategory> = withContext(Dispatchers.IO) {
+        val portal = runCatching { vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
+        if (named.isNotEmpty()) return@withContext named
+        store.loadVod(VodItem.KIND_SERIES)
+            .map { it.category }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+            .map { VodCategory(it, it) }
+    }
+
+    /** Séries d'une catégorie pour le rail de l'accueil. */
+    suspend fun seriesOfCategory(category: VodCategory): List<VodItem> =
+        withContext(Dispatchers.IO) {
+            if (store.sourceMode == Store.MODE_STALKER) {
+                return@withContext loadVodCategory(
+                    VodItem.KIND_SERIES,
+                    category.id,
+                    category.name
+                )
+            }
+            val all = loadVod(VodItem.KIND_SERIES)
+            if (category.id == "*") return@withContext visibleVod(all)
+            val scoped = all.filter {
+                it.category.equals(category.name, true) ||
+                    it.category.equals(category.id, true)
+            }
+            visibleVod(scoped)
+        }
+
+    /**
+     * Films d'une catégorie pour le rail de l'accueil. Stalker charge la seule
+     * catégorie demandée (mise en cache disque) ; les autres sources filtrent le
+     * catalogue déjà chargé.
+     */
+    suspend fun moviesOfCategory(category: VodCategory): List<VodItem> =
+        withContext(Dispatchers.IO) {
+            if (store.sourceMode == Store.MODE_STALKER) {
+                return@withContext loadVodCategory(
+                    VodItem.KIND_MOVIE,
+                    category.id,
+                    category.name
+                )
+            }
+            val all = loadVod(VodItem.KIND_MOVIE)
+            // « Tout le catalogue » n'a pas de genre à filtrer ; une vraie
+            // catégorie vide ne doit pas afficher tout le catalogue sous son nom.
+            if (category.id == "*") return@withContext visibleVod(all)
+            val scoped = all.filter {
+                it.category.equals(category.name, true) ||
+                    it.category.equals(category.id, true)
+            }
+            visibleVod(scoped)
+        }
+
+    /** Liste des chaînes visibles (masque les adultes et les chaînes masquées). */
+    fun visibleChannels(): List<Channel> {
+        val hidden = store.hiddenChannels
+        return channels.filterNot { channel ->
+            hidden.contains(channel.id) ||
+                (store.hideAdult && Adult.matches(channel.name, channel.group))
+        }
+    }
+
+    /** Filtre des contenus adultes, à la demande des réglages. */
+    private fun visibleVod(list: List<VodItem>): List<VodItem> =
+        if (!store.hideAdult) list
+        else list.filterNot { Adult.matches(it.name, it.category) }
+
+    fun groups(visible: List<Channel> = visibleChannels()): List<GroupItem> {
+        val output = ArrayList<GroupItem>()
+        if (store.favorites.isNotEmpty()) {
+            output.add(GroupItem("fav", "★ Favoris", GroupItem.Kind.FAVORITES))
+        }
+        if (store.recents.isNotEmpty()) {
+            output.add(GroupItem("recents", "Récents", GroupItem.Kind.RECENTS))
+        }
+        if (store.myList.isNotEmpty()) {
+            output.add(GroupItem("mylist", "Ma liste", GroupItem.Kind.FAVORITES))
+        }
+        output.add(GroupItem("all", "Toutes les chaînes", GroupItem.Kind.ALL))
+
+        val counts = LinkedHashMap<String, Int>()
+        visible.forEach { channel ->
+            counts[channel.group] = (counts[channel.group] ?: 0) + 1
+        }
+        val prefs = store.groupPrefs
+        counts.entries
+            .filterNot { prefs[it.key]?.hidden == true }
+            .sortedWith(
+                compareBy({ CategoryOrder.rank(it.key) }, { it.key.lowercase(Locale.ROOT) })
+            )
+            .forEach { entry ->
+                val custom = prefs[entry.key]?.name.orEmpty()
+                val label = custom.ifBlank { entry.key }
+                output.add(
+                    GroupItem(
+                        key = "g:${entry.key}",
+                        title = "$label (${entry.value})",
+                        kind = GroupItem.Kind.GROUP
+                    )
+                )
+            }
+        return output
+    }
+
+    private fun sortChannels(list: List<Channel>, mode: String): List<Channel> = when (mode) {
+        GroupPref.SORT_NAME -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
+        GroupPref.SORT_WATCH -> {
+            val times = store.watchTime
+            list.sortedByDescending { times[it.id] ?: 0L }
+        }
+        else -> list.sortedBy { it.number }
+    }
+
+    /**
+     * Chaînes d'une catégorie. [visible] permet au guide de calculer une seule
+     * fois la liste complète : la recalculer par catégorie figeait l'écran sur
+     * les portails à plusieurs milliers de chaînes.
+     */
+    fun channelsFor(key: String, visible: List<Channel> = visibleChannels()): List<Channel> =
+        when {
+            key == "fav" -> visible.filter { store.favorites.contains(it.id) }
+                .sortedBy { it.name.lowercase(Locale.ROOT) }
+            key == "mylist" -> {
+                val byId = visible.associateBy { it.id }
+                store.myList.mapNotNull { byId[it] }
+            }
+            key == "recents" -> {
+                val byId = visible.associateBy { it.id }
+                store.recents.mapNotNull { byId[it] }
+            }
+            key == "all" -> sortChannels(visible, store.groupPref("all").sort)
+            key.startsWith("g:") -> {
+                val name = key.removePrefix("g:")
+                val pref = store.groupPref(name)
+                var list = visible.filter { it.group == name }
+                if (pref.favoritesOnly) list = list.filter { store.favorites.contains(it.id) }
+                sortChannels(list, pref.sort)
+            }
+            else -> visible
+        }
+
+    fun searchAll(query: String): List<Channel> {
+        val needle = normalizeName(query)
+        if (needle.isEmpty()) return emptyList()
+        return visibleChannels().filter { channel ->
+            normalizeName(channel.name).contains(needle) ||
+                normalizeName(channel.group).contains(needle)
+        }
+    }
+
+    fun catchupChannels(): List<Channel> = visibleChannels().filter { Catchup.available(it) }
+
+    fun catchupUrl(channel: Channel, program: Program): String? =
+        Catchup.url(store, channel, program.start, program.stop)
+
+    fun membersOfGroup(groupTitle: String): List<Channel> = visibleChannels().filter { it.group == groupTitle }
+
+    fun programsFor(channel: Channel): List<Program> {
+        val map = epg
+        if (map.isEmpty()) return emptyList()
+
+        var programs: List<Program>? = null
+        val assigned = store.channelEpg[channel.id]
+        if (!assigned.isNullOrBlank()) {
+            programs = map[assigned] ?: map[assigned.lowercase(Locale.ROOT)]
+        }
+        if (programs == null) programs = map[channel.id]
+        if (programs == null) {
+            val idKey = channel.tvgId.trim().lowercase(Locale.ROOT)
+            if (idKey.isNotEmpty()) programs = map[idKey]
+        }
+        if (programs == null) programs = map[normalizeName(channel.name)]
+        if (programs == null) {
+            val stripped = normalizeName(
+                channel.name.replace(Regex("(?i)\\b(HD|FHD|UHD|SD|4K|H265|HEVC)\\b"), " ")
+            )
+            programs = map[stripped]
+        }
+        val list = programs ?: return emptyList()
+
+        val offset = store.groupPref(channel.group).epgOffset
+        if (offset == 0) return list
+        val shift = offset * 60_000L
+        return list.map { it.copy(start = it.start + shift, stop = it.stop + shift) }
+    }
+
+    /** Clés EPG disponibles, pour l'affectation manuelle d'une source à une chaîne. */
+    fun epgKeys(): List<String> = epg.keys.sorted()
+
+    fun clearEpg() {
+        replaceEpg(emptyMap())
+        store.clearEpg()
+    }
+
+    fun resetMemory() {
+        channels = emptyList()
+        replaceEpg(emptyMap())
+        loaded = false
+        stalkerSession = null
+        lastError = null
+    }
+
+    fun programsForDay(channel: Channel, dayStart: Long): List<Program> {
+        val dayEnd = dayStart + 24 * 60 * 60 * 1000L
+        return programsFor(channel).filter { it.stop > dayStart && it.start < dayEnd }
+    }
+
+    fun programAt(channel: Channel, time: Long = System.currentTimeMillis()): Program? {
+        val programs = programsFor(channel)
+        if (programs.isEmpty()) return null
+        var low = 0
+        var high = programs.size - 1
+        while (low <= high) {
+            val mid = (low + high) / 2
+            val program = programs[mid]
+            when {
+                time < program.start -> high = mid - 1
+                time >= program.stop -> low = mid + 1
+                else -> return program
+            }
+        }
+        return null
+    }
+
+    fun nowNext(channel: Channel): Pair<Program?, Program?> {
+        val now = System.currentTimeMillis()
+        val current = programAt(channel, now)
+        if (current == null) {
+            val programs = programsFor(channel)
+            val upcoming = programs.firstOrNull { it.start > now }
+            return null to upcoming
+        }
+        val programs = programsFor(channel)
+        val index = programs.indexOfFirst { it.start == current.start && it.title == current.title }
+        return current to programs.getOrNull(index + 1)
+    }
+
+    /** Nom affiché : nom personnalisé s'il existe, sinon celui de la playlist. */
+    fun displayName(channel: Channel): String =
+        store.channelNames[channel.id]?.takeIf { it.isNotBlank() } ?: channel.name
+
+    fun isFavorite(id: String): Boolean = store.favorites.contains(id)
+
+    fun toggleFavorite(id: String): Boolean {
+        val favorites = store.favorites
+        val added = if (favorites.contains(id)) {
+            favorites.remove(id)
+            false
+        } else {
+            favorites.add(id)
+            true
+        }
+        store.favorites = favorites
+        return added
+    }
+
+    fun addRecent(id: String) {
+        val list = ArrayList(store.recents)
+        list.remove(id)
+        list.add(0, id)
+        while (list.size > 30) list.removeAt(list.size - 1)
+        store.recents = list
+    }
+
+    /** Chaîne visible uniquement : une chaîne masquée n'est jamais résolue. */
+    fun channelById(id: String): Channel? = visibleChannels().firstOrNull { it.id == id }
+
+    // ---------- Contrôle parental ----------
+
+    fun isAdult(channel: Channel): Boolean = Adult.matches(channel.name, channel.group)
+
+    fun isLocked(channel: Channel): Boolean {
+        if (!store.parentalEnabled || store.parentalPin.isBlank()) return false
+        if (store.lockedChannels.contains(channel.id)) return true
+        if (store.lockedGroups.contains(channel.group)) return true
+        return store.lockAdult && isAdult(channel)
+    }
+
+    fun clearCache() {
+        store.clearCache()
+        resetMemory()
+    }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Libellés propres à la présentation Android TV (téléphone : values/strings.xml). -->
+<resources>
+    <string name="external_player">Ouvrir dans un lecteur externe</string>
+</resources>

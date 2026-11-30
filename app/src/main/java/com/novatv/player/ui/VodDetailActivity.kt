@@ -1,0 +1,349 @@
+package com.novatv.player.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import coil.load
+import com.novatv.player.App
+import com.novatv.player.R
+import com.novatv.player.data.Repo
+import com.novatv.player.databinding.ActivityVodDetailBinding
+import com.novatv.player.model.VodDetails
+import com.novatv.player.model.VodEpisode
+import com.novatv.player.model.VodItem
+import com.novatv.player.model.VodSeason
+import com.novatv.player.ui.adapter.SeasonShelfAdapter
+import com.novatv.player.util.openExternalPlayer
+import kotlinx.coroutines.launch
+
+class VodDetailActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_ITEM = "item"
+    }
+
+    private lateinit var binding: ActivityVodDetailBinding
+    private val repo: Repo by lazy { (application as App).repo }
+
+    private var item: VodItem? = null
+    private var details: VodDetails? = null
+    private var seasons: List<VodSeason> = emptyList()
+
+    private lateinit var shelfAdapter: SeasonShelfAdapter
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityVodDetailBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        val selected = intent.getSerializableExtra(EXTRA_ITEM) as? VodItem
+        if (selected == null) {
+            finish()
+            return
+        }
+        item = selected
+
+        binding.title.text = selected.name
+        binding.meta.text = listOf(selected.year, selected.rating, selected.category)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        binding.backdrop.load(selected.poster.takeIf { it.isNotBlank() }) {
+            placeholder(R.drawable.bg_poster)
+            error(R.drawable.bg_poster)
+        }
+
+        shelfAdapter = SeasonShelfAdapter(
+            fallbackImage = { details?.backdrop.orEmpty().ifBlank { item?.poster.orEmpty() } },
+            onClick = { episode -> playEpisode(episode) }
+        )
+        binding.seasonList.layoutManager = LinearLayoutManager(this)
+        binding.seasonList.adapter = shelfAdapter
+
+        binding.btnPlay.setOnClickListener { playMain() }
+        binding.btnFavorite.setOnClickListener { toggleFavorite() }
+        binding.btnTrailer.setOnClickListener { playTrailer() }
+        binding.btnExternal.setOnClickListener { playExternal() }
+        binding.btnMyList.setOnClickListener { toggleMyList() }
+        binding.btnHistory.setOnClickListener { removeFromHistory() }
+        binding.btnTrailer.visibility = View.GONE
+        updateFavorite()
+        updateMyList()
+
+        loadDetails()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Au retour du lecteur, le bouton et la vignette doivent refléter
+        // l'épisode réellement vu (y compris après l'enchaînement automatique).
+        updatePlayButton()
+        updatePlayedHighlight()
+    }
+
+    /** Encadre l'épisode déjà joué. */
+    private fun updatePlayedHighlight() {
+        val current = item ?: return
+        if (seasons.isEmpty()) return
+        val played = repo.store.lastEpisodeId(current.id)
+        if (played.isBlank()) return
+        shelfAdapter.markPlayed(played)
+    }
+
+    private fun loadDetails() {
+        val current = item ?: return
+        lifecycleScope.launch {
+            binding.loading.visibility = View.VISIBLE
+            val loaded = repo.vodDetails(current)
+            details = loaded
+            binding.loading.visibility = View.GONE
+            bind(loaded)
+        }
+    }
+
+    private fun bind(info: VodDetails) {
+        if (info.backdrop.isNotBlank()) {
+            binding.backdrop.load(info.backdrop) {
+                placeholder(R.drawable.bg_poster)
+                error(R.drawable.bg_poster)
+            }
+        }
+
+        binding.plot.text = info.plot
+        binding.plot.visibility = if (info.plot.isBlank()) View.GONE else View.VISIBLE
+        binding.cast.text = if (info.cast.isBlank()) "" else "Avec : ${info.cast}"
+        binding.cast.visibility = if (info.cast.isBlank()) View.GONE else View.VISIBLE
+        binding.director.text = if (info.director.isBlank()) "" else "Réalisation : ${info.director}"
+        binding.director.visibility = if (info.director.isBlank()) View.GONE else View.VISIBLE
+
+        val meta = listOf(
+            info.released,
+            info.duration,
+            info.rating.takeIf { it.isNotBlank() }?.let { "★ $it" } ?: "",
+            info.genre
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+        if (meta.isNotBlank()) binding.meta.text = meta
+
+        updatePlayButton(info)
+        binding.btnTrailer.visibility =
+            if (info.trailer.isNotBlank()) View.VISIBLE else View.GONE
+
+        seasons = info.seasons
+        if (seasons.isNotEmpty()) {
+            binding.seasonList.visibility = View.VISIBLE
+            val played = item?.let { repo.store.lastEpisodeId(it.id) }.orEmpty()
+            shelfAdapter.submit(seasons, played)
+            // La fiche s'ouvre sur la saison de l'épisode déjà joué.
+            shelfAdapter.focus(played)
+        } else {
+            binding.seasonList.visibility = View.GONE
+            binding.btnPlay.requestFocus()
+        }
+    }
+
+    /** Épisode visé par « Regarder » : le dernier lancé, sinon le premier. */
+    private fun targetEpisode(info: VodDetails?): VodEpisode? {
+        val flat = info?.seasons.orEmpty().flatMap { it.episodes }
+        if (flat.isEmpty()) return null
+        val last = item?.let { repo.store.lastEpisodeId(it.id) }.orEmpty()
+        return flat.firstOrNull { it.id == last } ?: flat.first()
+    }
+
+    private fun updatePlayButton(info: VodDetails? = details) {
+        val current = item ?: return
+        val target = targetEpisode(info)
+        val resume = if (target != null) {
+            repo.store.vodPosition(target.id)
+        } else {
+            repo.store.vodPosition(current.id)
+        }
+        binding.btnPlay.text = when {
+            target != null && resume > 20_000L ->
+                getString(R.string.resume_episode, target.season, target.number)
+            target != null ->
+                getString(R.string.watch_episode, target.season, target.number)
+            resume > 0L -> getString(R.string.resume)
+            else -> getString(R.string.play)
+        }
+    }
+
+    private fun playMain() {
+        val info = details
+        if (info != null && info.seasons.isNotEmpty()) {
+            val target = targetEpisode(info)
+            if (target != null) {
+                playEpisode(target)
+            } else {
+                Toast.makeText(this, R.string.no_episode, Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val current = item ?: return
+        repo.store.addVodRecent(current)
+        lifecycleScope.launch {
+            val url = repo.vodUrl(current).ifBlank { details?.url.orEmpty() }
+            if (url.isBlank()) {
+                Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT)
+                    .show()
+                return@launch
+            }
+            startActivity(
+                Intent(this@VodDetailActivity, PlayerActivity::class.java)
+                    .putExtra(PlayerActivity.EXTRA_URL, url)
+                    .putExtra(PlayerActivity.EXTRA_TITLE, current.name)
+                    .putExtra(PlayerActivity.EXTRA_VOD_ID, current.id)
+                    // Le cmd du film permet de redemander un lien frais si le CDN
+                    // refuse la lecture (401), comme pour un épisode.
+                    .putExtra(PlayerActivity.EXTRA_EPISODE_CMD, current.cmd)
+                    .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(current.id))
+            )
+        }
+    }
+
+    /** Ouvre le titre (ou le premier épisode) dans VLC / MX Player. */
+    private fun playExternal() {
+        val current = item ?: return
+        val episode = targetEpisode(details)
+        lifecycleScope.launch {
+            val url = if (episode != null) {
+                repo.episodeUrl(episode)
+            } else {
+                repo.vodUrl(current).ifBlank { details?.url.orEmpty() }
+            }
+            if (url.isBlank()) {
+                Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT)
+                    .show()
+                return@launch
+            }
+            val title = if (episode != null) {
+                "${current.name} · S${episode.season}E${episode.number}".trim()
+            } else {
+                current.name
+            }
+            openExternalPlayer(this@VodDetailActivity, url, title)
+        }
+    }
+
+    private fun playTrailer() {
+        val trailer = details?.trailer.orEmpty()
+        if (trailer.isBlank()) {
+            Toast.makeText(this, R.string.trailer_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URL, trailer)
+                .putExtra(PlayerActivity.EXTRA_TITLE, "${item?.name.orEmpty()} · Bande annonce")
+        )
+    }
+
+    private fun playEpisode(episode: VodEpisode) {
+        val current = item ?: return
+        repo.store.addVodRecent(current)
+        // La fiche rouvrira sur cet épisode : bouton « Regarder » et reprise.
+        repo.store.setLastEpisode(current.id, episode.id)
+        updatePlayButton()
+        val base = item?.name.orEmpty()
+        lifecycleScope.launch {
+            binding.loading.visibility = View.VISIBLE
+            val url = repo.episodeUrl(episode)
+            val follow = nextEpisode(episode)
+            binding.loading.visibility = View.GONE
+            if (url.isBlank()) {
+                Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT)
+                    .show()
+                return@launch
+            }
+            val intent = Intent(this@VodDetailActivity, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URL, url)
+                .putExtra(
+                    PlayerActivity.EXTRA_TITLE,
+                    "$base · S${episode.season}E${episode.number} ${episode.title}".trim()
+                )
+                .putExtra(PlayerActivity.EXTRA_VOD_ID, episode.id)
+                .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(episode.id))
+                .putExtra(PlayerActivity.EXTRA_EPISODE_CMD, episode.cmd)
+                .putExtra(PlayerActivity.EXTRA_EPISODE_NUMBER, episode.number)
+                .putExtra(PlayerActivity.EXTRA_SERIES_ID, current.id)
+            // Le lien de l'épisode suivant est résolu par le lecteur au moment de
+            // le jouer : le demander ici consommerait un appel de trop et
+            // périmerait le lien de l'épisode en cours (401 du stockage).
+            if (repo.store.vodAutoplayNext && follow != null &&
+                (follow.cmd.isNotBlank() || follow.url.isNotBlank())
+            ) {
+                intent.putExtra(
+                    PlayerActivity.EXTRA_NEXT_URL,
+                    if (follow.cmd.isBlank()) follow.url else ""
+                )
+                intent.putExtra(PlayerActivity.EXTRA_NEXT_CMD, follow.cmd)
+                intent.putExtra(PlayerActivity.EXTRA_NEXT_NUMBER, follow.number)
+                intent.putExtra(PlayerActivity.EXTRA_NEXT_ID, follow.id)
+                intent.putExtra(
+                    PlayerActivity.EXTRA_NEXT_TITLE,
+                    "$base · S${follow.season}E${follow.number} ${follow.title}".trim()
+                )
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun nextEpisode(episode: VodEpisode): VodEpisode? {
+        val flat = seasons.flatMap { it.episodes }
+        val index = flat.indexOfFirst { it.id == episode.id }
+        if (index < 0 || index + 1 >= flat.size) return null
+        return flat[index + 1]
+    }
+
+    private fun updateFavorite() {
+        val current = item ?: return
+        val favorite = repo.store.isVodFavorite(current.id)
+        binding.btnFavorite.text = if (favorite) "★ Favori" else getString(R.string.favorite)
+    }
+
+    private fun toggleFavorite() {
+        val current = item ?: return
+        repo.store.toggleVodFavorite(current)
+        updateFavorite()
+    }
+
+    private fun updateMyList() {
+        val current = item ?: return
+        val added = repo.store.myList.contains(current.id)
+        binding.btnMyList.text =
+            getString(if (added) R.string.remove_my_list else R.string.add_my_list)
+    }
+
+    private fun toggleMyList() {
+        val current = item ?: return
+        val list = repo.store.myList
+        val added = if (list.contains(current.id)) {
+            list.remove(current.id)
+            false
+        } else {
+            list.add(current.id)
+            true
+        }
+        repo.store.myList = list
+        updateMyList()
+        Toast.makeText(
+            this,
+            if (added) R.string.my_list_added else R.string.my_list_removed,
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun removeFromHistory() {
+        val current = item ?: return
+        repo.store.removeVodRecent(current.id)
+        repo.store.vodPositions.keys
+            .filter { key -> key == current.id || key.startsWith("${current.id}:") }
+            .forEach { key -> repo.store.setVodPosition(key, 0L) }
+        seasons.forEach { season ->
+            season.episodes.forEach { episode -> repo.store.setVodPosition(episode.id, 0L) }
+        }
+        Toast.makeText(this, R.string.history_removed, Toast.LENGTH_SHORT).show()
+    }
+}

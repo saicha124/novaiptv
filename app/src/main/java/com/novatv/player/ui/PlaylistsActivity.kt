@@ -1,0 +1,290 @@
+package com.novatv.player.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.widget.EditText
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.novatv.player.App
+import com.novatv.player.R
+import com.novatv.player.data.PlaylistIo
+import com.novatv.player.data.Repo
+import com.novatv.player.databinding.ActivityPlaylistsBinding
+import com.novatv.player.remote.RemoteServer
+import com.novatv.player.ui.adapter.Row
+import com.novatv.player.ui.adapter.RowAdapter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Gestion des playlists (services) comme dans TiviMate. */
+class PlaylistsActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityPlaylistsBinding
+    private val repo: Repo by lazy { (application as App).repo }
+    private lateinit var adapter: RowAdapter
+
+    /** Export JSON complet vers un fichier choisi par l'utilisateur. */
+    private val createJson = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) writeExport(uri, json = true) }
+
+    private val createTxt = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri -> if (uri != null) writeExport(uri, json = false) }
+
+    private val openBackup = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) importFrom(uri) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityPlaylistsBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        adapter = RowAdapter(
+            onClick = { row -> activate(row.key) },
+            onLongClick = { row -> edit(row.key) }
+        )
+        binding.playlistList.layoutManager = LinearLayoutManager(this)
+        binding.playlistList.adapter = adapter
+
+        binding.btnAdd.setOnClickListener {
+            startActivity(
+                Intent(this, SettingsActivity::class.java)
+                    .putExtra(SettingsActivity.EXTRA_NEW, true)
+            )
+        }
+        binding.btnUpdateAll.setOnClickListener { updateAll() }
+        binding.btnBackup.setOnClickListener { backupMenu() }
+        binding.btnRemote.setOnClickListener { toggleRemote() }
+        binding.btnDone.setOnClickListener { finish() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
+        val store = repo.store
+        val activeId = store.activePlaylistId
+        val rows = store.playlists.map { playlist ->
+            val counts = if (playlist.id == activeId) repo.channelCount else 0
+            Row(
+                key = playlist.id,
+                title = playlist.displayName(),
+                subtitle = playlist.subtitle(),
+                badge = when {
+                    playlist.id == activeId -> "Active · $counts chaînes"
+                    else -> ""
+                }
+            )
+        }
+        adapter.submit(rows)
+        binding.emptyText.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        if (rows.isNotEmpty()) binding.playlistList.requestFocus() else binding.btnAdd.requestFocus()
+    }
+
+    private fun activate(id: String) {
+        if (id == repo.store.activePlaylistId) return
+        repo.store.activatePlaylist(id)
+        repo.resetMemory()
+        repo.loadFromCache()
+        refresh()
+        Toast.makeText(this, "Playlist activée", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                runOnUiThread { binding.emptyText.text = status }
+            }
+            refresh()
+        }
+    }
+
+    private fun edit(id: String) {
+        val playlist = repo.store.playlists.firstOrNull { it.id == id } ?: return
+        val options = arrayOf("Renommer", "Supprimer")
+        AlertDialog.Builder(this)
+            .setTitle(playlist.displayName())
+            .setItems(options) { _, which ->
+                if (which == 0) rename(id) else confirmDelete(id)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun rename(id: String) {
+        val playlist = repo.store.playlists.firstOrNull { it.id == id } ?: return
+        val field = EditText(this).apply {
+            setText(playlist.name)
+            hint = "Nom de la playlist"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setPadding(40, 24, 40, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Renommer la playlist")
+            .setView(field)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                repo.store.renamePlaylist(id, field.text.toString().trim())
+                refresh()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmDelete(id: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Supprimer cette playlist ?")
+            .setMessage("Les chaînes, le guide et le catalogue en cache de cette playlist seront supprimés.")
+            .setPositiveButton(R.string.delete) { _, _ ->
+                repo.store.deletePlaylist(id)
+                repo.resetMemory()
+                repo.loadFromCache()
+                refresh()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    // -------------------------------------------------- sauvegarde / import
+
+    private fun backupMenu() {
+        val options = arrayOf(
+            "Exporter en JSON (complet)",
+            "Exporter en TXT (une ligne par serveur)",
+            "Importer un fichier (JSON ou TXT)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Playlists")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> createJson.launch("novatv-playlists.json")
+                    1 -> createTxt.launch("novatv-playlists.txt")
+                    else -> openBackup.launch(arrayOf("*/*"))
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun writeExport(uri: Uri, json: Boolean) {
+        val text = if (json) PlaylistIo.json(repo.store) else PlaylistIo.txt(repo.store)
+        runCatching {
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+            } ?: error("fichier inaccessible")
+        }.onSuccess {
+            Toast.makeText(
+                this,
+                if (json) "Sauvegarde JSON écrite (identifiants en clair)"
+                else "Liste TXT écrite",
+                Toast.LENGTH_LONG
+            ).show()
+        }.onFailure {
+            Toast.makeText(this, "Export impossible : ${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importFrom(uri: Uri) {
+        lifecycleScope.launch {
+            val text = runCatching {
+                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (text.isNullOrBlank()) {
+                Toast.makeText(this@PlaylistsActivity, "Fichier vide ou illisible", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (text.trimStart().startsWith("{")) {
+                        PlaylistIo.importJson(repo.store, text)
+                    } else {
+                        PlaylistIo.importTxt(repo.store, text)
+                    }
+                }
+            }
+            result.onSuccess { imported ->
+                if (imported.added == 0) {
+                    Toast.makeText(
+                        this@PlaylistsActivity,
+                        "Aucune nouvelle playlist (${imported.skipped} déjà enregistrée(s))",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@onSuccess
+                }
+                val first = imported.firstId
+                if (repo.store.activePlaylistId.isBlank() && first != null) {
+                    repo.store.activatePlaylist(first)
+                    repo.resetMemory()
+                    repo.loadFromCache()
+                }
+                refresh()
+                val suffix = if (imported.skipped > 0) " · ${imported.skipped} déjà présente(s)" else ""
+                Toast.makeText(
+                    this@PlaylistsActivity,
+                    "${imported.added} playlist(s) importée(s)$suffix",
+                    Toast.LENGTH_LONG
+                ).show()
+            }.onFailure {
+                Toast.makeText(
+                    this@PlaylistsActivity,
+                    "Import impossible : ${it.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // --------------------------------------------------- télécommande web
+
+    private fun toggleRemote() {
+        if (RemoteServer.isRunning) {
+            showRemoteDialog(RemoteServer.url)
+            return
+        }
+        runCatching { RemoteServer.start(repo) }
+            .onSuccess { showRemoteDialog(it) }
+            .onFailure {
+                Toast.makeText(
+                    this,
+                    "Télécommande indisponible (port ${RemoteServer.PORT}) : ${it.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+    }
+
+    private fun showRemoteDialog(url: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Télécommande web")
+            .setMessage(
+                "Depuis un téléphone ou un ordinateur du même Wi-Fi, ouvre :\n\n$url\n\n" +
+                    "Le code à 4 chiffres est dans le lien ; sans lui, rien n'est accessible. " +
+                    "Cinq codes faux bloquent la télécommande cinq minutes. " +
+                    "Elle s'arrête d'elle-même quand tu quittes NovaTV."
+            )
+            .setPositiveButton("Arrêter") { _, _ ->
+                RemoteServer.stop()
+                Toast.makeText(this, "Télécommande arrêtée", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Laisser active", null)
+            .show()
+    }
+
+    private fun updateAll() {
+        lifecycleScope.launch {
+            binding.emptyText.visibility = View.VISIBLE
+            binding.emptyText.text = "Mise à jour des playlists…"
+            repo.refresh(includeEpg = true) { status ->
+                runOnUiThread { binding.emptyText.text = status }
+            }
+            refresh()
+        }
+    }
+}
