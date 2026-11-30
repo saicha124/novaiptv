@@ -152,44 +152,48 @@ class Repo(context: Context) {
 
     /**
      * Client des images (affiches, vignettes, logos) : même résolution DNS que
-     * le catalogue et mêmes en-têtes que les flux, mais seulement sur le portail
-     * et les stockages qu'il a annoncés. Un CDN d'affiches public ne reçoit donc
-     * jamais le cookie, le MAC ni le jeton de la session. Coil, livré avec son
-     * propre client, envoyait un User-Agent que les panneaux refusent (403) et
-     * n'appliquait pas le DNS chiffré : l'affiche restait alors sur le fond par
-     * défaut, dans les rangées comme dans le bandeau.
+     * le catalogue, un agent neutre de l'application partout — Coil annonce le
+     * sien, que les panneaux Xtream et M3U refusent souvent en 403 — et les
+     * identifiants Stalker (cookie, MAC, jeton) sur le seul portail et les
+     * stockages qu'il a annoncés. Un CDN d'affiches ne reçoit donc jamais la
+     * session, quelle que soit la source.
      */
     private val imageHttp = http.newBuilder()
         .addInterceptor { chain ->
             val original = chain.request()
             val retryWithoutHeaders = original.tag(PortalHeadersTried::class.java) != null
-            // Rien à envoyer sur un CDN d'affiches : la requête part nue, et un
-            // échec n'a alors aucune raison d'être rejoué à l'identique.
+            // Rien à envoyer sur un CDN d'affiches : la requête ne porte alors
+            // que l'agent de l'app, et un échec n'a aucune raison d'être rejoué.
             val portalHeaders = if (retryWithoutHeaders) emptyMap()
-            else imageHeaders(original.url.host)
-            val request = if (portalHeaders.isEmpty()) {
-                original
-            } else {
-                original.newBuilder().apply {
-                    portalHeaders.forEach { (name, value) -> header(name, value) }
-                }.build()
-            }
+            else imageSessionHeaders(original.url.host)
+            val request = original.newBuilder()
+                .header("User-Agent", appUserAgent)
+                .apply { portalHeaders.forEach { (name, value) -> header(name, value) } }
+                .build()
             val response = chain.proceed(request)
             // Un stockage peut lui aussi refuser le cookie, le MAC ou le jeton
             // du portail (401/403, voire 404). On retente une fois la même
-            // adresse sans ces en-têtes : les affiches publiques n'attendent
-            // qu'un GET nu, et ce repli est le dernier recours.
+            // adresse sans ces en-têtes, en gardant l'agent de l'application.
             if (portalHeaders.isEmpty() || response.isSuccessful || response.code !in 400..499) {
                 return@addInterceptor response
             }
             response.close()
             chain.proceed(
                 original.newBuilder()
+                    .header("User-Agent", appUserAgent)
                     .tag(PortalHeadersTried::class.java, PortalHeadersTried)
                     .build()
             )
         }
         .build()
+
+    /** Agent neutre de l'application : ni VLC, ni boîtier MAG, ni Coil. */
+    private val appUserAgent: String by lazy {
+        val version = runCatching {
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+        if (version.isBlank()) "NovaTV (Android)" else "NovaTV/$version (Android)"
+    }
 
     /** Client à installer dans Coil pour les affiches et les logos. */
     fun imageClient(): OkHttpClient = imageHttp
@@ -214,12 +218,17 @@ class Repo(context: Context) {
     }
 
     /**
-     * En-têtes d'une requête d'image : ceux du portail uniquement sur un hôte de
-     * confiance, aucun ailleurs. C'est ce silence qui évite qu'un CDN d'affiches
-     * reçoive (et refuse) le cookie d'une session Stalker.
+     * En-têtes d'identité Stalker d'une requête d'image : uniquement sur le
+     * portail et les stockages annoncés par `create_link`. L'agent de l'app est
+     * ajouté séparément, donc un CDN d'affiches ne reçoit jamais le cookie, le
+     * MAC ni le jeton d'une session.
      */
-    fun imageHeaders(host: String?): Map<String, String> =
-        if (trustedPortalHost(host)) mediaHeaders(host) else emptyMap()
+    private fun imageSessionHeaders(host: String?): Map<String, String> {
+        if (!trustedPortalHost(host)) return emptyMap()
+        val headers = LinkedHashMap(mediaHeaders(host))
+        headers.remove("User-Agent")
+        return headers
+    }
 
     /** Racine du serveur de la playlist, pour compléter les affiches relatives. */
     private fun imageBase(): String? = when (store.sourceMode) {

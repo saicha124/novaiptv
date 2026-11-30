@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.9 — Téléchargement</title>
+<title>NovaTV 2.10.10 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,24 +60,31 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.9</h1>
-  <p class="lead">versionCode 62, minSdk 21, cible Android 14. Le cookie, le MAC et le jeton Stalker ne partent plus que vers le portail et les stockages qu'il annonce, les numéros de chaîne disparaissent de l'interface, et l'onglet TV gagne une grille adaptative avec le compte exact de la catégorie.</p>
+  <h1>NovaTV 2.10.10</h1>
+  <p class="lead">versionCode 63, minSdk 21, cible Android 14. Les images annoncent désormais un agent neutre de l'application en Xtream et M3U, au lieu de laisser passer celui de Coil que les panneaux refusent en 403. Le cookie, le MAC et le jeton Stalker restent cantonnés au portail et aux stockages qu'il annonce.</p>
 
-  <a class="dl" href="/NovaTV-2.10.9.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.9.apk</span><span>9 028 292 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.10.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.10.apk</span><span>8 899 510 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>280 854 octets · 188 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>280 936 octets · 188 fichiers</span></div>
 
   <a class="dl alt" href="/NovaTV-projet.zip" download>⬇ Télécharger le projet Android (ZIP pour GitHub)</a>
-  <div class="meta"><span>NovaTV-projet.zip</span><span>286 514 octets · 190 entrées · dossier NovaTV-2.10.9/</span></div>
+  <div class="meta"><span>NovaTV-projet.zip</span><span>573 468 octets · 380 entrées · dossier NovaTV-2.10.10/</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.9.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.10.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.10</h2>
+  <ul>
+    <li><strong>Agent neutre de l'application pour les images.</strong> En Xtream et en M3U, les affiches partaient avec l'agent de Coil (<code>coil/2.x</code>), que beaucoup de panneaux refusent en 403 : la vignette restait sur son fond. Chaque requête d'image annonce maintenant <code>NovaTV/2.10.10 (Android)</code>, sans jamais se faire passer pour VLC ni pour un boîtier MAG.</li>
+    <li><strong>Stalker : seuls les identifiants restent limités.</strong> Le cookie, le MAC, le jeton et le Referer de session ne partent toujours que vers le portail, ses sous-domaines et les stockages annoncés par <code>create_link</code>. Un CDN d'affiches public reçoit l'agent neutre et rien d'autre.</li>
+    <li><strong>Repli inchangé.</strong> Si un stockage de confiance refuse le cookie ou le jeton (401/403), l'image est retentée une seule fois sans ces en-têtes, en conservant l'agent de l'application. Les flux vidéo ne changent pas : ils gardent leurs en-têtes et leurs agents actuels.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.9</h2>
   <ul>
@@ -352,9 +359,9 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 0ebb0452029c8012d0824c64039f0e8bce34146147310b88f2806a9d713aeed9<br>
-    Sources — SHA-256 : f07c1608c1a28c306be3cae1ec609296de07ee24e9b95e732f22c4ca67dbb463<br>
-    Projet Android — SHA-256 : 0ab206774fa2a02dab572a3a277ffedaf0547816b10a22014cf07d44d240d14f<br>
+    APK — SHA-256 : 003a16ac10827f45243146f34c4aea36c9ccd55c76899056a31f27f10af8106d<br>
+    Sources — SHA-256 : b5292019e11860b596bd91dfb328f33f79f47afeafa1633bbff368a270875333<br>
+    Projet Android — SHA-256 : 43486c4f6a0bc887407865b72bedee3bbd55af3c5165dca4901d70fdac780dc5<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
   </div>
 </main>
