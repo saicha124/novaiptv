@@ -150,6 +150,27 @@ class Repo(context: Context) {
     fun mediaFanoutClient(): OkHttpClient = mediaFanoutHttp
 
     /**
+     * Client des images (affiches, vignettes, logos) : même résolution DNS que
+     * le catalogue et mêmes en-têtes que les flux. Coil, livré avec son propre
+     * client, envoyait un User-Agent que les panneaux refusent (403) et
+     * n'appliquait pas le DNS chiffré : l'affiche restait alors sur le fond
+     * par défaut, dans les rangées comme dans le bandeau.
+     */
+    private val imageHttp = http.newBuilder()
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val builder = request.newBuilder()
+            mediaHeaders(request.url.host).forEach { (name, value) ->
+                builder.header(name, value)
+            }
+            chain.proceed(builder.build())
+        }
+        .build()
+
+    /** Client à installer dans Coil pour les affiches et les logos. */
+    fun imageClient(): OkHttpClient = imageHttp
+
+    /**
      * En-têtes envoyés avec les flux : les portails Stalker refusent une requête
      * sans l'adresse MAC ni le jeton de session (HTTP 401/403 dans le lecteur),
      * et les proxys MAG attendent leur propre User-Agent. Le MAC est envoyé même

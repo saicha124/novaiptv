@@ -3,6 +3,8 @@ package com.novatv.player
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import coil.Coil
+import coil.ImageLoader
 import com.novatv.player.data.Repo
 import com.novatv.player.remote.RemoteServer
 import com.novatv.player.util.Screen
@@ -18,6 +20,16 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         repo = Repo(this)
+        // Affiches, vignettes et logos passent par le client de l'application :
+        // User-Agent du portail, en-têtes Stalker (MAC, jeton) et résolution DNS
+        // du catalogue. Sans eux, les panneaux refusent l'image et la vignette
+        // reste sur son fond par défaut.
+        Coil.setImageLoader(
+            ImageLoader.Builder(this)
+                .okHttpClient(repo.imageClient())
+                .crossfade(true)
+                .build()
+        )
         // Les enregistrements et rappels sont replanifiés par ProfileActivity une
         // fois le profil choisi : chaque profil garde ses propres programmations.
         val phone = !Screen.isTelevision(this)
