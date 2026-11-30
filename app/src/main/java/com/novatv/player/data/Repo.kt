@@ -150,6 +150,9 @@ class Repo(context: Context) {
     /** Client dédié au multi-écrans (requêtes parallèles par hôte). */
     fun mediaFanoutClient(): OkHttpClient = mediaFanoutHttp
 
+    /** Journal des images, affiché et exporté depuis les réglages. */
+    val imageDiagnostics = ImageDiagnostics()
+
     /**
      * Client des images (affiches, vignettes, logos) : même résolution DNS que
      * le catalogue, un agent neutre de l'application partout — Coil annonce le
@@ -161,20 +164,42 @@ class Repo(context: Context) {
     private val imageHttp = http.newBuilder()
         .addInterceptor { chain ->
             val original = chain.request()
-            val retryWithoutHeaders = original.tag(PortalHeadersTried::class.java) != null
+            val retried = original.tag(PortalHeadersTried::class.java) != null
             // Rien à envoyer sur un CDN d'affiches : la requête ne porte alors
             // que l'agent de l'app, et un échec n'a aucune raison d'être rejoué.
-            val portalHeaders = if (retryWithoutHeaders) emptyMap()
+            val portalHeaders = if (retried) emptyMap()
             else imageSessionHeaders(original.url.host)
             val request = original.newBuilder()
                 .header("User-Agent", appUserAgent)
                 .apply { portalHeaders.forEach { (name, value) -> header(name, value) } }
                 .build()
-            val response = chain.proceed(request)
+            val response = try {
+                chain.proceed(request)
+            } catch (error: java.io.IOException) {
+                imageDiagnostics.record(
+                    host = original.url.host,
+                    path = original.url.encodedPath,
+                    code = 0,
+                    sentHeaders = if (retried) emptySet() else portalHeaders.keys,
+                    retried = retried,
+                    sourceMode = store.sourceMode
+                )
+                throw error
+            }
+            imageDiagnostics.record(
+                host = original.url.host,
+                path = original.url.encodedPath,
+                code = response.code,
+                sentHeaders = if (retried) emptySet() else portalHeaders.keys,
+                retried = retried,
+                sourceMode = store.sourceMode
+            )
             // Un stockage peut lui aussi refuser le cookie, le MAC ou le jeton
             // du portail (401/403, voire 404). On retente une fois la même
             // adresse sans ces en-têtes, en gardant l'agent de l'application.
-            if (portalHeaders.isEmpty() || response.isSuccessful || response.code !in 400..499) {
+            if (retried || portalHeaders.isEmpty() || response.isSuccessful ||
+                response.code !in 400..499
+            ) {
                 return@addInterceptor response
             }
             response.close()
@@ -197,6 +222,9 @@ class Repo(context: Context) {
 
     /** Client à installer dans Coil pour les affiches et les logos. */
     fun imageClient(): OkHttpClient = imageHttp
+
+    /** Agent envoyé avec chaque image, affiché dans le diagnostic. */
+    val imageAgent: String get() = appUserAgent
 
     /** Marque une requête d'image déjà retentée sans les en-têtes du portail. */
     private object PortalHeadersTried

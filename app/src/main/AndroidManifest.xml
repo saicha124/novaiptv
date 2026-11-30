@@ -60,6 +60,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".ui.ImageDiagActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name=".ui.PlayerActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
             android:screenOrientation="sensorLandscape"

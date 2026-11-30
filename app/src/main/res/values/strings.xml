@@ -117,6 +117,17 @@
     <string name="delete">Supprimer</string>
     <string name="recording_deleted">Enregistrement supprimé</string>
 
+    <string name="image_diag_title">Diagnostic des images</string>
+    <string name="image_diag_hint">Hôtes d\'affiches contactés depuis le lancement : code HTTP, identifiants Stalker envoyés ou non, repli sans identifiants. Le journal reste en mémoire.</string>
+    <string name="image_diag_refresh">Actualiser</string>
+    <string name="image_diag_export">Exporter (.txt)</string>
+    <string name="image_diag_clear">Vider le journal</string>
+    <string name="image_diag_empty">Aucune image chargée pour le moment.</string>
+    <string name="image_diag_exported">Rapport exporté</string>
+    <string name="image_diag_export_failed">Export impossible : %1$s</string>
+    <string name="image_diag_saved">Rapport enregistré : %1$s</string>
+    <string name="image_diag_cleared">Journal vidé</string>
+
     <string name="replay_title">Replay</string>
     <string name="replay_choose">Choisissez une chaîne</string>
     <string name="replay_hint">OK : lire le programme en replay · ↑↓ : naviguer</string>

@@ -115,6 +115,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnRecordings.setOnClickListener {
             startActivity(Intent(this, RecordingsActivity::class.java))
         }
+        binding.btnImageDiag.setOnClickListener {
+            startActivity(ImageDiagActivity.intent(this))
+        }
         binding.btnPaste.setOnClickListener { pasteFromClipboard() }
         binding.btnLocal.setOnClickListener {
             runCatching { pickPlaylist.launch(arrayOf("*/*")) }

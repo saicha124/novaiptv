@@ -309,6 +309,12 @@
             android:text="@string/recordings_title" />
 
         <TextView
+            android:id="@+id/btnImageDiag"
+            style="@style/TvButton"
+            android:layout_marginTop="10dp"
+            android:text="@string/image_diag_title" />
+
+        <TextView
             android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

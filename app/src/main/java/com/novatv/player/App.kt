@@ -21,9 +21,9 @@ class App : Application() {
         super.onCreate()
         repo = Repo(this)
         // Affiches, vignettes et logos passent par le client de l'application :
-        // User-Agent du portail, en-têtes Stalker (MAC, jeton) et résolution DNS
-        // du catalogue. Sans eux, les panneaux refusent l'image et la vignette
-        // reste sur son fond par défaut.
+        // agent neutre NovaTV, en-têtes Stalker (MAC, jeton) réservés au portail
+        // et à ses stockages, et résolution DNS du catalogue. Sans eux, les
+        // panneaux refusent l'image et la vignette reste sur son fond par défaut.
         Coil.setImageLoader(
             ImageLoader.Builder(this)
                 .okHttpClient(repo.imageClient())
