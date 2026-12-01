@@ -1,6 +1,6 @@
 {
-  "versionCode": 75,
-  "versionName": "2.10.22",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.22.apk",
-  "changelog": "Sauvegarde/restauration complète (playlists, favoris, positions, préférences, EPG) et mise à jour in-app."
+  "versionCode": 76,
+  "versionName": "2.10.23",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.23.apk",
+  "changelog": "Interface TV et mini-lecteur améliorés : son activable/coupable (persisté), affichage zoomé, panneau élargi, catégories plus lisibles."
 }

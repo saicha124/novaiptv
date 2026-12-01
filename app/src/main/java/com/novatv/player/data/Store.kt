@@ -501,6 +501,11 @@ class Store(context: Context) {
         get() = bool("tvMiniPlayer", true)
         set(value) = putBool("tvMiniPlayer", value)
 
+    /** Son de l'aperçu vidéo (mini-player) de l'onglet TV. Muet par défaut. */
+    var tvMiniPlayerMuted: Boolean
+        get() = bool("tvMiniPlayerMuted", true)
+        set(value) = putBool("tvMiniPlayerMuted", value)
+
     /** Masque chaînes, groupes, films et séries pour adultes dans toute l'app. */
     var hideAdult: Boolean
         get() = bool("hideAdult", true)

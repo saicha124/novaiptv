@@ -48,8 +48,10 @@ class ChannelPreview(
     private var pending: Runnable? = null
     private var token = 0
 
-    /** Aperçu muet par défaut (le son appartient à la lecture plein écran). */
-    private var muted = true
+    /** Son de l'aperçu, persisté dans les réglages (muet par défaut). */
+    private var muted: Boolean
+        get() = repo.store.tvMiniPlayerMuted
+        set(value) { repo.store.tvMiniPlayerMuted = value }
 
     init {
         binding.previewMute.setOnClickListener { toggleMute() }

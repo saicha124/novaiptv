@@ -37,7 +37,13 @@ class GroupAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = items[position]
         holder.binding.text.text = item.title
-        holder.binding.text.isSelected = item.key == selectedKey
+        val selected = item.key == selectedKey
+        holder.binding.text.isSelected = selected
+        holder.binding.text.setTypeface(
+            holder.binding.text.typeface,
+            if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+        )
+        holder.binding.text.contentDescription = item.title
         holder.binding.text.setOnClickListener { onClick(item) }
         // La sélection (rouge) vient du seul état « selected » : le focus ne la
         // modifie pas, sinon toutes les catégories visitées restaient rouges.
