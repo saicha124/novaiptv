@@ -85,7 +85,7 @@ class ChannelAdapter(
         view.load(channel.logo.takeIf { it.isNotBlank() }) {
             placeholder(R.drawable.bg_logo)
             error(R.drawable.bg_logo)
-            crossfade(true)
+            crossfade(false)
         }
     }
 
