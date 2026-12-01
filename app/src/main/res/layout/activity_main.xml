@@ -401,19 +401,8 @@
                             android:textSize="14sp" />
                     </LinearLayout>
 
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/channelList"
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:clipToPadding="false"
-                        android:paddingLeft="18dp"
-                        android:paddingTop="10dp"
-                        android:paddingRight="26dp"
-                        android:paddingBottom="24dp" />
-
-                <!-- Aperçu de la chaîne survolée : liste des chaînes au-dessus,
-                     mini-lecteur (vidéo) à droite de la fiche « émission en cours ». -->
+                <!-- Aperçu de la chaîne survolée : mini-lecteur (vidéo) à gauche,
+                     fiche « émission en cours » à droite ; liste des chaînes en dessous. -->
                 <LinearLayout
                     android:id="@+id/previewPane"
                     android:layout_width="match_parent"
@@ -425,6 +414,67 @@
                     android:paddingRight="14dp"
                     android:paddingBottom="10dp"
                     android:visibility="gone">
+
+                    <!-- Mini-lecteur vidéo (à droite) -->
+                    <FrameLayout
+                        android:id="@+id/previewVideoFrame"
+                        android:layout_width="@dimen/preview_width"
+                        android:layout_height="@dimen/preview_video_height"
+                        android:background="@drawable/bg_poster"
+                        android:clipToOutline="true">
+
+                        <androidx.media3.ui.PlayerView
+                            android:id="@+id/previewView"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            app:resize_mode="zoom"
+                            app:show_buffering="never"
+                            app:use_controller="false" />
+
+                        <TextView
+                            android:id="@+id/previewMute"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_gravity="top|end"
+                            android:layout_margin="6dp"
+                            android:background="@drawable/bg_card_selector"
+                            android:clickable="true"
+                            android:contentDescription="Activer ou couper le son de l'aperçu"
+                            android:focusable="true"
+                            android:focusableInTouchMode="true"
+                            android:gravity="center"
+                            android:padding="4dp"
+                            android:text="🔇"
+                            android:textColor="@color/text"
+                            android:textSize="18sp" />
+
+                        <TextView
+                            android:id="@+id/previewBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="top|start"
+                            android:layout_margin="7dp"
+                            android:background="@drawable/bg_accent_pill"
+                            android:paddingLeft="9dp"
+                            android:paddingTop="3dp"
+                            android:paddingRight="9dp"
+                            android:paddingBottom="3dp"
+                            android:text="● EN DIRECT"
+                            android:textColor="@color/text"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/previewWaiting"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:padding="10dp"
+                            android:text="Aperçu de la chaîne"
+                            android:textColor="@color/textDim"
+                            android:textSize="12sp" />
+                    </FrameLayout>
+
 
                     <!-- Fiche du programme (à gauche) -->
                     <LinearLayout
@@ -514,66 +564,19 @@
                             android:textSize="11sp" />
                     </LinearLayout>
 
-                    <!-- Mini-lecteur vidéo (à droite) -->
-                    <FrameLayout
-                        android:id="@+id/previewVideoFrame"
-                        android:layout_width="@dimen/preview_width"
-                        android:layout_height="@dimen/preview_video_height"
-                        android:background="@drawable/bg_poster"
-                        android:clipToOutline="true">
-
-                        <androidx.media3.ui.PlayerView
-                            android:id="@+id/previewView"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            app:resize_mode="zoom"
-                            app:show_buffering="never"
-                            app:use_controller="false" />
-
-                        <TextView
-                            android:id="@+id/previewMute"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:layout_gravity="top|end"
-                            android:layout_margin="6dp"
-                            android:background="@drawable/bg_card_selector"
-                            android:clickable="true"
-                            android:contentDescription="Activer ou couper le son de l'aperçu"
-                            android:focusable="true"
-                            android:focusableInTouchMode="true"
-                            android:gravity="center"
-                            android:padding="4dp"
-                            android:text="🔇"
-                            android:textColor="@color/text"
-                            android:textSize="18sp" />
-
-                        <TextView
-                            android:id="@+id/previewBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="top|start"
-                            android:layout_margin="7dp"
-                            android:background="@drawable/bg_accent_pill"
-                            android:paddingLeft="9dp"
-                            android:paddingTop="3dp"
-                            android:paddingRight="9dp"
-                            android:paddingBottom="3dp"
-                            android:text="● EN DIRECT"
-                            android:textColor="@color/text"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/previewWaiting"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:padding="10dp"
-                            android:text="Aperçu de la chaîne"
-                            android:textColor="@color/textDim"
-                            android:textSize="12sp" />
-                    </FrameLayout>
                 </LinearLayout>
+
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/channelList"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
+                        android:paddingLeft="18dp"
+                        android:paddingTop="10dp"
+                        android:paddingRight="26dp"
+                        android:paddingBottom="24dp" />
                 </LinearLayout>
             </LinearLayout>
 

@@ -27,7 +27,7 @@ class App : Application() {
         Coil.setImageLoader(
             ImageLoader.Builder(this)
                 .okHttpClient(repo.imageClient())
-                .crossfade(true)
+                .crossfade(false)
                 .build()
         )
         // Les enregistrements et rappels sont replanifiés par ProfileActivity une

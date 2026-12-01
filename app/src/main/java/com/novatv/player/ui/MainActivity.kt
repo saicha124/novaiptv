@@ -233,6 +233,10 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(clockTick)
         handler.removeCallbacks(listTick)
+        // Annule le rafraîchissement en cours pour ne pas laisser un calcul
+        // tourner en arrière-plan (figeait la navigation au retour).
+        rowRefreshJob?.cancel()
+        rowRefreshJob = null
         // Le décodeur de l'aperçu est rendu avant toute lecture plein écran.
         preview.stop()
     }
