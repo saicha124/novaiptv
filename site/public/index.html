@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.15 — Téléchargement</title>
+<title>NovaTV 2.10.16 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,24 +60,32 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.15</h1>
-  <p class="lead">versionCode 68, minSdk 21, cible Android 14. Ouvrir une catégorie de films redevient rapide : la première page s'affiche tout de suite, les pages suivantes ne se disputent plus les connexions avec les affiches, et les dix pages du catalogue sont réellement demandées en parallèle.</p>
+  <h1>NovaTV 2.10.16</h1>
+  <p class="lead">versionCode 69, minSdk 21, cible Android 14. Les catégories de films ramènent de nouveau leurs titres : le portail n'est plus bombardé de pages en parallèle au point de couper la session, et une catégorie dont la pagination échoue ne vide plus la grille. La première page continue de s'afficher immédiatement.</p>
 
-  <a class="dl" href="/NovaTV-2.10.15.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.15.apk</span><span>8 925 660 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.16.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.16.apk</span><span>8 925 928 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>290 873 octets · 192 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>291 292 octets · 192 fichiers</span></div>
 
   <a class="dl alt" href="/NovaTV-projet.zip" download>⬇ Télécharger le projet Android (ZIP pour GitHub)</a>
-  <div class="meta"><span>NovaTV-projet.zip</span><span>297 033 octets · 194 fichiers · dossier NovaTV-2.10.15/</span></div>
+  <div class="meta"><span>NovaTV-projet.zip</span><span>297 452 octets · 194 fichiers · dossier NovaTV-2.10.16/</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.15.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.16.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.16</h2>
+  <ul>
+    <li><strong>Une catégorie ramène de nouveau ses films.</strong> La 2.10.15 demandait les pages par dix alors que le client HTTP en laissait passer douze par hôte d'un coup : certains middlewares coupent la session quand le portail reçoit cette rafale et répondent une erreur à toutes les pages, d'où une catégorie vide. Le nombre de pages en parallèle est ramené à cinq, exactement la limite du client, et les compteurs de catégories passent de six à quatre requêtes.</li>
+    <li><strong>Une grille remplie n'est plus vidée.</strong> Quand la pagination abandonnait en cours de route, le résultat final vide écrasait les titres déjà affichés. Les films reçus restent à l'écran ; si le portail n'a vraiment rien renvoyé, l'écran le dit et propose de rouvrir la catégorie au lieu d'un « Aucun titre » muet.</li>
+    <li><strong>Trier n'est plus obligatoire.</strong> Un middleware qui refuse le paramètre <code>sortby</code> sur une catégorie renvoyait une erreur et la catégorie restait vide ; la page est maintenant redemandée sans ce paramètre avant de renoncer.</li>
+    <li><strong>La première page toujours immédiate.</strong> L'affichage dès la première page reçue est conservé : la 2.10.16 affiche vite, mais sans provoquer le refus qui rendait la grille vide.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.15</h2>
   <ul>
@@ -395,9 +403,9 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : dc869f87d3b0222d86b18fda29c3856ed5c1699004350454cd5f739f141b3b95<br>
-    Sources — SHA-256 : 543f2f56dacb4319ebbefbd0e48771572e72f2033bc703f94a0727357f6359e8<br>
-    Projet Android — SHA-256 : 77b830c65bb0eadbc38a692c5c1d5d6dfdca156d1070d1e7d98043d36046d06b<br>
+    APK — SHA-256 : a9e28247145be3e175960835f49bd592bde6bcdbcdc21de55e71f6c123ded7ed<br>
+    Sources — SHA-256 : 6b50ed8e09203909eee8d7d050522a5f73b3e2b40d4083a30f89ed676aa9c1ac<br>
+    Projet Android — SHA-256 : 3663549bbf39a35a170a778f086636cfbafc613b9887de77968ac3f40d32b2e3<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
   </div>
 </main>

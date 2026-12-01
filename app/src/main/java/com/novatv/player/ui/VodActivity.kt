@@ -235,11 +235,18 @@ class VodActivity : AppCompatActivity() {
             }
             if (currentCategory != id) return@launch
             binding.loadingPane.visibility = View.GONE
-            items = list
-            counts[id] = list.size
+            // Un portail qui abandonne en fin de pagination ne doit pas vider la
+            // grille déjà remplie par la première page.
+            if (list.isNotEmpty() || items.isEmpty()) {
+                items = list
+                counts[id] = list.size
+            }
             buildCategories()
             render()
-            if (list.isNotEmpty()) binding.posterGrid.requestFocus()
+            if (list.isEmpty() && items.isEmpty()) {
+                showEmpty("Catégorie indisponible", "Le portail n'a renvoyé aucun titre. Rouvrez la catégorie pour réessayer.")
+            }
+            if (items.isNotEmpty()) binding.posterGrid.requestFocus()
         }
     }
 

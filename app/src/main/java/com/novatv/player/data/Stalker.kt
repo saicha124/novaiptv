@@ -50,15 +50,20 @@ object Stalker {
     /** En-tête `X-User-Agent`, également envoyé avec les flux média. */
     const val XUA = "Model: MAG250; Link: WiFi"
 
-    /** Pages de `get_ordered_list` téléchargées en parallèle (le middleware en sert 14 par page). */
-    private const val PAGE_WORKERS = 10
+    /**
+     * Pages de `get_ordered_list` téléchargées en parallèle (le middleware en sert
+     * 14 par page). Reste sous la limite de 5 requêtes par hôte d'OkHttp : une
+     * rafale plus large faisait refuser la session par certains portails, qui ne
+     * renvoyaient alors aucune page.
+     */
+    private const val PAGE_WORKERS = 5
     private const val PAGE_ATTEMPTS = 5
     private const val MAX_PAGES = 8000
     /** Pages lues pour l'aperçu de l'accueil (au lieu de la seule première page). */
     private const val MAX_PREVIEW_PAGES = 8
 
     /** Requêtes parallèles pour interroger `total_items` de chaque catégorie VOD. */
-    private const val COUNT_WORKERS = 6
+    private const val COUNT_WORKERS = 4
 
     fun rootOf(portal: String): String {
         var value = portal.trim()
@@ -365,19 +370,38 @@ object Stalker {
         page: Int = 1,
         sortby: String? = null
     ): JsonObject? {
-        var url = "${session.loadUrl}?type=$type&action=get_ordered_list&genre=$genreId&p=$page" +
-            "&JsHttpRequest=1-xml"
-        if (sortby != null) url += "&sortby=$sortby"
         var attempt = 0
         while (attempt < PAGE_ATTEMPTS) {
-            val json = js(http, url, session, session.mac)
+            val json = orderedPageOnce(http, session, type, genreId, page, sortby)
             if (json?.arr("data") != null) return json
+            // Certains middlewares refusent `sortby` sur une catégorie et
+            // répondent par une erreur : on redemande la page sans le tri, sinon
+            // la catégorie restait vide alors que les titres existent.
+            if (attempt == 0 && sortby != null) {
+                val plain = orderedPageOnce(http, session, type, genreId, page, null)
+                if (plain?.arr("data") != null) return plain
+            }
             if (attempt < PAGE_ATTEMPTS - 1) {
                 runCatching { Thread.sleep(300L * (attempt + 1) + (1..250).random().toLong()) }
             }
             attempt++
         }
         return null
+    }
+
+    /** Un seul appel à `get_ordered_list`, sans nouvelle tentative. */
+    private fun orderedPageOnce(
+        http: OkHttpClient,
+        session: Session,
+        type: String,
+        genreId: String,
+        page: Int,
+        sortby: String?
+    ): JsonObject? {
+        var url = "${session.loadUrl}?type=$type&action=get_ordered_list&genre=$genreId&p=$page" +
+            "&JsHttpRequest=1-xml"
+        if (sortby != null) url += "&sortby=$sortby"
+        return js(http, url, session, session.mac)
     }
 
     private fun vodType(kind: String): String =

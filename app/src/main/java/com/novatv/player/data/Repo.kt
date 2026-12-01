@@ -28,15 +28,10 @@ class Repo(context: Context) {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(180, TimeUnit.SECONDS)
-        // Le catalogue paginé demande 10 pages à la fois (voir Stalker) : avec
-        // la limite par défaut de 5 requêtes par hôte, la moitié des pages
-        // attendait son tour à chaque paquet, d'où une catégorie lente à ouvrir.
-        .dispatcher(
-            okhttp3.Dispatcher().apply {
-                maxRequests = 64
-                maxRequestsPerHost = 12
-            }
-        )
+        // Ordonnanceur par défaut (5 requêtes par hôte) : les middlewares
+        // coupent la session quand le portail reçoit une rafale de pages, et la
+        // catégorie revenait alors vide. Le nombre de pages demandées en
+        // parallèle est aligné sur cette limite (voir Stalker.PAGE_WORKERS).
         .dns(Doh.resolver(store))
         .build()
 
@@ -220,8 +215,8 @@ class Repo(context: Context) {
         // client du catalogue et retardaient l'ouverture d'une catégorie.
         .dispatcher(
             okhttp3.Dispatcher().apply {
-                maxRequests = 64
-                maxRequestsPerHost = 16
+                maxRequests = 48
+                maxRequestsPerHost = 8
             }
         )
         .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
