@@ -1000,53 +1000,16 @@ class Store(context: Context) {
     ).filterVisibleVod()
 
     /**
-     * Nombre de titres annoncé par le portail, écrit avec le cache de la catégorie
-     * (0 = portail muet, le cache est alors réputé complet).
-     */
-    fun saveVodCategoryTotal(kind: String, genreId: String, total: Int) {
-        if (total > 0) writeJson(categoryTotalFile(kind, genreId), total)
-        else runCatching { File(dir, categoryTotalFile(kind, genreId)).delete() }
-    }
-
-    fun loadVodCategoryTotal(kind: String, genreId: String): Int = readJson(
-        categoryTotalFile(kind, genreId),
-        object : TypeToken<Int>() {}.type,
-        0
-    )
-
-    /**
-     * Catégorie en cache seulement si la pagination avait été au bout : une liste
-     * plus courte que le total annoncé par le portail vient d'une lecture
-     * interrompue et doit être retéléchargée, sinon des films manquent pour
-     * toujours.
-     */
-    fun loadCompleteVodCategory(kind: String, genreId: String): List<VodItem> {
-        val raw = readJson<List<VodItem>>(
-            categoryCacheFile(kind, genreId),
-            object : TypeToken<List<VodItem>>() {}.type,
-            emptyList()
-        )
-        if (raw.isEmpty()) return emptyList()
-        val total = loadVodCategoryTotal(kind, genreId)
-        // Petite tolérance : le portail peut annoncer un total qui compte des
-        // identifiants doublons, dédoublonnés à la lecture.
-        if (total > 0 && raw.size < total - maxOf(3, total / 100)) return emptyList()
-        return raw.filterVisibleVod()
-    }
-
-    private fun categoryTotalFile(kind: String, genreId: String): String =
-        categoryCacheFile(kind, genreId).substringBeforeLast(".json") + ".total.json"
-
-    /**
-     * Efface une fois le cache de catégories des versions précédentes : la 2.10.15
-     * a pu y laisser une pagination tronquée, resservie ensuite comme complète.
+     * Efface une fois le cache de catégories des versions précédentes : la pagination
+     * interrompue de la 2.10.15 y a laissé des listes tronquées, resservies ensuite
+     * comme des catégories entières.
      */
     fun migrateCategoryCache() {
-        if (int("categoryCacheEpoch", 0) >= 2) return
+        if (int("categoryCacheEpoch", 0) >= 3) return
         dir.listFiles()?.forEach { file ->
             if (file.name.startsWith("vodcat_")) runCatching { file.delete() }
         }
-        putInt("categoryCacheEpoch", 2)
+        putInt("categoryCacheEpoch", 3)
     }
 
     /** Le cache disque ne doit jamais ressortir de titre adulte quand l'option est active. */

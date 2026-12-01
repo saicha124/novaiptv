@@ -234,25 +234,11 @@ class VodActivity : AppCompatActivity() {
             binding.loadingPane.visibility = View.VISIBLE
             binding.loadingText.text = getString(R.string.loading)
             val name = categories.firstOrNull { it.id == id }?.name.orEmpty()
-            val list = repo.loadVodCategory(
-                kind,
-                id,
-                name,
-                // Première page affichée dès qu'elle arrive : une catégorie de
-                // plusieurs milliers de titres n'attend plus le dernier paquet.
-                onPartial = { partial ->
-                    runOnUiThread {
-                        if (currentCategory != id || partial.isEmpty()) return@runOnUiThread
-                        items = partial
-                        counts[id] = partial.size
-                        binding.loadingPane.visibility = View.GONE
-                        // Pas de reconstruction de la liste des catégories ici :
-                        // elle ferait perdre le focus au profit de ★ Favoris.
-                        render()
-                        focusGridIfReady()
-                    }
-                }
-            ) { status ->
+            // Méthode 2.10.4 : la catégorie est lue d'un bloc, puis affichée une
+            // seule fois. Rien n'est rendu pendant la pagination, sinon les
+            // affiches se téléchargent en même temps que les pages et ralentissent
+            // le portail.
+            val list = repo.loadVodCategory(kind, id, name) { status ->
                 runOnUiThread { binding.loadingText.text = status }
             }
             if (currentCategory != id) return@launch

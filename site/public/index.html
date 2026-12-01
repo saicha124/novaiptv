@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.17 — Téléchargement</title>
+<title>NovaTV 2.10.18 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,24 +60,32 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.17</h1>
-  <p class="lead">versionCode 70, minSdk 21, cible Android 14. Une catégorie de films ramène de nouveau <strong>tous</strong> ses titres : le cache tronqué laissé par la version précédente est effacé, et une lecture partielle n'est plus enregistrée comme une catégorie complète. ★ Favoris ne se sélectionne plus tout seul.</p>
+  <h1>NovaTV 2.10.18</h1>
+  <p class="lead">versionCode 71, minSdk 21, cible Android 14. Le chargement des catégories de films et de séries revient à la méthode de la 2.10.4 : une catégorie en cache s'ouvre immédiatement, la grille n'est rendue qu'une seule fois à la fin, et les affiches ne se téléchargent plus en même temps que les pages du catalogue.</p>
 
-  <a class="dl" href="/NovaTV-2.10.17.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.17.apk</span><span>8 929 372 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.18.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.18.apk</span><span>8 926 917 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>292 864 octets · 192 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>292 158 octets · 192 fichiers</span></div>
 
   <a class="dl alt" href="/NovaTV-projet.zip" download>⬇ Télécharger le projet Android (ZIP pour GitHub)</a>
-  <div class="meta"><span>NovaTV-projet.zip</span><span>299 024 octets · 194 fichiers · dossier NovaTV-2.10.17/</span></div>
+  <div class="meta"><span>NovaTV-projet.zip</span><span>298 318 octets · 194 fichiers · dossier NovaTV-2.10.18/</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.17.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.18.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.18</h2>
+  <ul>
+    <li><strong>Retour à la méthode 2.10.4 pour les catégories.</strong> La 2.10.17 vérifiait, à chaque ouverture, que le cache d'une catégorie était complet en le comparant au total annoncé par le portail ; quand ces deux nombres ne tombaient pas juste, la catégorie entière était retéléchargée à chaque fois. Une catégorie présente en cache s'ouvre de nouveau instantanément, comme en 2.10.4.</li>
+    <li><strong>Plus de téléchargement d'affiches pendant la pagination.</strong> La grille était rendue dès la première page pendant que les centaines de pages suivantes arrivaient : les affiches du portail se téléchargeaient en même temps que le catalogue et ralentissaient chaque page. Comme en 2.10.4, les pages sont lues d'abord, puis la grille est affichée une seule fois.</li>
+    <li><strong>Dix pages en parallèle, six compteurs à la fois.</strong> Les valeurs de la 2.10.4 sont rétablies ; la limite de cinq requêtes par hôte d'OkHttp reste la même qu'à l'époque, donc aucune rafale.</li>
+    <li><strong>Le cache reste sain.</strong> Seule une pagination lue jusqu'au bout est écrite sur le disque : une catégorie interrompue n'est plus enregistrée tronquée, et donc plus jamais resservie incomplète.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.17</h2>
   <ul>
@@ -411,9 +419,9 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 3094fc93e00ee48eac5823eb495b183202a22622f62ee8ede4043272206f1f01<br>
-    Sources — SHA-256 : ef06a603dc07e3f191421767d455fa19cd7fdab1986e781b572cf209bfbae187<br>
-    Projet Android — SHA-256 : d2ed940a9d310181b02b87dbdca0db48bfaff48db1ebae66e054fb4e928f5d42<br>
+    APK — SHA-256 : 99a96b09935ebcbee8ff5a1858e704bafd8834b0adae98475c58ac9a0c882d24<br>
+    Sources — SHA-256 : 8fc2c36f5cf9a48255da7f461eadf8f3b2e708df9d3bf9cf7b6aa9692aab62f7<br>
+    Projet Android — SHA-256 : 79a7746f0b99280f15ddec2e976f6eecd44dd189e5c14d3fa48c04390f117cd7<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
   </div>
 </main>

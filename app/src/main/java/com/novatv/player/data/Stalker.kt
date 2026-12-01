@@ -59,20 +59,15 @@ object Stalker {
     /** En-tête `X-User-Agent`, également envoyé avec les flux média. */
     const val XUA = "Model: MAG250; Link: WiFi"
 
-    /**
-     * Pages de `get_ordered_list` téléchargées en parallèle (le middleware en sert
-     * 14 par page). Reste sous la limite de 5 requêtes par hôte d'OkHttp : une
-     * rafale plus large faisait refuser la session par certains portails, qui ne
-     * renvoyaient alors aucune page.
-     */
-    private const val PAGE_WORKERS = 5
+    /** Pages de `get_ordered_list` téléchargées en parallèle (le middleware en sert 14 par page). */
+    private const val PAGE_WORKERS = 10
     private const val PAGE_ATTEMPTS = 5
     private const val MAX_PAGES = 8000
     /** Pages lues pour l'aperçu de l'accueil (au lieu de la seule première page). */
     private const val MAX_PREVIEW_PAGES = 8
 
     /** Requêtes parallèles pour interroger `total_items` de chaque catégorie VOD. */
-    private const val COUNT_WORKERS = 4
+    private const val COUNT_WORKERS = 6
 
     fun rootOf(portal: String): String {
         var value = portal.trim()
@@ -308,7 +303,6 @@ object Stalker {
         genreId: String = "*",
         onProgress: ((Int, Int) -> Unit)? = null,
         sortby: String? = null,
-        onFirstPage: ((List<JsonObject>) -> Unit)? = null,
         onCoverage: ((Coverage) -> Unit)? = null
     ): List<JsonObject> {
         // Le tri est décidé une fois pour tout le catalogue : si le portail le
@@ -333,9 +327,6 @@ object Stalker {
         var pagesRead = 1
 
         collected.addAll(first.arr("data")?.objects().orEmpty())
-        // Première page livrée tout de suite : la grille s'affiche sans attendre
-        // la fin des centaines de pages d'une grosse catégorie.
-        onFirstPage?.invoke(collected.toList())
         onProgress?.invoke(collected.size, total)
 
         val failed = ArrayList<Int>()
@@ -498,7 +489,6 @@ object Stalker {
         kind: String,
         genreId: String,
         categoryName: String = "",
-        onFirstPage: ((List<VodItem>) -> Unit)? = null,
         onProgress: ((Int, Int) -> Unit)? = null,
         onCoverage: ((Coverage) -> Unit)? = null
     ): List<VodItem> {
@@ -518,11 +508,6 @@ object Stalker {
             genreId = genreId,
             onProgress = onProgress,
             sortby = "added",
-            onFirstPage = { first ->
-                if (onFirstPage != null) {
-                    onFirstPage(toVodItems(session, first, kind, names, fallback))
-                }
-            },
             onCoverage = onCoverage
         )
         return toVodItems(session, raw, kind, names, fallback)

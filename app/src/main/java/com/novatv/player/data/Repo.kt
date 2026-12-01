@@ -833,16 +833,15 @@ class Repo(context: Context) {
         kind: String,
         genreId: String,
         name: String = "",
-        onPartial: (List<VodItem>) -> Unit = {},
         onStatus: (String) -> Unit = {}
     ): List<VodItem> = withContext(Dispatchers.IO) {
         if (store.sourceMode != Store.MODE_STALKER) {
             return@withContext loadVod(kind, onStatus = onStatus)
         }
         if (genreId != "*") {
-            // Seule une catégorie lue jusqu'au bout est resservie depuis le
-            // disque ; une liste tronquée est retéléchargée.
-            val cached = store.loadCompleteVodCategory(kind, genreId)
+            // Comme en 2.10.4 : une catégorie déjà en cache s'ouvre tout de suite,
+            // sans repaginer quoi que ce soit.
+            val cached = store.loadVodCategory(kind, genreId)
             if (cached.isNotEmpty()) return@withContext visibleVod(cached)
         }
         val session = runCatching { ensureStalker() }.getOrNull()
@@ -863,7 +862,6 @@ class Repo(context: Context) {
                     kind,
                     genreId,
                     name,
-                    onFirstPage = onPartial,
                     onProgress = { loaded, total ->
                         onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
                     },
@@ -874,19 +872,13 @@ class Repo(context: Context) {
             lastError = error.message
             emptyList()
         }
-        if (list.isNotEmpty()) {
-            if (genreId == "*") {
-                store.saveVod(kind, list)
-            } else {
-                store.saveVodCategory(kind, genreId, list)
-                // Le total annoncé est écrit avec la liste : c'est lui qui dira,
-                // à la prochaine ouverture, si la pagination était allée au bout.
-                store.saveVodCategoryTotal(kind, genreId, coverage?.total ?: 0)
-                val covered = coverage
-                if (covered != null && !covered.complete) {
-                    lastError = "$label : ${list.size} / ${covered.total} titres lus"
-                }
-            }
+        // Une pagination interrompue n'est jamais écrite dans le cache : sa liste
+        // partielle serait ensuite servie comme une catégorie entière. Le cache
+        // n'est donc rempli qu'une fois la lecture allée au bout.
+        val complete = coverage?.complete ?: true
+        if (list.isNotEmpty() && complete) {
+            if (genreId == "*") store.saveVod(kind, list)
+            else store.saveVodCategory(kind, genreId, list)
         }
         visibleVod(list)
     }
