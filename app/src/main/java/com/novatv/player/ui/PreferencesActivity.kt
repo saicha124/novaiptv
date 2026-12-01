@@ -1,6 +1,7 @@
 package com.novatv.player.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -8,14 +9,20 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.data.Backup
+import com.novatv.player.data.Profiles
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityPreferencesBinding
 import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.Doh
+import com.novatv.player.util.Updater
 import com.novatv.player.util.VodCache
 import kotlinx.coroutines.launch
 
@@ -24,6 +31,59 @@ class PreferencesActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPreferencesBinding
     private val repo: Repo by lazy { (application as App).repo }
+
+    private val createBackup = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = Backup.export(this@PreferencesActivity, uri)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@PreferencesActivity,
+                    if (result.isSuccess) "Sauvegarde créée" else "Erreur : ${result.exceptionOrNull()?.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private val openBackup = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        AlertDialog.Builder(this)
+            .setTitle("Restaurer la sauvegarde ?")
+            .setMessage("Les données actuelles seront remplacées par le contenu de l'archive.")
+            .setPositiveButton("Restaurer") { _, _ ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val result = Backup.import(this@PreferencesActivity, uri)
+                    withContext(Dispatchers.Main) {
+                        if (result.isSuccess) {
+                            val last = Profiles.last(this@PreferencesActivity)
+                            if (last.isNotBlank()) {
+                                Store.currentProfile = last
+                                repo.resetForProfile()
+                            }
+                            repo.resetMemory()
+                            Toast.makeText(
+                                this@PreferencesActivity,
+                                "Restauration terminée",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            Toast.makeText(
+                                this@PreferencesActivity,
+                                "Erreur : ${result.exceptionOrNull()?.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +108,8 @@ class PreferencesActivity : AppCompatActivity() {
         binding.prefReminders.setOnClickListener { reminderMenu() }
         binding.prefOther.setOnClickListener { otherMenu() }
         binding.prefAbout.setOnClickListener { aboutDialog() }
+        binding.prefBackup.setOnClickListener { backupMenu() }
+        binding.prefUpdate.setOnClickListener { updateMenu() }
 
         binding.prefPlaylists.requestFocus()
     }
@@ -561,6 +623,81 @@ class PreferencesActivity : AppCompatActivity() {
                     }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
+            }
+        }
+    }
+
+    private fun backupMenu() {
+        val labels = arrayOf(
+            "Exporter la sauvegarde (ZIP)",
+            "Importer une sauvegarde (ZIP)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Sauvegarde / Restauration")
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> runCatching {
+                        createBackup.launch("novatv_backup.zip")
+                    }.onFailure {
+                        Toast.makeText(this, "Sélecteur indisponible", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> runCatching {
+                        openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                    }.onFailure {
+                        Toast.makeText(this, "Sélecteur indisponible", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun updateMenu() {
+        lifecycleScope.launch {
+            Toast.makeText(this@PreferencesActivity, "Vérification des mises à jour…", Toast.LENGTH_SHORT).show()
+            val result = Updater.check(this@PreferencesActivity)
+            result.onSuccess { info ->
+                if (info == null) {
+                    Toast.makeText(
+                        this@PreferencesActivity,
+                        "NovaTV est à jour (${Updater.currentVersionName(this@PreferencesActivity)})",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    AlertDialog.Builder(this@PreferencesActivity)
+                        .setTitle("Mise à jour ${info.versionName}")
+                        .setMessage(
+                            (if (info.changelog.isNotBlank()) info.changelog + "\n\n" else "") +
+                                "Télécharger et installer maintenant ?"
+                        )
+                        .setPositiveButton("Mettre à jour") { _, _ ->
+                            lifecycleScope.launch {
+                                Toast.makeText(
+                                    this@PreferencesActivity,
+                                    "Téléchargement…",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                val dl = Updater.download(this@PreferencesActivity, info.apkUrl)
+                                dl.onSuccess { file ->
+                                    Updater.install(this@PreferencesActivity, file)
+                                }.onFailure { error ->
+                                    Toast.makeText(
+                                        this@PreferencesActivity,
+                                        "Erreur : ${error.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+            }.onFailure { error ->
+                Toast.makeText(
+                    this@PreferencesActivity,
+                    "Vérification impossible : ${error.message}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

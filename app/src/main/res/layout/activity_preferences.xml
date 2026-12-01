@@ -98,6 +98,16 @@
             android:text="Autres réglages" />
 
         <TextView
+            android:id="@+id/prefBackup"
+            style="@style/SettingRow"
+            android:text="Sauvegarde / Restauration" />
+
+        <TextView
+            android:id="@+id/prefUpdate"
+            style="@style/SettingRow"
+            android:text="Mise à jour de l'application" />
+
+        <TextView
             android:id="@+id/prefAbout"
             style="@style/SettingRow"
             android:text="À propos" />
