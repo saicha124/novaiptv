@@ -303,6 +303,7 @@ object Stalker {
         genreId: String = "*",
         onProgress: ((Int, Int) -> Unit)? = null,
         sortby: String? = null,
+        onFirstPage: ((List<JsonObject>) -> Unit)? = null,
         onCoverage: ((Coverage) -> Unit)? = null
     ): List<JsonObject> {
         // Le tri est décidé une fois pour tout le catalogue : si le portail le
@@ -327,6 +328,9 @@ object Stalker {
         var pagesRead = 1
 
         collected.addAll(first.arr("data")?.objects().orEmpty())
+        // Première page livrée tout de suite : la grille s'affiche avec ses
+        // premières affiches sans attendre la fin des centaines de pages.
+        onFirstPage?.invoke(collected.toList())
         onProgress?.invoke(collected.size, total)
 
         val failed = ArrayList<Int>()
@@ -490,6 +494,7 @@ object Stalker {
         genreId: String,
         categoryName: String = "",
         onProgress: ((Int, Int) -> Unit)? = null,
+        onFirstPage: ((List<VodItem>) -> Unit)? = null,
         onCoverage: ((Coverage) -> Unit)? = null
     ): List<VodItem> {
         val type = vodType(kind)
@@ -508,6 +513,11 @@ object Stalker {
             genreId = genreId,
             onProgress = onProgress,
             sortby = "added",
+            onFirstPage = { first ->
+                if (onFirstPage != null) {
+                    onFirstPage(toVodItems(session, first, kind, names, fallback))
+                }
+            },
             onCoverage = onCoverage
         )
         return toVodItems(session, raw, kind, names, fallback)

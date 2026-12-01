@@ -833,6 +833,7 @@ class Repo(context: Context) {
         kind: String,
         genreId: String,
         name: String = "",
+        onPartial: (List<VodItem>) -> Unit = {},
         onStatus: (String) -> Unit = {}
     ): List<VodItem> = withContext(Dispatchers.IO) {
         if (store.sourceMode != Store.MODE_STALKER) {
@@ -865,6 +866,7 @@ class Repo(context: Context) {
                     onProgress = { loaded, total ->
                         onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
                     },
+                    onFirstPage = onPartial,
                     onCoverage = { coverage = it }
                 )
             }

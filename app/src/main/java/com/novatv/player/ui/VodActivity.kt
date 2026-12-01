@@ -234,11 +234,25 @@ class VodActivity : AppCompatActivity() {
             binding.loadingPane.visibility = View.VISIBLE
             binding.loadingText.text = getString(R.string.loading)
             val name = categories.firstOrNull { it.id == id }?.name.orEmpty()
-            // Méthode 2.10.4 : la catégorie est lue d'un bloc, puis affichée une
-            // seule fois. Rien n'est rendu pendant la pagination, sinon les
-            // affiches se téléchargent en même temps que les pages et ralentissent
-            // le portail.
-            val list = repo.loadVodCategory(kind, id, name) { status ->
+            // Première page affichée dès qu'elle arrive : les premières affiches
+            // apparaissent sans attendre la fin des centaines de pages. Les pages
+            // suivantes ne relancent pas le rendu, sinon les affiches et les pages
+            // se disputeraient le portail.
+            val list = repo.loadVodCategory(
+                kind,
+                id,
+                name,
+                onPartial = { partial ->
+                    runOnUiThread {
+                        if (currentCategory != id || items.isNotEmpty() || partial.isEmpty()) return@runOnUiThread
+                        items = partial
+                        counts[id] = partial.size
+                        binding.loadingPane.visibility = View.GONE
+                        render()
+                        focusGridIfReady()
+                    }
+                }
+            ) { status ->
                 runOnUiThread { binding.loadingText.text = status }
             }
             if (currentCategory != id) return@launch
