@@ -1,7 +1,6 @@
 package com.novatv.player.ui
 
 import android.content.Intent
-import android.util.Log
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
@@ -18,6 +17,7 @@ import com.novatv.player.rec.Alarms
 import com.novatv.player.ui.adapter.ProfileAdapter
 import com.novatv.player.ui.adapter.ProfileRow
 import com.novatv.player.util.Screen
+import com.novatv.player.util.TimingLog
 
 /**
  * Écran de démarrage : choix du profil. Chaque profil garde ses playlists, son
@@ -79,18 +79,18 @@ class ProfileActivity : AppCompatActivity() {
 
     private fun enter(id: String) {
         val t0 = System.currentTimeMillis()
-        Log.d("NovaTV-Timing", "profil: enter debut ($id)")
+        TimingLog.log("profil: enter debut ($id)")
         Profiles.select(this, id)
         // Les données du profil précédent ne doivent pas rester en mémoire.
         repo.resetForProfile()
         runCatching { Alarms.rescheduleAll(this, Store(this)) }
-        Log.d("NovaTV-Timing", "profil: données réinitialisées en ${System.currentTimeMillis() - t0} ms")
+        TimingLog.log("profil: données réinitialisées en ${System.currentTimeMillis() - t0} ms")
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         )
         finish()
-        Log.d("NovaTV-Timing", "profil: MainActivity lancée en ${System.currentTimeMillis() - t0} ms")
+        TimingLog.log("profil: MainActivity lancée en ${System.currentTimeMillis() - t0} ms")
     }
 
     private fun addProfile() {

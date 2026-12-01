@@ -1,12 +1,12 @@
 package com.novatv.player.ui
 
 import android.content.Intent
-import android.util.Log
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
@@ -33,6 +33,7 @@ import com.novatv.player.ui.adapter.HomeCard
 import com.novatv.player.ui.adapter.HomeSection
 import com.novatv.player.util.Parental
 import com.novatv.player.util.Screen
+import com.novatv.player.util.TimingLog
 import com.novatv.player.util.dp
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatDuration
@@ -61,7 +62,28 @@ class MainActivity : AppCompatActivity() {
         const val MAX_PANE_LEVEL = 2
         /** Marqueur de langue française en mot entier : VF, VOSTFR, FRENCH, FRANÇAIS, FR. */
         val FRENCH_MARK = Regex("(?i)(?<!\\p{L})(vf|vff|vostfr|french|fran[cç]ais|fr)(?!\\p{L})")
-        const val TAG = "NovaTV-Timing"
+    }
+
+    /**
+     * Mesure explicite d'un clic sur un bouquet : chaque étape est horodatée
+     * depuis le clic, jusqu'à la première image réellement dessinée.
+     */
+    private class BouquetTrace(private val group: String) {
+        private val start = System.currentTimeMillis()
+        private val steps = StringBuilder()
+
+        fun mark(stage: String) {
+            val ms = System.currentTimeMillis() - start
+            steps.append(' ').append(stage).append('=').append(ms).append("ms")
+            TimingLog.log("bouquet[$group] $stage en $ms ms")
+        }
+
+        fun finish(stage: String, count: Int) {
+            val ms = System.currentTimeMillis() - start
+            TimingLog.log(
+                "bouquet[$group] TERMINÉ : $stage à $ms ms ($count chaînes) |$steps"
+            )
+        }
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -87,6 +109,9 @@ class MainActivity : AppCompatActivity() {
      */
     private var paneLevel = 0
     private var baseList: List<Channel> = emptyList()
+
+    /** Chronométrage du dernier clic sur un bouquet (clic → chaînes affichées). */
+    private var bouquetTrace: BouquetTrace? = null
 
     private var homeTab = true
     private var homeBuilt = false
@@ -159,7 +184,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val tCreate = System.currentTimeMillis()
-        Log.d(TAG, "MainActivity.onCreate debut")
+        TimingLog.log("MainActivity.onCreate debut")
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         preview = ChannelPreview(this, repo, binding)
@@ -193,7 +218,7 @@ class MainActivity : AppCompatActivity() {
         binding.homeClock.text = clock
         showHome()
         loadData()
-        Log.d(TAG, "MainActivity.onCreate fin en ${System.currentTimeMillis() - tCreate} ms")
+        TimingLog.log("MainActivity.onCreate fin en ${System.currentTimeMillis() - tCreate} ms")
     }
 
     override fun onResume() {
@@ -220,15 +245,15 @@ class MainActivity : AppCompatActivity() {
         if (stamp != lastStamp) {
             lastStamp = stamp
             onDataReady()
-            Log.d(TAG, "retour: contenu changé, onDataReady en ${System.currentTimeMillis() - t0} ms")
+            TimingLog.log("retour: contenu changé, onDataReady en ${System.currentTimeMillis() - t0} ms")
             return
         }
         if (homeTab) {
             val t1 = System.currentTimeMillis()
             buildHome()
-            Log.d(TAG, "retour: accueil reconstruit en ${System.currentTimeMillis() - t1} ms")
+            TimingLog.log("retour: accueil reconstruit en ${System.currentTimeMillis() - t1} ms")
         } else {
-            Log.d(TAG, "retour: rien à faire en ${System.currentTimeMillis() - t0} ms")
+            TimingLog.log("retour: rien à faire en ${System.currentTimeMillis() - t0} ms")
         }
     }
 
@@ -369,12 +394,15 @@ class MainActivity : AppCompatActivity() {
             focusHome()
         }
         binding.navLive.setOnClickListener {
+            val tNav = System.currentTimeMillis()
             hideSearch()
             refreshGroups()
+            TimingLog.log("onglet TV: catégories+chaînes en ${System.currentTimeMillis() - tNav} ms")
             showLive()
             // La catégorie TV est choisie dans le menu : celui-ci se rétracte
             // pour laisser toute la largeur aux bouquets et aux chaînes.
             setPaneLevel(1)
+            TimingLog.log("onglet TV: prêt en ${System.currentTimeMillis() - tNav} ms")
             // Le focus part d'abord sur les bouquets, pour qu'ils soient
             // navigables tout de suite (pas « bloqués » le temps du chargement).
             if (binding.groupList.adapter?.itemCount ?: 0 > 0) {
@@ -438,12 +466,17 @@ class MainActivity : AppCompatActivity() {
     private fun setupLists() {
         groupAdapter = GroupAdapter(
             onClick = { item ->
+                val trace = BouquetTrace(item.title)
+                bouquetTrace = trace
+                trace.mark("clic reçu")
                 currentGroupKey = item.key
                 groupAdapter.setSelected(item.key)
+                trace.mark("catégorie sélectionnée")
                 // La liste se met à jour et le menu des bouquets s'effondre dans
                 // le même passage de layout (collapsePane) : évite un gel de
                 // plusieurs secondes sur les box TV (deux passes → une).
                 refreshChannelRows(collapsePane = true)
+                trace.mark("listes préparées, menu replié")
             },
             onLongClick = { item -> openGroupOptions(item) }
         )
@@ -514,6 +547,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Bascule rangées / grille, mémorisée pour les prochains lancements. */
     private fun toggleChannelView() {
+        bouquetTrace?.mark("changement de vue demandé")
         gridMode = !gridMode
         repo.store.channelGrid = gridMode
         applyChannelView()
@@ -706,7 +740,7 @@ class MainActivity : AppCompatActivity() {
         // Chaînes en direct : rail placé juste sous le film à l'affiche.
         val tLive = System.currentTimeMillis()
         val live = liveHomeChannels()
-        Log.d(TAG, "publishHome: liveHomeChannels en ${System.currentTimeMillis() - tLive} ms (${live.size})")
+        TimingLog.log("publishHome: liveHomeChannels en ${System.currentTimeMillis() - tLive} ms (${live.size})")
         if (live.isNotEmpty()) {
             sections.add(
                 HomeSection(
@@ -748,7 +782,7 @@ class MainActivity : AppCompatActivity() {
         seriesRail.section()?.let { sections.add(it) }
         val tEvening = System.currentTimeMillis()
         val evening = eveningHomeCards()
-        Log.d(TAG, "publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
+        TimingLog.log("publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
         if (evening.isNotEmpty()) {
             sections.add(
                 HomeSection(
@@ -1047,14 +1081,14 @@ class MainActivity : AppCompatActivity() {
                 if (!repo.loaded) repo.loadFromCache()
                 repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
             }
-            Log.d(TAG, "cache: relecture disque en ${System.currentTimeMillis() - tCache} ms")
+            TimingLog.log("cache: relecture disque en ${System.currentTimeMillis() - tCache} ms")
             homeMovies = cached.first
             homeSeries = cached.second
             homeSeeded = true
             if (homeTab && !isFinishing && !isDestroyed) {
                 val tHome = System.currentTimeMillis()
                 publishHome(homeMovies, homeSeries)
-                Log.d(TAG, "accueil: publishHome en ${System.currentTimeMillis() - tHome} ms")
+                TimingLog.log("accueil: publishHome en ${System.currentTimeMillis() - tHome} ms")
             }
 
             val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
@@ -1200,12 +1234,17 @@ class MainActivity : AppCompatActivity() {
         visible: List<Channel> = repo.visibleChannels(),
         groups: List<GroupItem> = repo.groups(visible)
     ) {
+        val tGroups = System.currentTimeMillis()
         channelAdapter.showLogos = repo.store.showLogos
         channelAdapter.bigText = repo.store.bigText
         if (groups.none { it.key == currentGroupKey }) {
             currentGroupKey = groups.firstOrNull()?.key ?: "all"
         }
         groupAdapter.submit(groups, currentGroupKey)
+        TimingLog.log(
+            "menuTV: catégories soumises en ${System.currentTimeMillis() - tGroups} ms " +
+                "(${visible.size} chaînes, ${groups.size} catégories)"
+        )
         // Le rafraîchissement périodique ne rouvre pas une colonne repliée.
         applyPaneLevel()
         binding.groupCount.text = "${visible.size} chaînes"
@@ -1220,7 +1259,9 @@ class MainActivity : AppCompatActivity() {
         groups: List<GroupItem> = repo.groups(visible),
         collapsePane: Boolean = false
     ) {
+        val tList = System.currentTimeMillis()
         baseList = repo.channelsFor(currentGroupKey, visible)
+        TimingLog.log("menuTV: chaînes du bouquet en ${System.currentTimeMillis() - tList} ms (${baseList.size})")
         val group = groups.firstOrNull { it.key == currentGroupKey }
         if (group != null) binding.listTitle.text = groupName(group.title)
         if (searchActive) {
@@ -1232,11 +1273,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateRows(list: List<Channel>, collapsePane: Boolean = false) {
         rowRefreshJob?.cancel()
+        val trace = bouquetTrace
         rowRefreshJob = lifecycleScope.launch {
             val noProgram = getString(R.string.no_channels_filter)
             val noProgramLabel = getString(R.string.no_program)
-            val rows = withContext(Dispatchers.Default) {
-                list.map { channel ->
+            // Instantané pris sur le fil principal : le calcul en arrière-plan
+            // ne lit jamais les vues ni l'adaptateur pendant qu'ils changent.
+            val snapshot = channelAdapter.snapshot()
+            val styleKey = channelAdapter.styleKeyValue
+            val prepared = withContext(Dispatchers.Default) {
+                val tRows = System.currentTimeMillis()
+                val rows = list.map { channel ->
                     val (now, next) = repo.nowNext(channel)
                     val info = when {
                         repo.isLocked(channel) -> "🔒 Chaîne verrouillée"
@@ -1246,9 +1293,23 @@ class MainActivity : AppCompatActivity() {
                     }
                     ChannelRow(channel, info, repo.isFavorite(channel.id), repo.displayName(channel))
                 }
+                val tRowsDone = System.currentTimeMillis()
+                // Le diff sur une grosse playlist prend plusieurs secondes : il
+                // tourne ici, hors du fil principal, sinon le menu TV se fige.
+                val plan = ChannelAdapter.plan(snapshot, rows, styleKey)
+                val tPlan = System.currentTimeMillis()
+                PreparedRows(rows, plan, tRowsDone - tRows, tPlan - tRowsDone)
             }
             if (!isActive) return@launch
-            channelAdapter.submit(rows)
+            val rows = prepared.rows
+            val tApply = System.currentTimeMillis()
+            channelAdapter.apply(prepared.plan)
+            val applyMs = System.currentTimeMillis() - tApply
+            TimingLog.log(
+                "menuTV: ${rows.size} rangées · programmes=${prepared.buildMs} ms · " +
+                    "diff=${prepared.diffMs} ms · application=$applyMs ms"
+            )
+            trace?.mark("liste des chaînes mise à jour (${rows.size})")
             binding.liveEyebrow.text = when {
                 searchActive -> "● Recherche · ${countLabel(rows.size)}"
                 else -> "● En direct · ${countLabel(rows.size)}"
@@ -1268,10 +1329,48 @@ class MainActivity : AppCompatActivity() {
             // layout que la mise à jour de la liste, pour n'avoir qu'un seul
             // recalcul (et pas un gel de plusieurs secondes sur les box TV).
             if (collapsePane && !homeTab) {
+                val tCollapse = System.currentTimeMillis()
                 binding.channelList.requestFocus()
                 setPaneLevel(2)
+                TimingLog.log("menuTV: repli du menu en ${System.currentTimeMillis() - tCollapse} ms")
+            }
+            reportFirstFrame(trace, rows.size)
+        }
+    }
+
+    /** Rangées préparées hors fil principal, avec le temps de chaque étape. */
+    private class PreparedRows(
+        val rows: List<ChannelRow>,
+        val plan: ChannelAdapter.Plan,
+        val buildMs: Long,
+        val diffMs: Long
+    )
+
+    /**
+     * Termine la mesure du clic bouquet sur la première image réellement
+     * dessinée, avec un repli si aucune nouvelle image n'est demandée (liste
+     * identique) : la mesure ne reste jamais en suspens.
+     */
+    private fun reportFirstFrame(trace: BouquetTrace?, count: Int) {
+        if (trace == null) return
+        val observer = binding.channelList.viewTreeObserver
+        lateinit var fallback: Runnable
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                handler.removeCallbacks(fallback)
+                if (bouquetTrace === trace) bouquetTrace = null
+                trace.finish("première image des chaînes", count)
+                return true
             }
         }
+        fallback = Runnable {
+            if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+            if (bouquetTrace === trace) bouquetTrace = null
+            trace.finish("chaînes prêtes sans nouvelle image", count)
+        }
+        observer.addOnPreDrawListener(listener)
+        handler.postDelayed(fallback, 2_000L)
     }
 
     private fun countLabel(count: Int): String =

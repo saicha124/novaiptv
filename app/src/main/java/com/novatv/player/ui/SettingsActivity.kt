@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.novatv.player.App
@@ -15,7 +16,10 @@ import com.novatv.player.R
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivitySettingsBinding
+import com.novatv.player.util.TimingLog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -118,6 +122,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnImageDiag.setOnClickListener {
             startActivity(ImageDiagActivity.intent(this))
         }
+        binding.btnExportLog.setOnClickListener { exportLog() }
         binding.btnPaste.setOnClickListener { pasteFromClipboard() }
         binding.btnLocal.setOnClickListener {
             runCatching { pickPlaylist.launch(arrayOf("*/*")) }
@@ -127,6 +132,38 @@ class SettingsActivity : AppCompatActivity() {
         binding.statusText.text =
             if (repo.hasChannels) "${repo.channelCount} chaînes en cache" else ""
         if (creatingNew) binding.playlistName.requestFocus() else binding.modeM3u.requestFocus()
+    }
+
+    /**
+     * Écrit les mesures NovaTV-Timing dans Download, puis propose de les
+     * partager : sans câble USB, ni Logcat Reader.
+     */
+    private fun exportLog() {
+        binding.statusText.text = "Export du journal…"
+        lifecycleScope.launch {
+            val header = TimingLog.header(this@SettingsActivity, repo.channelCount)
+            val export = withContext(Dispatchers.IO) {
+                TimingLog.export(this@SettingsActivity, header)
+            }
+            if (export.uri == null) {
+                binding.statusText.text = "Export impossible : vérifie l'espace libre"
+                return@launch
+            }
+            binding.statusText.text = "Journal enregistré : ${export.displayPath}"
+            val share = TimingLog.shareIntent(export)
+            AlertDialog.Builder(this@SettingsActivity)
+                .setTitle("Journal enregistré")
+                .setMessage("${export.displayPath}\n${export.lineCount} lignes de mesures.")
+                .setPositiveButton("Partager") { _, _ ->
+                    share?.let { runCatching { startActivity(it) } }
+                }
+                .setNeutralButton("Vider le journal") { _, _ ->
+                    TimingLog.clear(this@SettingsActivity)
+                    binding.statusText.text = "Journal vidé"
+                }
+                .setNegativeButton("Fermer", null)
+                .show()
+        }
     }
 
     private fun pasteFromClipboard() {

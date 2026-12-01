@@ -120,6 +120,8 @@
     <string name="recording_deleted">Enregistrement supprimé</string>
 
     <string name="image_diag_title">Diagnostic des images</string>
+    <string name="export_log">Exporter le journal de diagnostic</string>
+    <string name="export_log_hint">Mesures de démarrage, de navigation et de clic sur un bouquet, enregistrées dans le dossier Download du téléphone.</string>
     <string name="image_diag_hint">Hôtes d\'affiches contactés depuis le lancement : code HTTP, identifiants Stalker envoyés ou non, repli sans identifiants. Le journal reste en mémoire.</string>
     <string name="image_diag_refresh">Actualiser</string>
     <string name="image_diag_export">Exporter (.txt)</string>

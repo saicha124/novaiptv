@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.34 — Téléchargement</title>
+<title>NovaTV 2.10.35 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.34</h1>
-  <p class="lead">versionCode 85, minSdk 21, cible Android 14. Correction du crash à la sélection d'un bouquet, clic du mini-lecteur toujours sur la chaîne affichée, profilage du démarrage après choix du profil.</p>
+  <h1>NovaTV 2.10.35</h1>
+  <p class="lead">versionCode 88, minSdk 21, cible Android 14. Journal de diagnostic exportable vers le dossier Download (Réglages → Exporter le journal), mesures du clic sur un bouquet jusqu'à la première image des chaînes, et calcul du diff déplacé hors du fil principal pour que le menu TV ne se fige plus.</p>
 
-  <a class="dl" href="/NovaTV-2.10.34.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.34.apk</span><span>8 958 100 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.35.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.35.apk</span><span>9 055 690 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.34.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.35.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.35</h2>
+  <ul>
+    <li><strong>Journal de diagnostic exportable.</strong> Réglages → « Exporter le journal de diagnostic » écrit les mesures NovaTV-Timing dans le dossier <code>Download</code> du téléphone (<code>NovaTV-journal-AAAAJJHHMM.txt</code>) et propose de le partager (mail, WhatsApp, Drive). Plus besoin de PC ni de Logcat Reader.</li>
+    <li><strong>Mesure du clic sur un bouquet.</strong> Chaque clic est chronométré étape par étape : clic reçu, catégorie sélectionnée, listes préparées, programmes calculés, diff, application, et <em>première image réellement dessinée</em>. La ligne finale « bouquet[…] TERMINÉ : première image des chaînes à X ms » donne le temps ressenti.</li>
+    <li><strong>Menu TV qui ne se fige plus.</strong> Le calcul du diff de la liste des chaînes (plusieurs secondes sur une grosse playlist) tournait sur le fil principal : il passe maintenant en arrière-plan, l'instant de la liste étant pris sur le fil principal pour rester sûr.</li>
+    <li><strong>Mesures par étape du menu.</strong> « menuTV : X rangées · programmes=… diff=… application=… » et « menuTV : repli du menu en … ms » indiquent précisément où passe le temps.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.21</h2>
   <ul>

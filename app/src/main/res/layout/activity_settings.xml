@@ -315,6 +315,20 @@
             android:text="@string/image_diag_title" />
 
         <TextView
+            android:id="@+id/btnExportLog"
+            style="@style/TvButton"
+            android:layout_marginTop="10dp"
+            android:text="@string/export_log" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/export_log_hint"
+            android:textColor="@color/textFaint"
+            android:textSize="12sp" />
+
+        <TextView
             android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

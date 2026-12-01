@@ -44,37 +44,80 @@ class ChannelAdapter(
     /** Rangée qui prend le focus : alimente l'aperçu de la chaîne. */
     var onRowFocused: ((ChannelRow) -> Unit)? = null
 
-    fun submit(rows: List<ChannelRow>) {
-        val styleKey = "$showLogos|$bigText|$grid"
-        // Rien n'a changé (contenu et style) : aucune secousse, aucun logo
-        // rechargé, aucun rebind.
-        if (items.size == rows.size &&
-            items.zip(rows).all { (a, b) -> a == b } &&
-            styleKey == lastStyleKey
-        ) return
-        // Style changé (logos, taille, grille) : rebind complet obligatoire.
-        if (styleKey != lastStyleKey) {
-            lastStyleKey = styleKey
-            items.clear()
-            items.addAll(rows)
-            notifyDataSetChanged()
-            return
+    /** Empreinte du style courant, calculée ici pour un usage hors fil principal. */
+    val styleKeyValue: String get() = "$showLogos|$bigText|$grid"
+
+    /** Instantané pris sur le fil principal avant un calcul de diff en arrière-plan. */
+    data class Snapshot(val rows: List<ChannelRow>, val styleKey: String)
+
+    /** Travail préparé hors du fil principal, appliqué ensuite sur l'adaptateur. */
+    sealed class Plan {
+        abstract val styleKey: String
+        class None(override val styleKey: String) : Plan()
+        class Rebind(val rows: List<ChannelRow>, override val styleKey: String) : Plan()
+        class Diff(
+            val rows: List<ChannelRow>,
+            val result: DiffUtil.DiffResult,
+            override val styleKey: String
+        ) : Plan()
+    }
+
+    fun snapshot(): Snapshot = Snapshot(ArrayList(items), styleKeyValue)
+
+    /** Applique un travail préparé : notifications de diff ou rebind complet. */
+    fun apply(plan: Plan) {
+        when (plan) {
+            is Plan.None -> lastStyleKey = plan.styleKey
+            is Plan.Rebind -> {
+                lastStyleKey = plan.styleKey
+                items.clear()
+                items.addAll(plan.rows)
+                notifyDataSetChanged()
+            }
+            is Plan.Diff -> {
+                lastStyleKey = plan.styleKey
+                items.clear()
+                items.addAll(plan.rows)
+                plan.result.dispatchUpdatesTo(this)
+            }
         }
-        // Contenu partiellement changé : DiffUtil ne rebind que les rangées
-        // dont le programme ou le titre a bougé, pas toute la liste.
-        val old = ArrayList(items)
-        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-            override fun getOldListSize(): Int = old.size
-            override fun getNewListSize(): Int = rows.size
-            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
-                old[oldPos].channel.id == rows[newPos].channel.id
-            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
-                old[oldPos] == rows[newPos]
-        })
-        items.clear()
-        items.addAll(rows)
-        diff.dispatchUpdatesTo(this)
-        lastStyleKey = styleKey
+    }
+
+    /** Chemin synchrone (petites listes) : prépare puis applique tout de suite. */
+    fun submit(rows: List<ChannelRow>) {
+        apply(plan(snapshot(), rows, styleKeyValue))
+    }
+
+    companion object {
+        private const val TYPE_ROW = 0
+        private const val TYPE_GRID = 1
+
+        /**
+         * Calcule ce qu'il faut notifier, sans toucher aux vues : sur une grosse
+         * playlist, DiffUtil prend plusieurs secondes et figeait la navigation
+         * quand il tournait sur le fil principal.
+         */
+        fun plan(snapshot: Snapshot, rows: List<ChannelRow>, styleKey: String): Plan {
+            // Style changé (logos, taille, grille) : rebind complet obligatoire.
+            if (styleKey != snapshot.styleKey) return Plan.Rebind(rows, styleKey)
+            // Rien n'a changé (contenu et style) : aucune secousse, aucun logo
+            // rechargé, aucun rebind.
+            val old = snapshot.rows
+            if (old.size == rows.size && old.zip(rows).all { (a, b) -> a == b }) {
+                return Plan.None(styleKey)
+            }
+            // Contenu partiellement changé : DiffUtil ne rebind que les rangées
+            // dont le programme ou le titre a bougé, pas toute la liste.
+            val result = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = old.size
+                override fun getNewListSize(): Int = rows.size
+                override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                    old[oldPos].channel.id == rows[newPos].channel.id
+                override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                    old[oldPos] == rows[newPos]
+            })
+            return Plan.Diff(rows, result, styleKey)
+        }
     }
 
     fun rowCount(): Int = items.size
@@ -147,8 +190,4 @@ class ChannelAdapter(
         }
     }
 
-    private companion object {
-        const val TYPE_ROW = 0
-        const val TYPE_GRID = 1
-    }
 }

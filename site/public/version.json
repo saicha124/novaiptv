@@ -1,6 +1,6 @@
 {
-  "versionCode": 87,
-  "versionName": "2.10.34",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.34.apk",
-  "changelog": "Correction gel à la sélection d'un bouquet : DiffUtil évite le rebind complet des rangées inchangées ; le menu principal garde ses icônes en mode compact pour pouvoir changer de destination après repli. Navigation TV progressive conservée."
+  "versionCode": 88,
+  "versionName": "2.10.35",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.35.apk",
+  "changelog": "Journal NovaTV-Timing exportable vers Download et partageable (Réglages → Exporter le journal de diagnostic), mesures explicites du clic sur un bouquet jusqu’à la première image affichée, et calcul du diff de la liste des chaînes hors du fil principal : la navigation du menu TV ne se fige plus plusieurs secondes."
 }
