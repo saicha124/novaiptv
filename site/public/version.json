@@ -1,6 +1,6 @@
 {
-  "versionCode": 86,
-  "versionName": "2.10.33",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.33.apk",
-  "changelog": "Correction gel à la sélection d'un bouquet : l'effondrement du menu des bouquets se fait dans le même passage de layout que la mise à jour de la liste (une seule passe au lieu de deux). Navigation TV progressive conservée. Bouquets navigables dès le chargement. Mini-lecteur : clic lance la chaîne affichée. Profilage démarrage (NovaTV-Timing)."
+  "versionCode": 87,
+  "versionName": "2.10.34",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.34.apk",
+  "changelog": "Correction gel à la sélection d'un bouquet : DiffUtil évite le rebind complet des rangées inchangées ; le menu principal garde ses icônes en mode compact pour pouvoir changer de destination après repli. Navigation TV progressive conservée."
 }

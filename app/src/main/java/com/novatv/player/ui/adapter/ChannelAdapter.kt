@@ -3,6 +3,7 @@ package com.novatv.player.ui.adapter
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.novatv.player.R
@@ -34,6 +35,9 @@ class ChannelAdapter(
     var showLogos: Boolean = true
     var bigText: Boolean = false
 
+    /** Empreinte du style courant : évite un rebind complet si rien n'a changé. */
+    private var lastStyleKey: String = ""
+
     /** Grille de vignettes au lieu des rangées. */
     var grid: Boolean = false
 
@@ -41,12 +45,36 @@ class ChannelAdapter(
     var onRowFocused: ((ChannelRow) -> Unit)? = null
 
     fun submit(rows: List<ChannelRow>) {
-        // Liste identique au retour d'un écran : rien à relier, donc aucune
-        // secousse et aucun logo rechargé.
-        if (items == rows) return
+        val styleKey = "$showLogos|$bigText|$grid"
+        // Rien n'a changé (contenu et style) : aucune secousse, aucun logo
+        // rechargé, aucun rebind.
+        if (items.size == rows.size &&
+            items.zip(rows).all { (a, b) -> a == b } &&
+            styleKey == lastStyleKey
+        ) return
+        // Style changé (logos, taille, grille) : rebind complet obligatoire.
+        if (styleKey != lastStyleKey) {
+            lastStyleKey = styleKey
+            items.clear()
+            items.addAll(rows)
+            notifyDataSetChanged()
+            return
+        }
+        // Contenu partiellement changé : DiffUtil ne rebind que les rangées
+        // dont le programme ou le titre a bougé, pas toute la liste.
+        val old = ArrayList(items)
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = old.size
+            override fun getNewListSize(): Int = rows.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                old[oldPos].channel.id == rows[newPos].channel.id
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                old[oldPos] == rows[newPos]
+        })
         items.clear()
         items.addAll(rows)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
+        lastStyleKey = styleKey
     }
 
     fun rowCount(): Int = items.size

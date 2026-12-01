@@ -298,19 +298,46 @@ class MainActivity : AppCompatActivity() {
     /**
      * Applique le repli : sur l'accueil rien n'est replié, le menu principal y
      * est indispensable ; sur l'onglet TV chaque niveau retire une colonne.
+     *
+     * Le rail ne disparaît jamais complètement : en mode compact, seuls les
+     * libellés et la marque sont masqués, les icônes restent cliquables pour
+     * pouvoir choisir une autre destination (catégorie) même après repli.
      */
     private fun applyPaneLevel() {
         val level = if (homeTab) 0 else paneLevel
+        val compactRail = level >= 1 && !homeTab
         // On ne masque jamais un composant qui a le focus : on le déplace d'abord.
-        if (level >= 1 && binding.rail.hasFocus()) {
-            binding.rail.clearFocus()
-            binding.channelList.requestFocus()
-        }
         if (level >= 2 && binding.groupPane.hasFocus()) {
             binding.groupPane.clearFocus()
             binding.channelList.requestFocus()
         }
-        binding.rail.visibility = if (level >= 1) View.GONE else View.VISIBLE
+        // Mode compact du rail : icônes gardées, libellés et marque masqués.
+        binding.railBrand.visibility = if (compactRail) View.GONE else View.VISIBLE
+        binding.railName.visibility = if (compactRail) View.GONE else View.VISIBLE
+        val railContainer = binding.rail.getChildAt(0) as? android.widget.LinearLayout
+        if (railContainer != null) {
+            for (i in 0 until railContainer.childCount) {
+                val child = railContainer.getChildAt(i)
+                if (child is android.widget.LinearLayout) {
+                    for (j in 0 until child.childCount) {
+                        val c = child.getChildAt(j)
+                        if (c is android.widget.TextView) {
+                            c.visibility = if (compactRail) View.GONE else View.VISIBLE
+                        }
+                    }
+                } else if (child is View) {
+                    // Séparateur : masqué en mode compact.
+                    child.visibility = if (compactRail) View.GONE else View.VISIBLE
+                }
+            }
+        }
+        // Largeur réduite en mode compact pour laisser la place aux chaînes.
+        val params = binding.rail.layoutParams
+        val compactWidth = dp(72f).toInt()
+        val normalWidth = resources.getDimensionPixelSize(R.dimen.rail_width)
+        params.width = if (compactRail) compactWidth else normalWidth
+        binding.rail.layoutParams = params
+        binding.rail.visibility = View.VISIBLE
         binding.groupPane.visibility = if (level >= 2) View.GONE else View.VISIBLE
     }
 
