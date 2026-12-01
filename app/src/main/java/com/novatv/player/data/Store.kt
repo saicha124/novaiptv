@@ -173,23 +173,84 @@ class Store(context: Context) {
     private fun hostStateKey(kind: String, playlistId: String = activePlaylistId): String =
         "hoststate_${kind}_" + playlistId.ifBlank { "current" }
 
+    /**
+     * Empreinte de la source dont proviennent les en-têtes mémorisés : mode,
+     * adresse du portail (ou du fichier), compte Xtream et MAC Stalker. Changer
+     * l'URL d'une playlist ou son MAC rend l'état de l'ancien portail caduc,
+     * au lieu de rejouer ses en-têtes sur le nouveau et de récolter un 401.
+     */
+    private fun sourceFingerprint(): String {
+        val raw = when (sourceMode) {
+            MODE_XTREAM -> "xtream|" + xtreamHost.trim().trimEnd('/').lowercase() +
+                "|" + xtreamUser.trim()
+            MODE_STALKER -> "stalker|" + stalkerUrl.trim().trimEnd('/').lowercase() +
+                "|" + stalkerMac.trim().lowercase()
+            else -> "m3u|" + playlistUrl.trim()
+        }
+        return runCatching {
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.getOrDefault(raw)
+    }
+
+    /**
+     * L'état d'hôtes enregistré correspond-il à la source actuelle ? Après un
+     * changement de portail ou de MAC dans la playlist, la réponse est non et
+     * l'état est effacé : les tables repartent vides pour la nouvelle source.
+     */
+    private fun hostStateReadable(): Boolean {
+        val current = runCatching { str(hostStateKey("source")) == sourceFingerprint() }
+            .getOrDefault(false)
+        if (current) return true
+        prefs.edit()
+            .remove(pk(hostStateKey("auth")))
+            .remove(pk(hostStateKey("headers")))
+            .remove(pk(hostStateKey("modes")))
+            .remove(pk(hostStateKey("source")))
+            .apply()
+        return false
+    }
+
     /** Choix de jeton par hôte de stockage (0 = sans, 1 = avec) de la playlist active. */
-    fun readStorageAuth(): Map<String, Int> = runCatching {
+    fun readStorageAuth(): Map<String, Int> = if (!hostStateReadable()) emptyMap() else runCatching {
         val type = object : TypeToken<Map<String, Int>>() {}.type
         gson.fromJson<Map<String, Int>>(str(hostStateKey("auth")), type)
     }.getOrNull().orEmpty()
 
-    fun writeStorageAuth(value: Map<String, Int>) =
-        putStr(hostStateKey("auth"), gson.toJson(value))
+    fun writeStorageAuth(value: Map<String, Int>) {
+        prefs.edit()
+            .putString(pk(hostStateKey("source")), sourceFingerprint())
+            .putString(pk(hostStateKey("auth")), gson.toJson(value))
+            .apply()
+    }
 
     /** En-têtes stables annoncés par le portail, par hôte de stockage. */
-    fun readStreamHeaders(): Map<String, Map<String, String>> = runCatching {
-        val type = object : TypeToken<Map<String, Map<String, String>>>() {}.type
-        gson.fromJson<Map<String, Map<String, String>>>(str(hostStateKey("headers")), type)
+    fun readStreamHeaders(): Map<String, Map<String, String>> =
+        if (!hostStateReadable()) emptyMap() else runCatching {
+            val type = object : TypeToken<Map<String, Map<String, String>>>() {}.type
+            gson.fromJson<Map<String, Map<String, String>>>(str(hostStateKey("headers")), type)
+        }.getOrNull().orEmpty()
+
+    fun writeStreamHeaders(value: Map<String, Map<String, String>>) {
+        prefs.edit()
+            .putString(pk(hostStateKey("source")), sourceFingerprint())
+            .putString(pk(hostStateKey("headers")), gson.toJson(value))
+            .apply()
+    }
+
+    /** Jeu d'en-têtes média retenu par hôte (0 = complet, 1 = sans cookie, 2 = minimal). */
+    fun readMediaModes(): Map<String, Int> = if (!hostStateReadable()) emptyMap() else runCatching {
+        val type = object : TypeToken<Map<String, Int>>() {}.type
+        gson.fromJson<Map<String, Int>>(str(hostStateKey("modes")), type)
     }.getOrNull().orEmpty()
 
-    fun writeStreamHeaders(value: Map<String, Map<String, String>>) =
-        putStr(hostStateKey("headers"), gson.toJson(value))
+    fun writeMediaModes(value: Map<String, Int>) {
+        prefs.edit()
+            .putString(pk(hostStateKey("source")), sourceFingerprint())
+            .putString(pk(hostStateKey("modes")), gson.toJson(value))
+            .apply()
+    }
 
     private fun strSet(name: String): MutableSet<String> =
         prefs.getStringSet(pk(name), emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -322,6 +383,8 @@ class Store(context: Context) {
         prefs.edit()
             .remove(pk(hostStateKey("auth", id)))
             .remove(pk(hostStateKey("headers", id)))
+            .remove(pk(hostStateKey("modes", id)))
+            .remove(pk(hostStateKey("source", id)))
             .apply()
         listOf("channels2", "epg2", "vod_movie", "vod_series")
             .forEach { base -> runCatching { File(dir, "${base}_$id.json").delete() } }

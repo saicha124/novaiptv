@@ -86,17 +86,22 @@ class Repo(context: Context) {
     /** Jeu d'en-têtes retenu par hôte : 0 = complet, 1 = sans cookie/jeton, 2 = minimal. */
     private val mediaMode = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    /** Profil et playlist dont [storageAuth] et [streamHeaders] sont chargés. */
+    /**
+     * Profil et playlist dont [storageAuth], [streamHeaders] et [mediaMode]
+     * sont chargés, plus l'empreinte de la source (portail, MAC). Dès que l'un
+     * change, l'état mémorisé est rechargé depuis les préférences, qui ignorent
+     * l'état d'un ancien portail.
+     */
     @Volatile
     private var hostStateOwner = ""
 
     private val hostStateLock = Any()
 
     /**
-     * Charge les en-têtes de stockage mémorisés pour la playlist active. Ils
-     * sont persistés par playlist : sans eux, chaque lancement réessayait le
-     * lien avec le mauvais jeu d'en-têtes (401) avant de retrouver le bon, ce
-     * qui coûtait une requête de vérification supplémentaire.
+     * Charge l'état des hôtes mémorisé pour la playlist active. Il est persisté
+     * par playlist : sans lui, chaque lancement réessayait le lien avec le
+     * mauvais jeu d'en-têtes (401) avant de retrouver le bon, ce qui coûtait
+     * une requête de vérification supplémentaire.
      */
     private fun ensureHostState() {
         val owner = Store.currentProfile + "|" + store.activePlaylistId
@@ -107,6 +112,8 @@ class Repo(context: Context) {
             storageAuth.putAll(store.readStorageAuth())
             streamHeaders.clear()
             streamHeaders.putAll(store.readStreamHeaders())
+            mediaMode.clear()
+            mediaMode.putAll(store.readMediaModes())
             hostStateOwner = owner
         }
     }
@@ -117,6 +124,10 @@ class Repo(context: Context) {
 
     private fun persistStreamHeaders() {
         runCatching { store.writeStreamHeaders(HashMap(streamHeaders)) }
+    }
+
+    private fun persistMediaModes() {
+        runCatching { store.writeMediaModes(HashMap(mediaMode)) }
     }
 
     /** Liste brute de la playlist : passer par [visibleChannels] pour l'affichage. */
@@ -312,8 +323,12 @@ class Repo(context: Context) {
      * avant l'ouverture de session, sinon une playlist déjà en cache joue sans
      * cookie et se fait refuser.
      */
-    fun mediaHeaders(host: String? = null): Map<String, String> =
-        mediaHeaders(host, host?.let { mediaMode[it] } ?: 0)
+    fun mediaHeaders(host: String? = null): Map<String, String> {
+        // Le jeu d'en-têtes retenu à la dernière vérification est rechargé avant
+        // lecture : au redémarrage, aucune variante n'est rejouée à l'aveugle.
+        ensureHostState()
+        return mediaHeaders(host, host?.let { mediaMode[it] } ?: 0)
+    }
 
     private fun mediaHeaders(host: String?, mode: Int): Map<String, String> {
         ensureHostState()
@@ -483,6 +498,7 @@ class Repo(context: Context) {
                     mediaMode[host] = mode
                     storageAuth[host] = if (bearer) 1 else 0
                     persistStorageAuth()
+                    persistMediaModes()
                     return true
                 }
             }
@@ -496,8 +512,10 @@ class Repo(context: Context) {
      */
     fun nextMediaMode(host: String?): Int {
         if (host.isNullOrBlank()) return 0
+        ensureHostState()
         val mode = ((mediaMode[host] ?: 0) + 1) % 3
         mediaMode[host] = mode
+        persistMediaModes()
         return mode
     }
 
