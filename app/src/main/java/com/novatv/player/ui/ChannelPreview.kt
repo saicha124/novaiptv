@@ -48,6 +48,14 @@ class ChannelPreview(
     private var pending: Runnable? = null
     private var token = 0
 
+    /** Aperçu muet par défaut (le son appartient à la lecture plein écran). */
+    private var muted = true
+
+    init {
+        binding.previewMute.setOnClickListener { toggleMute() }
+        updateMuteLabel()
+    }
+
     /** Vrai quand le panneau d'aperçu est réellement affiché (télévision, onglet TV). */
     private val visible: Boolean
         get() = binding.previewPane.visibility == View.VISIBLE
@@ -160,8 +168,9 @@ class ChannelPreview(
 
     private fun buildPlayer(): ExoPlayer {
         val exo = ExoPlayer.Builder(activity).build()
-        // Aperçu silencieux : le son appartient à la lecture plein écran.
-        exo.volume = 0f
+        // Aperçu silencieux par défaut : le son appartient à la lecture plein écran,
+        // mais l'utilisateur peut réactiver le son via le bouton dédié.
+        exo.volume = if (muted) 0f else 0.4f
         exo.playWhenReady = true
         binding.previewView.player = exo
         exo.addListener(object : Player.Listener {
@@ -181,6 +190,17 @@ class ChannelPreview(
             }
         })
         return exo
+    }
+
+    /** Active ou coupe le son de l'aperçu. */
+    private fun toggleMute() {
+        muted = !muted
+        player?.volume = if (muted) 0f else 0.4f
+        updateMuteLabel()
+    }
+
+    private fun updateMuteLabel() {
+        binding.previewMute.text = if (muted) "🔇" else "🔊"
     }
 
     /** Nom, logo et fiche du programme de la chaîne survolée. */

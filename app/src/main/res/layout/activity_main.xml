@@ -437,9 +437,23 @@
                             android:id="@+id/previewView"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
-                            app:resize_mode="fit"
+                            app:resize_mode="zoom"
                             app:show_buffering="never"
                             app:use_controller="false" />
+
+                        <TextView
+                            android:id="@+id/previewMute"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_gravity="top|end"
+                            android:layout_margin="6dp"
+                            android:background="@drawable/bg_accent_pill"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="🔇"
+                            android:textColor="@color/text"
+                            android:textSize="16sp" />
 
                         <TextView
                             android:id="@+id/previewBadge"

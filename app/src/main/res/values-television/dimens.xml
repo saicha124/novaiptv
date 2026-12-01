@@ -50,6 +50,6 @@
     <dimen name="overlay_pad">34dp</dimen>
 
     <!-- Aperçu de la chaîne survolée dans l'onglet TV. -->
-    <dimen name="preview_width">300dp</dimen>
-    <dimen name="preview_video_height">168dp</dimen>
+    <dimen name="preview_width">340dp</dimen>
+    <dimen name="preview_video_height">192dp</dimen>
 </resources>
