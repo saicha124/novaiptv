@@ -1,6 +1,6 @@
 {
-  "versionCode": 77,
-  "versionName": "2.10.24",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.24.apk",
-  "changelog": "Performances améliorées, mini-lecteur agrandi/repositionné (TV et mobile S23 Ultra), catégories TV plus lisibles."
+  "versionCode": 78,
+  "versionName": "2.10.25",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.25.apk",
+  "changelog": "Profilage et optimisation du chemin EPG (cache par chaîne), mini-lecteur adaptatif selon la largeur d'écran."
 }

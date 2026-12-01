@@ -159,6 +159,11 @@ class Repo(context: Context) {
 
     private val epgVersionCounter = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /** Cache du guide par chaîne, invalidé à chaque nouvelle version de l'EPG. */
+    @Volatile
+    private var programsCacheVersion = -1
+    private val programsCache = java.util.concurrent.ConcurrentHashMap<String, List<Program>>()
+
     /**
      * Incrémenté à chaque guide installé, même si le nombre de chaînes et la
      * taille du guide ne changent pas. Les écrans s'en servent pour invalider
@@ -1184,6 +1189,16 @@ class Repo(context: Context) {
     fun programsFor(channel: Channel): List<Program> {
         val map = epg
         if (map.isEmpty()) return emptyList()
+        if (epgVersion != programsCacheVersion) {
+            programsCache.clear()
+            programsCacheVersion = epgVersion
+        }
+        programsCache[channel.id]?.let { cached ->
+            val offset = store.groupPref(channel.group).epgOffset
+            if (offset == 0) return cached
+            val shift = offset * 60_000L
+            return cached.map { it.copy(start = it.start + shift, stop = it.stop + shift) }
+        }
 
         var programs: List<Program>? = null
         val assigned = store.channelEpg[channel.id]
@@ -1217,6 +1232,7 @@ class Repo(context: Context) {
             if (aliasKey != null) programs = map[aliasKey] ?: map[aliasKey.lowercase(Locale.ROOT)]
         }
         val list = programs ?: return emptyList()
+        programsCache[channel.id] = list
 
         val offset = store.groupPref(channel.group).epgOffset
         if (offset == 0) return list
