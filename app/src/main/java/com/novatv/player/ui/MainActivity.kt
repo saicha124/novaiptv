@@ -413,13 +413,10 @@ class MainActivity : AppCompatActivity() {
             onClick = { item ->
                 currentGroupKey = item.key
                 groupAdapter.setSelected(item.key)
-                refreshChannelRows()
-                // Le focus est déplacé avant de masquer le rail : évite qu'un
-                // composant masqué garde le focus (crash sur certaines box TV).
-                binding.channelList.requestFocus()
-                // Un bouquet est choisi : son menu se rétracte et laisse toute
-                // la largeur à la liste des chaînes (transition progressive).
-                setPaneLevel(2)
+                // La liste se met à jour et le menu des bouquets s'effondre dans
+                // le même passage de layout (collapsePane) : évite un gel de
+                // plusieurs secondes sur les box TV (deux passes → une).
+                refreshChannelRows(collapsePane = true)
             },
             onLongClick = { item -> openGroupOptions(item) }
         )
@@ -1193,19 +1190,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshChannelRows(
         visible: List<Channel> = repo.visibleChannels(),
-        groups: List<GroupItem> = repo.groups(visible)
+        groups: List<GroupItem> = repo.groups(visible),
+        collapsePane: Boolean = false
     ) {
         baseList = repo.channelsFor(currentGroupKey, visible)
         val group = groups.firstOrNull { it.key == currentGroupKey }
         if (group != null) binding.listTitle.text = groupName(group.title)
         if (searchActive) {
-            applySearch(binding.searchInput.text?.toString().orEmpty())
+            applySearch(binding.searchInput.text?.toString().orEmpty(), collapsePane)
         } else {
-            updateRows(baseList)
+            updateRows(baseList, collapsePane)
         }
     }
 
-    private fun updateRows(list: List<Channel>) {
+    private fun updateRows(list: List<Channel>, collapsePane: Boolean = false) {
         rowRefreshJob?.cancel()
         rowRefreshJob = lifecycleScope.launch {
             val noProgram = getString(R.string.no_channels_filter)
@@ -1239,6 +1237,13 @@ class MainActivity : AppCompatActivity() {
             } else {
                 binding.emptyPane.visibility = View.GONE
             }
+            // Effondrement du menu des bouquets : fait dans le même passage de
+            // layout que la mise à jour de la liste, pour n'avoir qu'un seul
+            // recalcul (et pas un gel de plusieurs secondes sur les box TV).
+            if (collapsePane && !homeTab) {
+                binding.channelList.requestFocus()
+                setPaneLevel(2)
+            }
         }
     }
 
@@ -1249,9 +1254,9 @@ class MainActivity : AppCompatActivity() {
     private fun groupName(title: String): String =
         title.replace(Regex("\\s*\\(\\d+\\)$"), "")
 
-    private fun applySearch(query: String) {
+    private fun applySearch(query: String, collapsePane: Boolean = false) {
         if (query.isBlank()) {
-            updateRows(baseList)
+            updateRows(baseList, collapsePane)
             return
         }
         val results = if (repo.store.searchAllChannels) {
