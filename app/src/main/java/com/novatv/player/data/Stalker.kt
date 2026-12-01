@@ -293,7 +293,8 @@ object Stalker {
         type: String,
         genreId: String = "*",
         onProgress: ((Int, Int) -> Unit)? = null,
-        sortby: String? = null
+        sortby: String? = null,
+        onFirstPage: ((List<JsonObject>) -> Unit)? = null
     ): List<JsonObject> {
         val first = orderedPage(http, session, type, genreId, 1, sortby) ?: return emptyList()
         val perPage = first.num("max_page_items").toInt().let { if (it in 1..500) it else 14 }
@@ -303,6 +304,9 @@ object Stalker {
         val collected = ArrayList<JsonObject>(if (total in 1..400_000) total else 2048)
 
         collected.addAll(first.arr("data")?.objects().orEmpty())
+        // Première page livrée tout de suite : la grille s'affiche sans attendre
+        // la fin des centaines de pages d'une grosse catégorie.
+        onFirstPage?.invoke(collected.toList())
         onProgress?.invoke(collected.size, total)
 
         val failed = ArrayList<Int>()
@@ -448,6 +452,7 @@ object Stalker {
         kind: String,
         genreId: String,
         categoryName: String = "",
+        onFirstPage: ((List<VodItem>) -> Unit)? = null,
         onProgress: ((Int, Int) -> Unit)? = null
     ): List<VodItem> {
         val type = vodType(kind)
@@ -456,12 +461,22 @@ object Stalker {
         } else {
             emptyMap()
         }
-        val raw = fetchOrderedPages(
-            http, session, type, genreId = genreId, onProgress = onProgress, sortby = "added"
-        )
         val fallback = categoryName.ifBlank {
             names[genreId].orEmpty().ifBlank { if (kind == VodItem.KIND_SERIES) "Séries" else "Films" }
         }
+        val raw = fetchOrderedPages(
+            http,
+            session,
+            type,
+            genreId = genreId,
+            onProgress = onProgress,
+            sortby = "added",
+            onFirstPage = { first ->
+                if (onFirstPage != null) {
+                    onFirstPage(toVodItems(session, first, kind, names, fallback))
+                }
+            }
+        )
         return toVodItems(session, raw, kind, names, fallback)
     }
 

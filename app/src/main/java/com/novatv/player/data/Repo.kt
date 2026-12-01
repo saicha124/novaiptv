@@ -28,6 +28,15 @@ class Repo(context: Context) {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(180, TimeUnit.SECONDS)
+        // Le catalogue paginé demande 10 pages à la fois (voir Stalker) : avec
+        // la limite par défaut de 5 requêtes par hôte, la moitié des pages
+        // attendait son tour à chaque paquet, d'où une catégorie lente à ouvrir.
+        .dispatcher(
+            okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 12
+            }
+        )
         .dns(Doh.resolver(store))
         .build()
 
@@ -206,6 +215,16 @@ class Repo(context: Context) {
      * session, quelle que soit la source.
      */
     private val imageHttp = http.newBuilder()
+        // Ordonnanceur et réserve de connexions propres : une grille d'affiches
+        // lance des centaines de requêtes, qui occupaient sinon les places du
+        // client du catalogue et retardaient l'ouverture d'une catégorie.
+        .dispatcher(
+            okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 16
+            }
+        )
+        .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
         .addInterceptor { chain ->
             val original = chain.request()
             val retried = original.tag(PortalHeadersTried::class.java) != null
@@ -813,6 +832,7 @@ class Repo(context: Context) {
         kind: String,
         genreId: String,
         name: String = "",
+        onPartial: (List<VodItem>) -> Unit = {},
         onStatus: (String) -> Unit = {}
     ): List<VodItem> = withContext(Dispatchers.IO) {
         if (store.sourceMode != Store.MODE_STALKER) {
@@ -833,9 +853,17 @@ class Repo(context: Context) {
                     )
                 }
             } else {
-                Stalker.vodCategory(http, session, kind, genreId, name) { loaded, total ->
-                    onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
-                }
+                Stalker.vodCategory(
+                    http,
+                    session,
+                    kind,
+                    genreId,
+                    name,
+                    onFirstPage = onPartial,
+                    onProgress = { loaded, total ->
+                        onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
+                    }
+                )
             }
         }.getOrElse { error ->
             lastError = error.message

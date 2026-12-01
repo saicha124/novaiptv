@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.14 — Téléchargement</title>
+<title>NovaTV 2.10.15 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,24 +60,31 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.14</h1>
-  <p class="lead">versionCode 67, minSdk 21, cible Android 14. L'état des hôtes est maintenant rattaché à une empreinte de la source : changer l'URL du portail ou le MAC d'une playlist efface les en-têtes de l'ancien portail, et le jeu d'en-têtes média retenu par hôte survit au redémarrage, sans rejouer les variantes 401.</p>
+  <h1>NovaTV 2.10.15</h1>
+  <p class="lead">versionCode 68, minSdk 21, cible Android 14. Ouvrir une catégorie de films redevient rapide : la première page s'affiche tout de suite, les pages suivantes ne se disputent plus les connexions avec les affiches, et les dix pages du catalogue sont réellement demandées en parallèle.</p>
 
-  <a class="dl" href="/NovaTV-2.10.14.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.14.apk</span><span>8 923 893 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.15.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.15.apk</span><span>8 925 660 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>290 323 octets · 192 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>290 873 octets · 192 fichiers</span></div>
 
   <a class="dl alt" href="/NovaTV-projet.zip" download>⬇ Télécharger le projet Android (ZIP pour GitHub)</a>
-  <div class="meta"><span>NovaTV-projet.zip</span><span>296 483 octets · 194 fichiers · dossier NovaTV-2.10.14/</span></div>
+  <div class="meta"><span>NovaTV-projet.zip</span><span>297 033 octets · 194 fichiers · dossier NovaTV-2.10.15/</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.14.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.15.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.15</h2>
+  <ul>
+    <li><strong>La première page s'affiche immédiatement.</strong> Une catégorie de plusieurs milliers de titres demandait des centaines de pages avant de montrer quoi que ce soit. Ses premiers films apparaissent dès la première page arrivée, puis la grille se complète au fil des paquets, sans écran « Chargement » qui dure.</li>
+    <li><strong>Les affiches ne bloquent plus le catalogue.</strong> Le client des images partageait l'ordonnanceur du client du catalogue et ses cinq requêtes par hôte : les affiches de la grille occupaient les places et les pages de films attendaient. Il a désormais son propre ordonnanceur et sa propre réserve de connexions (16 par hôte), donc les deux travaillent en même temps.</li>
+    <li><strong>Dix pages réellement en parallèle.</strong> Le catalogue demande dix pages à la fois, mais la limite par défaut de cinq requêtes par hôte en mettait la moitié en attente à chaque paquet. La limite du client du catalogue passe à douze, en accord avec le nombre de pages demandées : chaque paquet revient en une seule vague.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.14</h2>
   <ul>

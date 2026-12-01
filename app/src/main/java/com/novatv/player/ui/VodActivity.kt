@@ -214,7 +214,23 @@ class VodActivity : AppCompatActivity() {
             binding.loadingPane.visibility = View.VISIBLE
             binding.loadingText.text = getString(R.string.loading)
             val name = categories.firstOrNull { it.id == id }?.name.orEmpty()
-            val list = repo.loadVodCategory(kind, id, name) { status ->
+            val list = repo.loadVodCategory(
+                kind,
+                id,
+                name,
+                // Première page affichée dès qu'elle arrive : une catégorie de
+                // plusieurs milliers de titres n'attend plus le dernier paquet.
+                onPartial = { partial ->
+                    runOnUiThread {
+                        if (currentCategory != id || partial.isEmpty()) return@runOnUiThread
+                        items = partial
+                        counts[id] = partial.size
+                        binding.loadingPane.visibility = View.GONE
+                        buildCategories()
+                        render()
+                    }
+                }
+            ) { status ->
                 runOnUiThread { binding.loadingText.text = status }
             }
             if (currentCategory != id) return@launch
