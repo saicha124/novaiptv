@@ -613,6 +613,19 @@ class MainActivity : AppCompatActivity() {
         }
         // « À l'affiche » est un film seul, avec sa description, en tête de liste.
         refreshFeatured(films)
+        // Chaînes en direct placées juste après « À l'affiche ».
+        val live = liveHomeChannels()
+        if (live.isNotEmpty()) {
+            sections.add(
+                HomeSection(
+                    eyebrow = getString(R.string.home_eyebrow_live),
+                    title = getString(R.string.home_live),
+                    cards = live.map { channelCard(it) },
+                    actionLabel = getString(R.string.home_all_channels),
+                    onAction = { openAllChannels() }
+                )
+            )
+        }
         // Films récents : l'année en cours d'abord, sans doublon de titre.
         val recentMovies = recentVod(films)
         if (recentMovies.isNotEmpty()) {
@@ -648,18 +661,6 @@ class MainActivity : AppCompatActivity() {
                     eyebrow = "Ce soir",
                     title = "Chaînes françaises · ce soir",
                     cards = evening,
-                    actionLabel = getString(R.string.home_all_channels),
-                    onAction = { openAllChannels() }
-                )
-            )
-        }
-        val live = liveHomeChannels()
-        if (live.isNotEmpty()) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_live),
-                    title = getString(R.string.home_live),
-                    cards = live.map { channelCard(it) },
                     actionLabel = getString(R.string.home_all_channels),
                     onAction = { openAllChannels() }
                 )
