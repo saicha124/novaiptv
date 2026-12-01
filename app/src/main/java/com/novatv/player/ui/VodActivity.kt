@@ -52,6 +52,13 @@ class VodActivity : AppCompatActivity() {
     private var searchScanned = 0
     private var searchTotal = 0
 
+    /**
+     * L'utilisateur a choisi une catégorie : le focus doit passer à la grille dès
+     * que ses premiers titres arrivent (avant, la grille était encore vide et le
+     * focus retombait sur ★ Favoris, en tête de liste).
+     */
+    private var focusGridWhenReady = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityVodBinding.inflate(layoutInflater)
@@ -65,8 +72,8 @@ class VodActivity : AppCompatActivity() {
         categoryAdapter = GroupAdapter(onClick = { item ->
             val id = item.key.removePrefix("c:")
             if (id != currentCategory) {
+                focusGridWhenReady = true
                 openCategory(id)
-                binding.posterGrid.requestFocus()
             }
         })
         binding.categoryList.layoutManager = LinearLayoutManager(this)
@@ -141,9 +148,10 @@ class VodActivity : AppCompatActivity() {
             }
             buildCategories()
             when {
-                // Les favoris s'ouvrent en premier : ils étaient enregistrés mais introuvables.
-                repo.store.favoriteVod.any { it.kind == kind } -> openCategory(FAVORITES)
                 // Sources M3U / Xtream : un seul catalogue, chargé d'un bloc.
+                // Sinon la liste des catégories reste telle quelle, sans rien
+                // ouvrir d'office : ★ Favoris ne se sélectionnait plus tout seul
+                // à l'ouverture de l'écran.
                 categories.size == 1 -> openCategory(categories.first().id)
                 else -> render()
             }
@@ -182,8 +190,20 @@ class VodActivity : AppCompatActivity() {
                 kind = GroupItem.Kind.GROUP
             )
         }
+        val keepGridFocus = binding.posterGrid.hasFocus()
         categoryAdapter.submit(groups, if (currentCategory.isBlank()) "" else "c:$currentCategory")
         updateCountsLabel()
+        // `submit` reconstruit la liste et rend ses vues : sans ce rétablissement,
+        // la sélection retombait sur le premier élément, ★ Favoris.
+        if (keepGridFocus) binding.posterGrid.post { binding.posterGrid.requestFocus() }
+    }
+
+    /** Donne le focus à la grille dès qu'elle contient des titres. */
+    private fun focusGridIfReady() {
+        if (items.isEmpty()) return
+        if (!focusGridWhenReady && !binding.posterGrid.hasFocus()) return
+        focusGridWhenReady = false
+        binding.posterGrid.post { binding.posterGrid.requestFocus() }
     }
 
     /** Films ou séries favoris, selon l'onglet ouvert. */
@@ -207,7 +227,7 @@ class VodActivity : AppCompatActivity() {
             binding.loadingPane.visibility = View.GONE
             buildCategories()
             render()
-            if (favorites.isNotEmpty()) binding.posterGrid.requestFocus()
+            focusGridIfReady()
             return
         }
         loadJob = lifecycleScope.launch {
@@ -226,8 +246,10 @@ class VodActivity : AppCompatActivity() {
                         items = partial
                         counts[id] = partial.size
                         binding.loadingPane.visibility = View.GONE
-                        buildCategories()
+                        // Pas de reconstruction de la liste des catégories ici :
+                        // elle ferait perdre le focus au profit de ★ Favoris.
                         render()
+                        focusGridIfReady()
                     }
                 }
             ) { status ->
@@ -246,7 +268,7 @@ class VodActivity : AppCompatActivity() {
             if (list.isEmpty() && items.isEmpty()) {
                 showEmpty("Catégorie indisponible", "Le portail n'a renvoyé aucun titre. Rouvrez la catégorie pour réessayer.")
             }
-            if (items.isNotEmpty()) binding.posterGrid.requestFocus()
+            focusGridIfReady()
         }
     }
 

@@ -24,6 +24,12 @@ class Repo(context: Context) {
     val store = Store(context.applicationContext)
     private val appContext = context.applicationContext
 
+    init {
+        // Les caches de catégories écrits par une version qui interrompait sa
+        // pagination contiennent des listes tronquées : on les jette une fois.
+        runCatching { store.migrateCategoryCache() }
+    }
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -834,12 +840,15 @@ class Repo(context: Context) {
             return@withContext loadVod(kind, onStatus = onStatus)
         }
         if (genreId != "*") {
-            val cached = store.loadVodCategory(kind, genreId)
+            // Seule une catégorie lue jusqu'au bout est resservie depuis le
+            // disque ; une liste tronquée est retéléchargée.
+            val cached = store.loadCompleteVodCategory(kind, genreId)
             if (cached.isNotEmpty()) return@withContext visibleVod(cached)
         }
         val session = runCatching { ensureStalker() }.getOrNull()
             ?: return@withContext emptyList()
         val label = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
+        var coverage: Stalker.Coverage? = null
         val list = runCatching {
             if (genreId == "*") {
                 Stalker.vod(http, session, kind) { done, total ->
@@ -857,7 +866,8 @@ class Repo(context: Context) {
                     onFirstPage = onPartial,
                     onProgress = { loaded, total ->
                         onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
-                    }
+                    },
+                    onCoverage = { coverage = it }
                 )
             }
         }.getOrElse { error ->
@@ -865,8 +875,18 @@ class Repo(context: Context) {
             emptyList()
         }
         if (list.isNotEmpty()) {
-            if (genreId == "*") store.saveVod(kind, list)
-            else store.saveVodCategory(kind, genreId, list)
+            if (genreId == "*") {
+                store.saveVod(kind, list)
+            } else {
+                store.saveVodCategory(kind, genreId, list)
+                // Le total annoncé est écrit avec la liste : c'est lui qui dira,
+                // à la prochaine ouverture, si la pagination était allée au bout.
+                store.saveVodCategoryTotal(kind, genreId, coverage?.total ?: 0)
+                val covered = coverage
+                if (covered != null && !covered.complete) {
+                    lastError = "$label : ${list.size} / ${covered.total} titres lus"
+                }
+            }
         }
         visibleVod(list)
     }

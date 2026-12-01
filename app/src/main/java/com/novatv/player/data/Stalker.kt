@@ -43,6 +43,15 @@ object Stalker {
      */
     data class StreamLink(val url: String, val headers: Map<String, String>)
 
+    /**
+     * Bilan d'une pagination : `total` titres annoncés, `pages` attendues (0 quand le
+     * portail ne les annonce pas) et `pagesRead` réellement lues. Une couverture
+     * incomplète ne doit jamais être enregistrée comme une catégorie entière.
+     */
+    data class Coverage(val total: Int, val pages: Int, val pagesRead: Int) {
+        val complete: Boolean get() = pages <= 0 || pagesRead >= pages
+    }
+
     /** User-Agent MAG envoyé au portail, et repris par le lecteur média. */
     const val UA =
         "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) " +
@@ -299,14 +308,29 @@ object Stalker {
         genreId: String = "*",
         onProgress: ((Int, Int) -> Unit)? = null,
         sortby: String? = null,
-        onFirstPage: ((List<JsonObject>) -> Unit)? = null
+        onFirstPage: ((List<JsonObject>) -> Unit)? = null,
+        onCoverage: ((Coverage) -> Unit)? = null
     ): List<JsonObject> {
-        val first = orderedPage(http, session, type, genreId, 1, sortby) ?: return emptyList()
+        // Le tri est décidé une fois pour tout le catalogue : si le portail le
+        // refuse, toutes les pages sont redemandées dans le même ordre. Mélanger
+        // les deux ordres ferait sauter des films d'une page à l'autre.
+        var order = sortby
+        var probe = orderedPage(http, session, type, genreId, 1, order)
+        if (probe?.arr("data") == null && order != null) {
+            order = null
+            probe = orderedPage(http, session, type, genreId, 1, null)
+        }
+        val first = probe?.takeIf { it.arr("data") != null }
+        if (first == null) {
+            onCoverage?.invoke(Coverage(0, 1, 0))
+            return emptyList()
+        }
         val perPage = first.num("max_page_items").toInt().let { if (it in 1..500) it else 14 }
         val total = first.num("total_items").toInt()
         val knownPages = if (total > 0) (total + perPage - 1) / perPage else 0
         val last = if (knownPages > 0) knownPages.coerceIn(1, MAX_PAGES) else MAX_PAGES
         val collected = ArrayList<JsonObject>(if (total in 1..400_000) total else 2048)
+        var pagesRead = 1
 
         collected.addAll(first.arr("data")?.objects().orEmpty())
         // Première page livrée tout de suite : la grille s'affiche sans attendre
@@ -324,16 +348,17 @@ object Stalker {
                 val end = minOf(last, next + PAGE_WORKERS - 1)
                 val futures = (next..end).map { page ->
                     page to executor.submit(
-                        Callable { orderedPage(http, session, type, genreId, page, sortby) }
+                        Callable { orderedPage(http, session, type, genreId, page, order) }
                     )
                 }
                 var reachedEnd = false
                 for ((page, future) in futures) {
                     val json = runCatching { future.get() }.getOrNull()
-                    if (json == null) {
+                    if (json?.arr("data") == null) {
                         failed.add(page)
                         continue
                     }
+                    pagesRead++
                     val objects = json.arr("data")?.objects().orEmpty()
                     if (objects.isEmpty()) {
                         // Portail sans `total_items` : la première page vide termine la liste.
@@ -349,8 +374,9 @@ object Stalker {
             if (failed.isNotEmpty()) {
                 // Seconde chance, une page à la fois, pour les pages perdues en parallèle.
                 failed.toList().forEach { page ->
-                    val json = orderedPage(http, session, type, genreId, page, sortby)
+                    val json = orderedPage(http, session, type, genreId, page, order)
                         ?: return@forEach
+                    pagesRead++
                     collected.addAll(json.arr("data")?.objects().orEmpty())
                 }
                 onProgress?.invoke(collected.size, total)
@@ -358,6 +384,9 @@ object Stalker {
         } finally {
             executor.shutdownNow()
         }
+        // Ce que la pagination a réellement lu : sans ce bilan, une catégorie
+        // interrompue était enregistrée comme complète et resservie tronquée.
+        onCoverage?.invoke(Coverage(total, if (knownPages > 0) knownPages else 0, pagesRead))
         return collected
     }
 
@@ -374,13 +403,6 @@ object Stalker {
         while (attempt < PAGE_ATTEMPTS) {
             val json = orderedPageOnce(http, session, type, genreId, page, sortby)
             if (json?.arr("data") != null) return json
-            // Certains middlewares refusent `sortby` sur une catégorie et
-            // répondent par une erreur : on redemande la page sans le tri, sinon
-            // la catégorie restait vide alors que les titres existent.
-            if (attempt == 0 && sortby != null) {
-                val plain = orderedPageOnce(http, session, type, genreId, page, null)
-                if (plain?.arr("data") != null) return plain
-            }
             if (attempt < PAGE_ATTEMPTS - 1) {
                 runCatching { Thread.sleep(300L * (attempt + 1) + (1..250).random().toLong()) }
             }
@@ -477,7 +499,8 @@ object Stalker {
         genreId: String,
         categoryName: String = "",
         onFirstPage: ((List<VodItem>) -> Unit)? = null,
-        onProgress: ((Int, Int) -> Unit)? = null
+        onProgress: ((Int, Int) -> Unit)? = null,
+        onCoverage: ((Coverage) -> Unit)? = null
     ): List<VodItem> {
         val type = vodType(kind)
         val names = if (genreId == "*") {
@@ -499,7 +522,8 @@ object Stalker {
                 if (onFirstPage != null) {
                     onFirstPage(toVodItems(session, first, kind, names, fallback))
                 }
-            }
+            },
+            onCoverage = onCoverage
         )
         return toVodItems(session, raw, kind, names, fallback)
     }
