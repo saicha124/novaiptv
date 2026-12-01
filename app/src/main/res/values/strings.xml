@@ -23,10 +23,12 @@
     <string name="home_recent_movies">Films récents</string>
     <string name="home_recent_series">Séries récentes</string>
     <string name="home_series">Séries à découvrir</string>
-    <string name="home_live">Chaînes en direct</string>
+    <string name="home_live">Direct</string>
     <string name="home_see_all">Tout voir</string>
     <string name="home_all_channels">Toutes les chaînes</string>
-    <string name="home_eyebrow_continue">Continuer</string>
+    <string name="home_eyebrow_continue">Récemment visionnés</string>
+    <string name="home_evening">Chaînes françaises · ce soir</string>
+    <string name="home_eyebrow_evening">Ce soir</string>
     <string name="home_eyebrow_movies">Films</string>
     <string name="home_eyebrow_series">Séries</string>
     <string name="home_eyebrow_live">En direct</string>

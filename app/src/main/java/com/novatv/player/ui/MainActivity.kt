@@ -658,8 +658,8 @@ class MainActivity : AppCompatActivity() {
         if (evening.isNotEmpty()) {
             sections.add(
                 HomeSection(
-                    eyebrow = "Ce soir",
-                    title = "Chaînes françaises · ce soir",
+                    eyebrow = getString(R.string.home_eyebrow_evening),
+                    title = getString(R.string.home_evening),
                     cards = evening,
                     actionLabel = getString(R.string.home_all_channels),
                     onAction = { openAllChannels() }
@@ -728,12 +728,21 @@ class MainActivity : AppCompatActivity() {
         if (all.isEmpty()) return emptyList()
         val hidden = repo.store.hiddenChannels
         val visible = all.filterNot { hidden.contains(it.id) }
-        val merged = LinkedHashMap<String, Channel>()
-        visible.filter { repo.isFavorite(it.id) }.forEach { merged[it.id] = it }
-        repo.store.recents.mapNotNull { id -> visible.firstOrNull { it.id == id } }
-            .forEach { merged[it.id] = it }
-        visible.sortedBy { it.number }.forEach { merged[it.id] = it }
-        return merged.values.take(MAX_RAIL_CARDS)
+        // Pertinence : chaînes en diffusion d'un programme d'abord, puis
+        // favorites, puis récentes, puis le reste par numéro. On garde 24
+        // vignettes au maximum pour la Mi Box.
+        val now = System.currentTimeMillis()
+        val score: (Channel) -> Int = { channel ->
+            when {
+                repo.programAt(channel, now) != null -> 0
+                repo.isFavorite(channel.id) -> 1
+                repo.store.recents.contains(channel.id) -> 2
+                else -> 3
+            }
+        }
+        return visible
+            .sortedWith(compareBy({ score(it) }, { it.number }))
+            .take(MAX_RAIL_CARDS)
     }
 
     /** Ouvre la liste des chaînes : action commune des rangées « chaînes » de l'accueil. */
@@ -799,14 +808,13 @@ class MainActivity : AppCompatActivity() {
         if (key == eveningKey && now < eveningEndsAt) return eveningEntries
         val at = eveningTarget(now)
         val hidden = repo.store.hiddenChannels
-        // Un seul classement par catégorie : les chaînes partagent les mêmes
-        // noms de groupe, inutile de les classer une à une.
-        val frenchGroups = HashMap<String, Boolean>()
+        // Chaque chaîne est classée par son groupe, pas par le nom du groupe :
+        // un fournisseur qui regroupe les chaînes françaises sous plusieurs
+        // libellés (France, FR, Sports FR) ne doit pas en exclure.
         val entries = repo.visibleChannels()
             .filter { channel ->
-                !hidden.contains(channel.id) && frenchGroups.getOrPut(channel.group) {
+                !hidden.contains(channel.id) &&
                     com.novatv.player.util.CategoryOrder.rank(channel.group) == 0
-                }
             }
             .mapNotNull { channel ->
                 eveningProgramAt(channel, now)?.let { EveningEntry(channel, it) }
@@ -819,6 +827,10 @@ class MainActivity : AppCompatActivity() {
         return entries
     }
 
+    /** Carte « Chaînes françaises · ce soir » : le programme choisi, ses
+     * heures et son type (Film / Série / Sport / …). Moins de trois programmes
+     * connus : la rangée est considérée comme vide.
+     */
     private fun eveningHomeCards(): List<HomeCard> =
         eveningRailEntries().take(MAX_RAIL_CARDS).map { (channel, program) ->
             HomeCard(
@@ -828,10 +840,9 @@ class MainActivity : AppCompatActivity() {
                 image = channel.logo,
                 channel = channel
             )
+        }.let { list ->
+            if (list.size < MIN_RAIL_CARDS) emptyList() else list
         }
-            // Moins de trois programmes connus : la rangée « En direct » suffit.
-            .takeIf { it.size >= MIN_RAIL_CARDS }
-            .orEmpty()
 
     /** Type d'une émission, d'après la catégorie fournie par le guide. */
     private fun programKind(program: Program): String {
@@ -861,11 +872,13 @@ class MainActivity : AppCompatActivity() {
             val pool = movies.filter { it.kind == VodItem.KIND_MOVIE }
             if (pool.isEmpty()) return
             val last = repo.store.featuredFilmId
+            val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val ranked = pool
                 .filter { it.poster.isNotBlank() }
                 .ifEmpty { pool }
                 .sortedWith(
-                    compareByDescending<VodItem> { ratingValue(it.rating) }
+                    compareByDescending<VodItem> { vodYear(it) == currentYear }
+                        .thenByDescending { ratingValue(it.rating) }
                         .thenByDescending { vodYear(it) }
                 )
             val pick = ranked.firstOrNull { it.id != last } ?: ranked.first()
@@ -906,7 +919,7 @@ class MainActivity : AppCompatActivity() {
         val now = repo.programAt(channel)?.title.orEmpty()
         val meta = when {
             repo.isLocked(channel) -> "Verrouillée"
-            now.isNotBlank() -> now
+            now.isNotBlank() -> "EN DIRECT · $now"
             else -> channel.group
         }
         return HomeCard(
@@ -971,6 +984,17 @@ class MainActivity : AppCompatActivity() {
                 // Le short EPG vient d'être installé : le rail du soir doit
                 // utiliser ce guide immédiatement, pas attendre le tick suivant.
                 if (homeTab) publishHome(homeMovies, homeSeries)
+            }
+
+            // Guide public de secours : téléchargé en arrière-plan dès le
+            // démarrage pour que le rail du soir soit complet plus tôt.
+            lifecycleScope.launch(Dispatchers.IO) {
+                if (repo.loadInternetEpg()) {
+                    withContext(Dispatchers.Main) {
+                        refreshGroups()
+                        if (homeTab) publishHome(homeMovies, homeSeries)
+                    }
+                }
             }
 
             // Guide de secours : seulement après l'affichage de l'accueil, et sans
@@ -1321,7 +1345,16 @@ class MainActivity : AppCompatActivity() {
                     val preferred = known.indexOfFirst {
                         it.id == saved || it.name == saved
                     }
-                    val first = if (preferred >= 0) preferred else (nextSlot % known.size).toInt()
+                    // Réutiliser la dernière catégorie réussie si elle contient encore
+                    // des titres, au lieu de re-tester les catégories vides.
+                    val lastSuccess = category
+                    val first = if (lastSuccess != null && known.any { it.id == lastSuccess.id }) {
+                        known.indexOfFirst { it.id == lastSuccess.id }
+                    } else if (preferred >= 0) {
+                        preferred
+                    } else {
+                        (nextSlot % known.size).toInt()
+                    }
                     // Une catégorie vide ou cassée ne doit pas vider le rail : on
                     // essaie les suivantes, mais une seule fois hors Stalker pour
                     // ne pas recharger tout le catalogue plusieurs fois.

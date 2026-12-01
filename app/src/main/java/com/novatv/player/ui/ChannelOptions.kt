@@ -289,9 +289,17 @@ object ChannelOptions {
             toast(activity, "Aucune source EPG chargée")
             return
         }
+        // Proposer d'abord les clés qui matchent automatiquement la chaîne.
+        val channelName = com.novatv.player.util.normalizeName(channel.name)
+        val matched = keys.filter { key ->
+            val n = com.novatv.player.util.normalizeName(key)
+            n == channelName || n.contains(channelName) || channelName.contains(n)
+        }
+        val others = keys.filter { it !in matched }
         val labels = ArrayList<String>()
         labels.add("Automatique (par identifiant ou nom)")
-        labels.addAll(keys)
+        labels.addAll(matched)
+        labels.addAll(others)
         val current = repo.store.channelEpg[channel.id].orEmpty()
         val checked = labels.indexOf(current).coerceAtLeast(0)
         AlertDialog.Builder(activity)

@@ -12,7 +12,13 @@ import java.util.TimeZone
 
 object Xmltv {
 
-    fun parse(file: File): Map<String, List<Program>> {
+    /** Résultat du parsing : programmes par clé + alias par chaîne. */
+    data class EpgResult(
+        val programs: Map<String, List<Program>>,
+        val aliases: Map<String, List<String>> = emptyMap()
+    )
+
+    fun parse(file: File): EpgResult {
         val byChannel = HashMap<String, MutableList<Program>>()
         val aliases = HashMap<String, MutableList<String>>()
 
@@ -80,7 +86,7 @@ object Xmltv {
                 if (key.isNotEmpty() && !output.containsKey(key)) output[key] = sorted
             }
         }
-        return output
+        return EpgResult(output, aliases.mapValues { it.value.toList() })
     }
 
     /** Ouvre le guide, compressé (.xml.gz) ou non : les sources publiques sont souvent gzippées. */

@@ -154,6 +154,9 @@ class Repo(context: Context) {
     var epg: Map<String, List<Program>> = emptyMap()
         private set
 
+    @Volatile
+    private var epgAliases: Map<String, List<String>> = emptyMap()
+
     private val epgVersionCounter = java.util.concurrent.atomic.AtomicInteger(0)
 
     /**
@@ -163,8 +166,9 @@ class Repo(context: Context) {
      */
     val epgVersion: Int get() = epgVersionCounter.get()
 
-    private fun replaceEpg(value: Map<String, List<Program>>) {
+    private fun replaceEpg(value: Map<String, List<Program>>, aliases: Map<String, List<String>> = emptyMap()) {
         epg = value
+        if (aliases.isNotEmpty()) epgAliases = aliases
         epgVersionCounter.incrementAndGet()
     }
 
@@ -618,8 +622,8 @@ class Repo(context: Context) {
                         val file = store.epgFile()
                         M3u.readTo(appContext, http, url, file)
                         onStatus("Analyse du guide…")
-                        val parsed = Xmltv.parse(file)
-                        replaceEpg(pruneEpg(parsed))
+                        val result = Xmltv.parse(file)
+                        replaceEpg(pruneEpg(result.programs), result.aliases)
                         store.saveEpg(epg)
                     }.onFailure { error ->
                         lastError = "EPG : ${error.message}"
@@ -692,12 +696,11 @@ class Repo(context: Context) {
         store.lastFallbackEpg = now
         val file = java.io.File(appContext.cacheDir, "epg_fallback.xml")
         for (url in fallbackEpgUrls) {
-            val parsed = runCatching {
+            val result = runCatching {
                 M3u.readTo(appContext, http, url, file)
                 Xmltv.parse(file)
-            }.getOrDefault(emptyMap())
-            if (parsed.isEmpty()) continue
-            val pruned = pruneEpg(parsed)
+            }.getOrNull() ?: continue
+            val pruned = pruneEpg(result.programs)
             if (pruned.isEmpty()) continue
             // Le guide du fournisseur prime : le guide public ne remplit que les
             // chaînes restées sans programme, et prolonge celles dont le
@@ -713,10 +716,19 @@ class Repo(context: Context) {
                 } else {
                     val lastStop = existing.lastOrNull()?.stop ?: 0L
                     val extra = programs.filter { it.start >= lastStop }
-                    if (extra.isNotEmpty()) merged[key] = existing + extra
+                    if (extra.isNotEmpty()) {
+                        // Déduplication : éviter les doublons (même titre + même créneau ± 5 min).
+                        val deduped = extra.filter { newProg ->
+                            existing.none { oldProg ->
+                                oldProg.title == newProg.title &&
+                                    Math.abs(oldProg.start - newProg.start) < 5 * 60_000L
+                            }
+                        }
+                        if (deduped.isNotEmpty()) merged[key] = existing + deduped
+                    }
                 }
             }
-            replaceEpg(merged)
+            replaceEpg(merged, result.aliases)
             store.saveEpg(merged)
             runCatching { file.delete() }
             return@withContext true
@@ -1190,6 +1202,20 @@ class Repo(context: Context) {
             )
             programs = map[stripped]
         }
+        // Correspondance par alias XMLTV : le guide déclare des display-name pour
+        // chaque chaîne ; on cherche un alias qui matche le nom ou le groupe.
+        if (programs == null && epgAliases.isNotEmpty()) {
+            val channelName = normalizeName(channel.name)
+            val channelGroup = normalizeName(channel.group)
+            val aliasKey = epgAliases.entries.firstOrNull { (_, names) ->
+                names.any { alias ->
+                    val n = normalizeName(alias)
+                    n == channelName || n.contains(channelName) || channelName.contains(n) ||
+                        (channelGroup.isNotBlank() && n.contains(channelGroup))
+                }
+            }?.key
+            if (aliasKey != null) programs = map[aliasKey] ?: map[aliasKey.lowercase(Locale.ROOT)]
+        }
         val list = programs ?: return emptyList()
 
         val offset = store.groupPref(channel.group).epgOffset
@@ -1200,6 +1226,33 @@ class Repo(context: Context) {
 
     /** Clés EPG disponibles, pour l'affectation manuelle d'une source à une chaîne. */
     fun epgKeys(): List<String> = epg.keys.sorted()
+
+    /**
+     * Filtre l'EPG pour ne garder que les chaînes réellement présentes dans le
+     * profil : les sources qui ne contribuent à aucune chaîne visible, ou dont
+     * les identifiants ne correspondent à aucune chaîne connue, sont retirés.
+     */
+    fun pruneEpg() {
+        val known = visibleChannels().mapTo(HashSet()) {
+            normalizeName(it.id)
+        }
+        if (known.isEmpty()) return
+        // Fusionner les clés alias dans la clé canonique (id de chaîne).
+        val merged = LinkedHashMap(epg)
+        epgAliases.forEach { (aliasKey, names) ->
+            val target = known.firstOrNull { k ->
+                names.any { alias -> normalizeName(alias) == k }
+            }
+            if (target != null && merged.containsKey(aliasKey) && !merged.containsKey(target)) {
+                merged[target] = merged.remove(aliasKey) ?: return@forEach
+            }
+        }
+        replaceEpg(merged.filterKeys { key ->
+            val lookup = if (key.startsWith("@")) key.substringBefore('@') else key
+            known.contains(normalizeName(lookup)) ||
+                epgAliases[key]?.any { alias -> known.contains(normalizeName(alias)) } == true
+        })
+    }
 
     fun clearEpg() {
         replaceEpg(emptyMap())
