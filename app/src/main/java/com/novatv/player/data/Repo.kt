@@ -86,6 +86,39 @@ class Repo(context: Context) {
     /** Jeu d'en-têtes retenu par hôte : 0 = complet, 1 = sans cookie/jeton, 2 = minimal. */
     private val mediaMode = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    /** Profil et playlist dont [storageAuth] et [streamHeaders] sont chargés. */
+    @Volatile
+    private var hostStateOwner = ""
+
+    private val hostStateLock = Any()
+
+    /**
+     * Charge les en-têtes de stockage mémorisés pour la playlist active. Ils
+     * sont persistés par playlist : sans eux, chaque lancement réessayait le
+     * lien avec le mauvais jeu d'en-têtes (401) avant de retrouver le bon, ce
+     * qui coûtait une requête de vérification supplémentaire.
+     */
+    private fun ensureHostState() {
+        val owner = Store.currentProfile + "|" + store.activePlaylistId
+        if (owner == hostStateOwner) return
+        synchronized(hostStateLock) {
+            if (owner == hostStateOwner) return
+            storageAuth.clear()
+            storageAuth.putAll(store.readStorageAuth())
+            streamHeaders.clear()
+            streamHeaders.putAll(store.readStreamHeaders())
+            hostStateOwner = owner
+        }
+    }
+
+    private fun persistStorageAuth() {
+        runCatching { store.writeStorageAuth(HashMap(storageAuth)) }
+    }
+
+    private fun persistStreamHeaders() {
+        runCatching { store.writeStreamHeaders(HashMap(streamHeaders)) }
+    }
+
     /** Liste brute de la playlist : passer par [visibleChannels] pour l'affichage. */
     @Volatile
     private var channels: List<Channel> = emptyList()
@@ -237,6 +270,7 @@ class Repo(context: Context) {
      */
     private fun trustedPortalHost(host: String?): Boolean {
         if (host == null || store.sourceMode != Store.MODE_STALKER) return false
+        ensureHostState()
         val portalHost = runCatching { java.net.URL(store.stalkerUrl).host }
             .getOrNull()?.lowercase(Locale.ROOT) ?: return false
         val target = host.lowercase(Locale.ROOT)
@@ -282,6 +316,7 @@ class Repo(context: Context) {
         mediaHeaders(host, host?.let { mediaMode[it] } ?: 0)
 
     private fun mediaHeaders(host: String?, mode: Int): Map<String, String> {
+        ensureHostState()
         if (store.sourceMode != Store.MODE_STALKER) {
             return mapOf("User-Agent" to M3u.USER_AGENT)
         }
@@ -322,11 +357,24 @@ class Repo(context: Context) {
         return headers
     }
 
-    /** Retient les en-têtes que le portail attache au lien d'un stockage. */
+    /**
+     * Retient les en-têtes que le portail attache au lien d'un stockage.
+     *
+     * Seuls les en-têtes stables sont mémorisés (agent, Referer, X-User-Agent) :
+     * un cookie ou un jeton de session rejoué au lancement suivant serait déjà
+     * expiré et provoquerait justement le 401 qu'on cherche à éviter.
+     */
     private fun rememberStream(link: Stalker.StreamLink) {
         if (link.headers.isEmpty()) return
-        runCatching { java.net.URL(link.url).host }.getOrNull()
-            ?.let { streamHeaders[it] = link.headers }
+        ensureHostState()
+        val host = runCatching { java.net.URL(link.url).host }.getOrNull() ?: return
+        val stable = link.headers.filterKeys {
+            val name = it.lowercase(Locale.ROOT)
+            name != "authorization" && name != "cookie"
+        }
+        if (stable.isEmpty()) return
+        streamHeaders[host] = stable
+        persistStreamHeaders()
     }
 
     /** Rouvre une session Stalker (jeton expiré, flux refusé en 401/403). */
@@ -423,6 +471,7 @@ class Repo(context: Context) {
      * alors exactement les en-têtes qui ont fonctionné.
      */
     private fun probe(url: String): Boolean {
+        ensureHostState()
         val host = runCatching { java.net.URL(url).host }.getOrNull() ?: return false
         val deadline = System.currentTimeMillis() + 12_000L
         val modes = listOf(mediaMode[host] ?: 0, 0, 1, 2).distinct()
@@ -433,6 +482,7 @@ class Repo(context: Context) {
                 if (probe(url, host, bearer, mode)) {
                     mediaMode[host] = mode
                     storageAuth[host] = if (bearer) 1 else 0
+                    persistStorageAuth()
                     return true
                 }
             }
@@ -647,6 +697,8 @@ class Repo(context: Context) {
         mediaMode.clear()
         storageAuth.clear()
         streamHeaders.clear()
+        // La prochaine requête recharge les en-têtes persistés du nouveau profil.
+        hostStateOwner = ""
     }
 
     /** Complète le guide des chaînes Stalker (short EPG), par lots. */

@@ -163,6 +163,34 @@ class Store(context: Context) {
     private fun putLong(name: String, value: Long) =
         prefs.edit().putLong(pk(name), value).apply()
 
+    // ------------------------------------------- en-têtes retenus par playlist
+
+    /**
+     * Clé d'état des hôtes pour une playlist. Le préfixe de profil de [pk]
+     * isole déjà les profils entre eux ; le suffixe garde une valeur par
+     * playlist, donc changer de service ne mélange pas les choix.
+     */
+    private fun hostStateKey(kind: String, playlistId: String = activePlaylistId): String =
+        "hoststate_${kind}_" + playlistId.ifBlank { "current" }
+
+    /** Choix de jeton par hôte de stockage (0 = sans, 1 = avec) de la playlist active. */
+    fun readStorageAuth(): Map<String, Int> = runCatching {
+        val type = object : TypeToken<Map<String, Int>>() {}.type
+        gson.fromJson<Map<String, Int>>(str(hostStateKey("auth")), type)
+    }.getOrNull().orEmpty()
+
+    fun writeStorageAuth(value: Map<String, Int>) =
+        putStr(hostStateKey("auth"), gson.toJson(value))
+
+    /** En-têtes stables annoncés par le portail, par hôte de stockage. */
+    fun readStreamHeaders(): Map<String, Map<String, String>> = runCatching {
+        val type = object : TypeToken<Map<String, Map<String, String>>>() {}.type
+        gson.fromJson<Map<String, Map<String, String>>>(str(hostStateKey("headers")), type)
+    }.getOrNull().orEmpty()
+
+    fun writeStreamHeaders(value: Map<String, Map<String, String>>) =
+        putStr(hostStateKey("headers"), gson.toJson(value))
+
     private fun strSet(name: String): MutableSet<String> =
         prefs.getStringSet(pk(name), emptySet())?.toMutableSet() ?: mutableSetOf()
 
@@ -291,6 +319,10 @@ class Store(context: Context) {
 
     fun deletePlaylist(id: String) {
         playlists = playlists.filterNot { it.id == id }
+        prefs.edit()
+            .remove(pk(hostStateKey("auth", id)))
+            .remove(pk(hostStateKey("headers", id)))
+            .apply()
         listOf("channels2", "epg2", "vod_movie", "vod_series")
             .forEach { base -> runCatching { File(dir, "${base}_$id.json").delete() } }
         dir.listFiles()

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.12 — Téléchargement</title>
+<title>NovaTV 2.10.13 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,24 +60,31 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.12</h1>
-  <p class="lead">versionCode 65, minSdk 21, cible Android 14. La liste des hôtes du diagnostic se parcourt maintenant à la télécommande : chaque hôte est une ligne focusable, la liste défile au D-pad et garde le focus visible.</p>
+  <h1>NovaTV 2.10.13</h1>
+  <p class="lead">versionCode 66, minSdk 21, cible Android 14. Les en-têtes de stockage et le choix de jeton par hôte sont maintenant enregistrés par playlist : au premier lancement après un redémarrage, le lecteur retrouve directement les bons en-têtes, sans 401 ni requête de vérification supplémentaire.</p>
 
-  <a class="dl" href="/NovaTV-2.10.12.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.12.apk</span><span>8 920 705 octets</span></div>
+  <a class="dl" href="/NovaTV-2.10.13.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
+  <div class="meta"><span>NovaTV-2.10.13.apk</span><span>8 922 451 octets</span></div>
 
   <a class="dl alt" href="/NovaTV-sources.zip" download>⬇ Télécharger le code source</a>
-  <div class="meta"><span>NovaTV-sources.zip</span><span>288 600 octets · 192 fichiers</span></div>
+  <div class="meta"><span>NovaTV-sources.zip</span><span>289 520 octets · 192 fichiers</span></div>
 
   <a class="dl alt" href="/NovaTV-projet.zip" download>⬇ Télécharger le projet Android (ZIP pour GitHub)</a>
-  <div class="meta"><span>NovaTV-projet.zip</span><span>294 760 octets · 218 entrées · dossier NovaTV-2.10.12/</span></div>
+  <div class="meta"><span>NovaTV-projet.zip</span><span>295 680 octets · 218 entrées · dossier NovaTV-2.10.13/</span></div>
 
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.12.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.13.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.10.13</h2>
+  <ul>
+    <li><strong>En-têtes de stockage persistés par playlist.</strong> Le choix retenu par hôte (agent et Referer annoncés par le portail) et le choix de jeton (0 = sans, 1 = avec) vivaient uniquement en mémoire : au premier lancement, l'app réessayait le lien avec le mauvais jeu d'en-têtes, prenait un 401 puis refaisait une requête de vérification. Ces deux tables sont maintenant écrites dans les préférences privées de l'application, sous une clé propre à la playlist active.</li>
+    <li><strong>Un cookie ou un jeton de session n'est jamais rejoué.</strong> Seuls les en-têtes stables du stockage sont conservés ; un cookie ou un en-tête <code>Authorization</code> périmé au lancement suivant aurait provoqué le 401 qu'on cherche à éviter.</li>
+    <li><strong>Isolation par profil et par playlist.</strong> Chaque profil garde ses propres tables, et changer de service recharge celles de la playlist choisie au lieu de réutiliser celles de la précédente. La suppression d'une playlist efface aussi son état d'hôtes.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.12</h2>
   <ul>
@@ -374,9 +381,9 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : f558099984391437f7643d1a56629a245c6498ac66baaccea803e4f207d5d403<br>
-    Sources — SHA-256 : 3c3d68772f993ed6870cc076ac680efc939b604bbeafc9a91ee0756e8fd0ffbc<br>
-    Projet Android — SHA-256 : f3f65d963c69c42537dd452030cd8a05a9c096da2e825b7f1d220aa2322c94cb<br>
+    APK — SHA-256 : e487c9f447a75234c1a17fd528757264ad9e73c77ddcff61e58852fece5898df<br>
+    Sources — SHA-256 : 2e450066148fb4eaa90b5409a5c61d7be8de549b2b8292371d57ef4c806a0f4e<br>
+    Projet Android — SHA-256 : 31857e4cbbd9934f5a70af4d34c735ac8ffe28da3f25f2d247131f7b5d704fb3<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
   </div>
 </main>
