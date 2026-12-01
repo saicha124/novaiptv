@@ -539,14 +539,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPreviewSize() {
         val widthDp = resources.configuration.screenWidthDp
-        val previewWidthDp = (widthDp * 0.30f).coerceIn(260f, 460f)
+        val previewWidthDp = (widthDp * 0.26f).coerceIn(220f, 380f)
         val density = resources.displayMetrics.density
         val widthPx = (previewWidthDp * density).toInt()
         val videoHeightPx = (widthPx * 9 / 16)
-        binding.previewPane.layoutParams = binding.previewPane.layoutParams.apply {
-            width = widthPx
-        }
         binding.previewVideoFrame.layoutParams = binding.previewVideoFrame.layoutParams.apply {
+            width = widthPx
             height = videoHeightPx
         }
     }

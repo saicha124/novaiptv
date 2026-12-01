@@ -1,6 +1,6 @@
 {
-  "versionCode": 79,
-  "versionName": "2.10.26",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.26.apk",
-  "changelog": "Correction de la clé de cache programsFor (source EPG assignée par chaîne), index inverse des alias XMLTV O(1), calcul des rangées sur Dispatchers.Default, mini-lecteur réellement responsive (dimensions calculées à l'exécution)."
+  "versionCode": 80,
+  "versionName": "2.10.27",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.27.apk",
+  "changelog": "Repositionnement du mini-lecteur : liste des chaînes TV de la catégorie/bouquet au-dessus, vidéo à droite de la fiche « émission en cours » et du nom de la chaîne."
 }
