@@ -158,6 +158,8 @@ class MainActivity : AppCompatActivity() {
             finish()
             return
         }
+        val tCreate = System.currentTimeMillis()
+        Log.d(TAG, "MainActivity.onCreate debut")
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         preview = ChannelPreview(this, repo, binding)
@@ -191,6 +193,7 @@ class MainActivity : AppCompatActivity() {
         binding.homeClock.text = clock
         showHome()
         loadData()
+        Log.d(TAG, "MainActivity.onCreate fin en ${System.currentTimeMillis() - tCreate} ms")
     }
 
     override fun onResume() {
@@ -342,7 +345,16 @@ class MainActivity : AppCompatActivity() {
             hideSearch()
             refreshGroups()
             showLive()
-            focusContent()
+            // La catégorie TV est choisie dans le menu : celui-ci se rétracte
+            // pour laisser toute la largeur aux bouquets et aux chaînes.
+            setPaneLevel(1)
+            // Le focus part d'abord sur les bouquets, pour qu'ils soient
+            // navigables tout de suite (pas « bloqués » le temps du chargement).
+            if (binding.groupList.adapter?.itemCount ?: 0 > 0) {
+                binding.groupList.requestFocus()
+            } else {
+                focusContent()
+            }
         }
         // Le guide s'ouvre directement sur le tableau des chaînes par catégorie.
         binding.navGuide.setOnClickListener { openGuide() }
@@ -405,9 +417,9 @@ class MainActivity : AppCompatActivity() {
                 // Le focus est déplacé avant de masquer le rail : évite qu'un
                 // composant masqué garde le focus (crash sur certaines box TV).
                 binding.channelList.requestFocus()
-                // La catégorie est choisie : le menu principal se range pour
-                // laisser toute la largeur à la liste des chaînes.
-                setPaneLevel(1)
+                // Un bouquet est choisi : son menu se rétracte et laisse toute
+                // la largeur à la liste des chaînes (transition progressive).
+                setPaneLevel(2)
             },
             onLongClick = { item -> openGroupOptions(item) }
         )
@@ -1142,6 +1154,21 @@ class MainActivity : AppCompatActivity() {
         }
         binding.emptyPane.visibility = View.GONE
         refreshGroups()
+        if (!homeTab) {
+            // Données arrivées sur l'onglet TV : les bouquets doivent être
+            // navigables immédiatement, sans attendre que l'utilisateur presse
+            // à gauche depuis la liste des chaînes.
+            binding.groupList.post {
+                val focus = currentFocus
+                val canMove = focus == null || focus === binding.emptyAction ||
+                    focus.parent === binding.rail
+                if (canMove && binding.groupPane.visibility == View.VISIBLE &&
+                    (binding.groupList.adapter?.itemCount ?: 0) > 0
+                ) {
+                    binding.groupList.requestFocus()
+                }
+            }
+        }
         if (homeTab) buildHome()
     }
 

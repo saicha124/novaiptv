@@ -1,6 +1,6 @@
 {
-  "versionCode": 84,
-  "versionName": "2.10.31",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.31.apk",
-  "changelog": "Crash à la sélection d'un bouquet : focus déplacé avant masquage du menu. Mini-lecteur : la chaîne affichée est connue immédiatement, le clic lance toujours la bonne chaîne. Profilage du démarrage après choix du profil (journal NovaTV-Timing)."
+  "versionCode": 85,
+  "versionName": "2.10.32",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.32.apk",
+  "changelog": "Navigation TV : sélection d'une catégorie replie le menu principal, sélection d'un bouquet replie le menu des bouquets, retour progressif. Bouquets navigables dès le chargement. Crash bouquet corrigé. Mini-lecteur : clic lance la chaîne affichée. Profilage démarrage (NovaTV-Timing)."
 }
