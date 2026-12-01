@@ -276,10 +276,10 @@ class MainActivity : AppCompatActivity() {
             binding.navSearch.requestFocus()
             return
         }
-        // Retour : on rouvre le menu principal et les catégories d'un coup, pour
-        // que la navigation ne reste pas bloquée sur un panneau rétracté.
+        // Retour progressif : on ne rouvre qu'un niveau à la fois, pour revenir
+        // au panneau précédent au lieu de tout déplier d'un coup.
         if (!homeTab && paneLevel > 0) {
-            setPaneLevel(0)
+            setPaneLevel(paneLevel - 1)
             focusContent()
             return
         }
