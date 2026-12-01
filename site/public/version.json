@@ -1,6 +1,6 @@
 {
-  "versionCode": 81,
-  "versionName": "2.10.28",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.28.apk",
-  "changelog": "Mini-lecteur repositionné : liste des chaînes TV de la catégorie/bouquet en dessous, mini-lecteur (vidéo) à gauche, nom de la chaîne et émission en cours à droite. Correction des processus en arrière-plan qui ralentissaient la navigation au retour depuis le profil (annulation des rafraîchissements, désactivation du crossfade Coil)."
+  "versionCode": 82,
+  "versionName": "2.10.29",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.29.apk",
+  "changelog": "Mini-lecteur : clic sur le petit lecteur lance la chaîne affichée en plein écran. Retour : le menu principal et les catégories se rouvrent d'un coup. Lenteur après choix du profil : annulation du chargement réseau à la pause et du tick périodique au retour, plus de processus en arrière-plan."
 }

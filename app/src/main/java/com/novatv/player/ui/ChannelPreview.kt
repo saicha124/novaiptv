@@ -105,6 +105,9 @@ class ChannelPreview(
         detach(if (enabled) "Aperçu en pause" else DISABLED)
     }
 
+    /** Chaîne actuellement affichée dans le mini-lecteur. */
+    fun currentChannel(): Channel? = channel
+
     /** Quitte l'onglet TV : l'aperçu est oublié et sera recréé au retour. */
     fun forget() {
         stop()

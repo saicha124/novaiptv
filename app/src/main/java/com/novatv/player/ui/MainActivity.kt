@@ -113,6 +113,10 @@ class MainActivity : AppCompatActivity() {
     /** Job du dernier rafraîchissement de la liste : annulé si un nouveau arrive. */
     private var rowRefreshJob: Job? = null
 
+    /** Job du chargement initial (réseau) : annulé à la pause pour ne pas laisser
+     *  de processus tourner en arrière-plan. */
+    private var dataLoadJob: Job? = null
+
     /** Une seule demande de fermeture à la fois (télécommande + geste de retour). */
     private var exitPrompt = false
 
@@ -157,6 +161,10 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         preview = ChannelPreview(this, repo, binding)
+        // Clic sur le mini-lecteur : lance la chaîne affichée en plein écran.
+        binding.previewVideoFrame.setOnClickListener { preview.currentChannel()?.let { play(it) } }
+        binding.previewVideoFrame.isClickable = true
+        binding.previewVideoFrame.isFocusable = true
         movieRail = CategoryRail(VodItem.KIND_MOVIE)
         seriesRail = CategoryRail(VodItem.KIND_SERIES)
 
@@ -188,7 +196,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         handler.post(clockTick)
-        handler.post(listTick)
+        // Le tick périodique n'est pas lancé tout de suite : il doublait le
+        // travail de refreshAfterReturn() et figeait la transition au retour.
+        handler.removeCallbacks(listTick)
+        handler.postDelayed(listTick, 60_000L)
         // Le retour s'anime d'abord : le rafraîchissement attend la frame suivante
         // au lieu de bloquer la transition entre deux écrans.
         handler.post { refreshAfterReturn() }
@@ -237,6 +248,10 @@ class MainActivity : AppCompatActivity() {
         // tourner en arrière-plan (figeait la navigation au retour).
         rowRefreshJob?.cancel()
         rowRefreshJob = null
+        // Annule le chargement réseau en cours pour ne pas laisser de processus
+        // tourner en arrière-plan (figeait la navigation au retour du profil).
+        dataLoadJob?.cancel()
+        dataLoadJob = null
         // Le décodeur de l'aperçu est rendu avant toute lecture plein écran.
         preview.stop()
     }
@@ -261,9 +276,10 @@ class MainActivity : AppCompatActivity() {
             binding.navSearch.requestFocus()
             return
         }
-        // Repli progressif : le retour rouvre d'abord les catégories, puis le menu.
+        // Retour : on rouvre le menu principal et les catégories d'un coup, pour
+        // que la navigation ne reste pas bloquée sur un panneau rétracté.
         if (!homeTab && paneLevel > 0) {
-            setPaneLevel(paneLevel - 1)
+            setPaneLevel(0)
             focusContent()
             return
         }
@@ -971,7 +987,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadData() {
-        lifecycleScope.launch {
+        dataLoadJob?.cancel()
+        dataLoadJob = lifecycleScope.launch {
             // Chaînes, guide et catalogues : lecture disque et analyse JSON hors du
             // fil principal, sinon l'écran d'accueil met plusieurs secondes à venir.
             val tCache = System.currentTimeMillis()
@@ -1015,7 +1032,7 @@ class MainActivity : AppCompatActivity() {
 
             // Guide public de secours : téléchargé en arrière-plan dès le
             // démarrage pour que le rail du soir soit complet plus tôt.
-            lifecycleScope.launch(Dispatchers.IO) {
+            launch(Dispatchers.IO) {
                 if (repo.loadInternetEpg()) {
                     withContext(Dispatchers.Main) {
                         refreshGroups()
