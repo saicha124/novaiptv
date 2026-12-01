@@ -298,6 +298,15 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPaneLevel() {
         val level = if (homeTab) 0 else paneLevel
+        // On ne masque jamais un composant qui a le focus : on le déplace d'abord.
+        if (level >= 1 && binding.rail.hasFocus()) {
+            binding.rail.clearFocus()
+            binding.channelList.requestFocus()
+        }
+        if (level >= 2 && binding.groupPane.hasFocus()) {
+            binding.groupPane.clearFocus()
+            binding.channelList.requestFocus()
+        }
         binding.rail.visibility = if (level >= 1) View.GONE else View.VISIBLE
         binding.groupPane.visibility = if (level >= 2) View.GONE else View.VISIBLE
     }
@@ -393,10 +402,12 @@ class MainActivity : AppCompatActivity() {
                 currentGroupKey = item.key
                 groupAdapter.setSelected(item.key)
                 refreshChannelRows()
+                // Le focus est déplacé avant de masquer le rail : évite qu'un
+                // composant masqué garde le focus (crash sur certaines box TV).
+                binding.channelList.requestFocus()
                 // La catégorie est choisie : le menu principal se range pour
                 // laisser toute la largeur à la liste des chaînes.
                 setPaneLevel(1)
-                binding.channelList.requestFocus()
             },
             onLongClick = { item -> openGroupOptions(item) }
         )
@@ -657,7 +668,9 @@ class MainActivity : AppCompatActivity() {
         // « À l'affiche » est un film seul, avec sa description, en tête de liste.
         refreshFeatured(films)
         // Chaînes en direct : rail placé juste sous le film à l'affiche.
+        val tLive = System.currentTimeMillis()
         val live = liveHomeChannels()
+        Log.d(TAG, "publishHome: liveHomeChannels en ${System.currentTimeMillis() - tLive} ms (${live.size})")
         if (live.isNotEmpty()) {
             sections.add(
                 HomeSection(
@@ -697,7 +710,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
         seriesRail.section()?.let { sections.add(it) }
+        val tEvening = System.currentTimeMillis()
         val evening = eveningHomeCards()
+        Log.d(TAG, "publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
         if (evening.isNotEmpty()) {
             sections.add(
                 HomeSection(

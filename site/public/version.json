@@ -1,6 +1,6 @@
 {
-  "versionCode": 83,
-  "versionName": "2.10.30",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.30.apk",
-  "changelog": "Menu TV : retour progressif (un niveau à la fois) au lieu de tout déplier d'un coup. Mini-lecteur : clic sur le petit lecteur lance la chaîne affichée en plein écran. Lenteur après choix du profil : annulation du chargement réseau à la pause et du tick périodique au retour."
+  "versionCode": 84,
+  "versionName": "2.10.31",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.31.apk",
+  "changelog": "Crash à la sélection d'un bouquet : focus déplacé avant masquage du menu. Mini-lecteur : la chaîne affichée est connue immédiatement, le clic lance toujours la bonne chaîne. Profilage du démarrage après choix du profil (journal NovaTV-Timing)."
 }

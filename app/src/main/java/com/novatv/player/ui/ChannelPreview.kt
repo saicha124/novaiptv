@@ -69,12 +69,20 @@ class ChannelPreview(
     /** Aperçu la chaîne survolée ; sans effet si le panneau est masqué. */
     fun hover(value: Channel?) {
         if (!visible || value == null) return
+        // On mémorise si la chaîne était déjà affichée avant de l'écraser :
+        // le clic sur le mini-lecteur utilise la chaîne affichée, mais on ne
+        // relance le flux que si elle a changé.
+        val wasSame = value.id == channel?.id
+        // La chaîne affichée est connue tout de suite, même avant le chargement
+        // du flux (450 ms) : le clic sur le mini-lecteur ne doit jamais lancer
+        // une chaîne précédente ou « Chine ».
+        channel = value
         bind(value)
         if (!enabled) {
             showDisabled(value)
             return
         }
-        if (value.id == channel?.id && player != null) return
+        if (wasSame && player != null) return
         cancelPending()
         val task = Runnable { play(value) }
         pending = task
@@ -210,6 +218,8 @@ class ChannelPreview(
 
     /** Nom, logo et fiche du programme de la chaîne survolée. */
     private fun bind(value: Channel) {
+        // Garde la chaîne affichée à jour, même si le flux n'est pas encore prêt.
+        channel = value
         binding.previewName.text = repo.displayName(value)
         binding.previewLogo.load(value.logo.takeIf { it.isNotBlank() }) {
             placeholder(R.drawable.bg_logo)
