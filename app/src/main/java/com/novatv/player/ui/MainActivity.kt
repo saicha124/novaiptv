@@ -613,7 +613,7 @@ class MainActivity : AppCompatActivity() {
         }
         // « À l'affiche » est un film seul, avec sa description, en tête de liste.
         refreshFeatured(films)
-        // Chaînes en direct placées juste après « À l'affiche ».
+        // Chaînes en direct : rail placé juste sous le film à l'affiche.
         val live = liveHomeChannels()
         if (live.isNotEmpty()) {
             sections.add(

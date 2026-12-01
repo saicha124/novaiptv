@@ -1000,9 +1000,8 @@ class Store(context: Context) {
     ).filterVisibleVod()
 
     /**
-     * Efface une fois le cache de catégories des versions précédentes : la pagination
-     * interrompue de la 2.10.15 y a laissé des listes tronquées, resservies ensuite
-     * comme des catégories entières.
+     * Efface une fois le cache de catégories des versions précédentes (2.10.15 à 2.10.17),
+     * qui ont pu y laisser des listes tronquées resservies comme des catégories entières.
      */
     fun migrateCategoryCache() {
         if (int("categoryCacheEpoch", 0) >= 3) return

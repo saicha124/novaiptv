@@ -48,9 +48,6 @@ object Stalker {
      * portail ne les annonce pas) et `pagesRead` réellement lues. Une couverture
      * incomplète ne doit jamais être enregistrée comme une catégorie entière.
      */
-    data class Coverage(val total: Int, val pages: Int, val pagesRead: Int) {
-        val complete: Boolean get() = pages <= 0 || pagesRead >= pages
-    }
 
     /** User-Agent MAG envoyé au portail, et repris par le lecteur média. */
     const val UA =
@@ -59,7 +56,10 @@ object Stalker {
     /** En-tête `X-User-Agent`, également envoyé avec les flux média. */
     const val XUA = "Model: MAG250; Link: WiFi"
 
-    /** Pages de `get_ordered_list` téléchargées en parallèle (le middleware en sert 14 par page). */
+    /**
+     * Pages de `get_ordered_list` téléchargées en parallèle. OkHttp n'en laisse
+     * que 5 partir à la fois sur le même hôte, donc la rafale réelle reste de 5.
+     */
     private const val PAGE_WORKERS = 10
     private const val PAGE_ATTEMPTS = 5
     private const val MAX_PAGES = 8000
@@ -304,7 +304,7 @@ object Stalker {
         onProgress: ((Int, Int) -> Unit)? = null,
         sortby: String? = null,
         onFirstPage: ((List<JsonObject>) -> Unit)? = null,
-        onCoverage: ((Coverage) -> Unit)? = null
+        onCoverage: ((Boolean) -> Unit)? = null
     ): List<JsonObject> {
         // Le tri est décidé une fois pour tout le catalogue : si le portail le
         // refuse, toutes les pages sont redemandées dans le même ordre. Mélanger
@@ -317,7 +317,7 @@ object Stalker {
         }
         val first = probe?.takeIf { it.arr("data") != null }
         if (first == null) {
-            onCoverage?.invoke(Coverage(0, 1, 0))
+            onCoverage?.invoke(false)
             return emptyList()
         }
         val perPage = first.num("max_page_items").toInt().let { if (it in 1..500) it else 14 }
@@ -379,9 +379,9 @@ object Stalker {
         } finally {
             executor.shutdownNow()
         }
-        // Ce que la pagination a réellement lu : sans ce bilan, une catégorie
-        // interrompue était enregistrée comme complète et resservie tronquée.
-        onCoverage?.invoke(Coverage(total, if (knownPages > 0) knownPages else 0, pagesRead))
+        // Une pagination interrompue (page perdue) ne doit pas être enregistrée
+        // comme complète : le cache n'est rempli que si toutes les pages ont été lues.
+        onCoverage?.invoke(knownPages <= 0 || pagesRead >= knownPages)
         return collected
     }
 
@@ -495,7 +495,7 @@ object Stalker {
         categoryName: String = "",
         onProgress: ((Int, Int) -> Unit)? = null,
         onFirstPage: ((List<VodItem>) -> Unit)? = null,
-        onCoverage: ((Coverage) -> Unit)? = null
+        onCoverage: ((Boolean) -> Unit)? = null
     ): List<VodItem> {
         val type = vodType(kind)
         val names = if (genreId == "*") {

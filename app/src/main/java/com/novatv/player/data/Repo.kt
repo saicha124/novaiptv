@@ -848,7 +848,7 @@ class Repo(context: Context) {
         val session = runCatching { ensureStalker() }.getOrNull()
             ?: return@withContext emptyList()
         val label = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
-        var coverage: Stalker.Coverage? = null
+        var complete = true
         val list = runCatching {
             if (genreId == "*") {
                 Stalker.vod(http, session, kind) { done, total ->
@@ -867,7 +867,7 @@ class Repo(context: Context) {
                         onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
                     },
                     onFirstPage = onPartial,
-                    onCoverage = { coverage = it }
+                    onCoverage = { complete = it }
                 )
             }
         }.getOrElse { error ->
@@ -877,7 +877,6 @@ class Repo(context: Context) {
         // Une pagination interrompue n'est jamais écrite dans le cache : sa liste
         // partielle serait ensuite servie comme une catégorie entière. Le cache
         // n'est donc rempli qu'une fois la lecture allée au bout.
-        val complete = coverage?.complete ?: true
         if (list.isNotEmpty() && complete) {
             if (genreId == "*") store.saveVod(kind, list)
             else store.saveVodCategory(kind, genreId, list)

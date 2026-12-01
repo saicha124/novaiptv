@@ -234,10 +234,8 @@ class VodActivity : AppCompatActivity() {
             binding.loadingPane.visibility = View.VISIBLE
             binding.loadingText.text = getString(R.string.loading)
             val name = categories.firstOrNull { it.id == id }?.name.orEmpty()
-            // Première page affichée dès qu'elle arrive : les premières affiches
-            // apparaissent sans attendre la fin des centaines de pages. Les pages
-            // suivantes ne relancent pas le rendu, sinon les affiches et les pages
-            // se disputeraient le portail.
+            // Première page rendue dès qu'elle arrive ; les pages suivantes ne
+            // relancent pas le rendu pour ne pas ralentir le portail.
             val list = repo.loadVodCategory(
                 kind,
                 id,
