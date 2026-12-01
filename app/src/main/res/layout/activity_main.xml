@@ -428,6 +428,7 @@
                     android:visibility="gone">
 
                     <FrameLayout
+                        android:id="@+id/previewVideoFrame"
                         android:layout_width="match_parent"
                         android:layout_height="@dimen/preview_video_height"
                         android:background="@drawable/bg_poster"

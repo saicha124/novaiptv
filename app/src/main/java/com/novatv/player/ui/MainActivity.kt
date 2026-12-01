@@ -39,6 +39,8 @@ import com.novatv.player.util.formatDuration
 import com.novatv.player.util.formatTime
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -107,6 +109,9 @@ class MainActivity : AppCompatActivity() {
     private var focusedHomeRow = -1
 
     private val handler = Handler(Looper.getMainLooper())
+
+    /** Job du dernier rafraîchissement de la liste : annulé si un nouveau arrive. */
+    private var rowRefreshJob: Job? = null
 
     /** Une seule demande de fermeture à la fois (télécommande + geste de retour). */
     private var exitPrompt = false
@@ -517,13 +522,33 @@ class MainActivity : AppCompatActivity() {
         // L'aperçu n'a de place que sur un écran assez large : la TV, et un
         // téléphone tenu en paysage (Galaxy S23 Ultra). Une box qui ne
         // s'annonce pas TV est donc couverte elle aussi.
-        binding.previewPane.visibility =
-            if (Screen.fitsPreview(this)) View.VISIBLE else View.GONE
+        val fits = Screen.fitsPreview(this)
+        binding.previewPane.visibility = if (fits) View.VISIBLE else View.GONE
+        if (fits) applyPreviewSize()
         // Ouverture de l'onglet : menu et catégories sont visibles.
         setPaneLevel(0)
         binding.homeStatus.visibility = View.GONE
         if (repo.visibleChannels().isNotEmpty()) binding.emptyPane.visibility = View.GONE
         preview.ensure(baseList.firstOrNull())
+    }
+
+    /**
+     * Taille réellement adaptative du mini-lecteur : on ne s'appuie plus sur des
+     * seaux de dimensions (values-w600dp…), mais sur la largeur réelle de
+     * l'écran, pour un rendu fluide du téléphone paysage à la TV.
+     */
+    private fun applyPreviewSize() {
+        val widthDp = resources.configuration.screenWidthDp
+        val previewWidthDp = (widthDp * 0.30f).coerceIn(260f, 460f)
+        val density = resources.displayMetrics.density
+        val widthPx = (previewWidthDp * density).toInt()
+        val videoHeightPx = (widthPx * 9 / 16)
+        binding.previewPane.layoutParams = binding.previewPane.layoutParams.apply {
+            width = widthPx
+        }
+        binding.previewVideoFrame.layoutParams = binding.previewVideoFrame.layoutParams.apply {
+            height = videoHeightPx
+        }
     }
 
     /**
@@ -1120,36 +1145,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateRows(list: List<Channel>) {
-        val rows = list.map { channel ->
-            val (now, next) = repo.nowNext(channel)
-            val info = when {
-                repo.isLocked(channel) -> "🔒 Chaîne verrouillée"
-                now != null -> "${formatTime(now.start)} - ${formatTime(now.stop)}  ${now.title}"
-                next != null -> "À venir ${formatTime(next.start)}  ${next.title}"
-                else -> getString(R.string.no_program)
+        rowRefreshJob?.cancel()
+        rowRefreshJob = lifecycleScope.launch {
+            val noProgram = getString(R.string.no_channels_filter)
+            val noProgramLabel = getString(R.string.no_program)
+            val rows = withContext(Dispatchers.Default) {
+                list.map { channel ->
+                    val (now, next) = repo.nowNext(channel)
+                    val info = when {
+                        repo.isLocked(channel) -> "🔒 Chaîne verrouillée"
+                        now != null -> "${formatTime(now.start)} - ${formatTime(now.stop)}  ${now.title}"
+                        next != null -> "À venir ${formatTime(next.start)}  ${next.title}"
+                        else -> noProgramLabel
+                    }
+                    ChannelRow(channel, info, repo.isFavorite(channel.id), repo.displayName(channel))
+                }
             }
-            ChannelRow(channel, info, repo.isFavorite(channel.id), repo.displayName(channel))
-        }
-        channelAdapter.submit(rows)
-        // En-tête de la catégorie ouverte : son nom est au-dessus, son nombre
-        // exact de chaînes ici (le compteur du menu, lui, couvre toute la liste).
-        binding.liveEyebrow.text = when {
-            searchActive -> "● Recherche · ${countLabel(rows.size)}"
-            else -> "● En direct · ${countLabel(rows.size)}"
-        }
-        if (!homeTab) preview.ensure(list.firstOrNull())
-
-        // Sur l'accueil, l'état vide appartient à l'accueil : le rafraîchissement
-        // périodique de la liste TV ne doit pas faire surgir ce panneau par-dessus.
-        if (homeTab) return
-        if (rows.isEmpty()) {
-            binding.emptyPane.visibility = View.VISIBLE
-            binding.emptyTitle.text = getString(R.string.no_channels_filter)
-            binding.emptyText.text = ""
-            binding.emptyAction.visibility =
-                if (repo.hasChannels) View.GONE else View.VISIBLE
-        } else {
-            binding.emptyPane.visibility = View.GONE
+            if (!isActive) return@launch
+            channelAdapter.submit(rows)
+            binding.liveEyebrow.text = when {
+                searchActive -> "● Recherche · ${countLabel(rows.size)}"
+                else -> "● En direct · ${countLabel(rows.size)}"
+            }
+            if (!homeTab) preview.ensure(list.firstOrNull())
+            if (homeTab) return@launch
+            if (rows.isEmpty()) {
+                binding.emptyPane.visibility = View.VISIBLE
+                binding.emptyTitle.text = noProgram
+                binding.emptyText.text = ""
+                binding.emptyAction.visibility =
+                    if (repo.hasChannels) View.GONE else View.VISIBLE
+            } else {
+                binding.emptyPane.visibility = View.GONE
+            }
         }
     }
 

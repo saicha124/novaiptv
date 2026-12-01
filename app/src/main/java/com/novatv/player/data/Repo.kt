@@ -165,6 +165,14 @@ class Repo(context: Context) {
     private val programsCache = java.util.concurrent.ConcurrentHashMap<String, List<Program>>()
 
     /**
+     * Index inverse des alias XMLTV : nom normalisé -> clé EPG. Évite le scan
+     * O(n) de [epgAliases] à chaque [programsFor] (cache manqué), qui figeait
+     * l'écran sur les portails à plusieurs milliers de chaînes.
+     */
+    @Volatile
+    private var aliasIndex: Map<String, String> = emptyMap()
+
+    /**
      * Incrémenté à chaque guide installé, même si le nombre de chaînes et la
      * taille du guide ne changent pas. Les écrans s'en servent pour invalider
      * leurs cache sans comparer tout le contenu.
@@ -174,6 +182,17 @@ class Repo(context: Context) {
     private fun replaceEpg(value: Map<String, List<Program>>, aliases: Map<String, List<String>> = emptyMap()) {
         epg = value
         if (aliases.isNotEmpty()) epgAliases = aliases
+        // Index des alias pour une recherche O(1) (exacte) au lieu d'un scan.
+        val index = LinkedHashMap<String, String>()
+        epgAliases.forEach { (key, names) ->
+            names.forEach { name ->
+                val normalized = normalizeName(name)
+                if (normalized.isNotEmpty() && !index.containsKey(normalized)) {
+                    index[normalized] = key
+                }
+            }
+        }
+        aliasIndex = index
         epgVersionCounter.incrementAndGet()
     }
 
@@ -1186,6 +1205,14 @@ class Repo(context: Context) {
 
     fun membersOfGroup(groupTitle: String): List<Channel> = visibleChannels().filter { it.group == groupTitle }
 
+    private fun programsCacheKey(channel: Channel): String {
+        // La source EPG affectée manuellement change le résultat : elle doit donc
+        // faire partie de la clé, sinon un cache périmé est servi après
+        // affectation d'une nouvelle source.
+        val assigned = store.channelEpg[channel.id].orEmpty()
+        return channel.id + "\u0001" + assigned
+    }
+
     fun programsFor(channel: Channel): List<Program> {
         val map = epg
         if (map.isEmpty()) return emptyList()
@@ -1193,7 +1220,8 @@ class Repo(context: Context) {
             programsCache.clear()
             programsCacheVersion = epgVersion
         }
-        programsCache[channel.id]?.let { cached ->
+        val cacheKey = programsCacheKey(channel)
+        programsCache[cacheKey]?.let { cached ->
             val offset = store.groupPref(channel.group).epgOffset
             if (offset == 0) return cached
             val shift = offset * 60_000L
@@ -1217,22 +1245,25 @@ class Repo(context: Context) {
             )
             programs = map[stripped]
         }
-        // Correspondance par alias XMLTV : le guide déclare des display-name pour
-        // chaque chaîne ; on cherche un alias qui matche le nom ou le groupe.
+        // Correspondance par alias XMLTV : index O(1) d'abord, puis repli par
+        // parcours pour les correspondances partielles (contains).
         if (programs == null && epgAliases.isNotEmpty()) {
             val channelName = normalizeName(channel.name)
             val channelGroup = normalizeName(channel.group)
-            val aliasKey = epgAliases.entries.firstOrNull { (_, names) ->
-                names.any { alias ->
-                    val n = normalizeName(alias)
-                    n == channelName || n.contains(channelName) || channelName.contains(n) ||
-                        (channelGroup.isNotBlank() && n.contains(channelGroup))
-                }
-            }?.key
+            var aliasKey: String? = aliasIndex[channelName]
+            if (aliasKey == null) {
+                aliasKey = epgAliases.entries.firstOrNull { (_, names) ->
+                    names.any { alias ->
+                        val n = normalizeName(alias)
+                        n == channelName || n.contains(channelName) || channelName.contains(n) ||
+                            (channelGroup.isNotBlank() && n.contains(channelGroup))
+                    }
+                }?.key
+            }
             if (aliasKey != null) programs = map[aliasKey] ?: map[aliasKey.lowercase(Locale.ROOT)]
         }
         val list = programs ?: return emptyList()
-        programsCache[channel.id] = list
+        programsCache[cacheKey] = list
 
         val offset = store.groupPref(channel.group).epgOffset
         if (offset == 0) return list
@@ -1307,13 +1338,24 @@ class Repo(context: Context) {
 
     fun nowNext(channel: Channel): Pair<Program?, Program?> {
         val now = System.currentTimeMillis()
-        val current = programAt(channel, now)
+        val programs = programsFor(channel)
+        // Recherche binaire du programme en cours (les programmes sont triés).
+        var current: Program? = null
+        var low = 0
+        var high = programs.size - 1
+        while (low <= high) {
+            val mid = (low + high) / 2
+            val program = programs[mid]
+            when {
+                now < program.start -> high = mid - 1
+                now >= program.stop -> low = mid + 1
+                else -> { current = program; break }
+            }
+        }
         if (current == null) {
-            val programs = programsFor(channel)
             val upcoming = programs.firstOrNull { it.start > now }
             return null to upcoming
         }
-        val programs = programsFor(channel)
         val index = programs.indexOfFirst { it.start == current.start && it.title == current.title }
         return current to programs.getOrNull(index + 1)
     }
