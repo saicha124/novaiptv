@@ -1,6 +1,6 @@
 {
-  "versionCode": 95,
-  "versionName": "2.12.3",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.3.apk",
-  "changelog": "2.12.3 : le chien de garde se réinitialise à STATE_READY (plus de relance après un buffering long) ; adaptation automatique aux appareils à mémoire limitée (Mi Box S et équivalents) : tampon renforcé (+30 s) et plafond 720p en qualité auto, pour mieux absorber les réseaux bridés et les fournisseurs IPTV saturés. Films/séries : reprise à la position ; direct : aucun seek."
+  "versionCode": 96,
+  "versionName": "2.12.4",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.4.apk",
+  "changelog": "2.12.4 : le mode appareil à mémoire limitée devient un réglage utilisateur (et reste auto-détecté pour la Mi Box S) au lieu d'un seuil RAM large ; nouvel écran de recherche dédié avec historique (15 termes), suggestions, onglets Chaînes/Films/Séries avec compteurs, grilles de résultats. Correction du chien de garde à STATE_READY conservée."
 }

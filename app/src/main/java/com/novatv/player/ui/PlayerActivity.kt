@@ -1508,11 +1508,17 @@ class PlayerActivity : AppCompatActivity() {
      * le tampon et la qualité pour réduire les coupures sur réseaux bridés.
      */
     private fun isLowEndDevice(): Boolean {
-        val am = getSystemService(ACTIVITY_SERVICE) as? ActivityManager ?: return false
-        val info = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(info)
-        // totalMem est en octets ; seuil à 3 Go pour couvrir les box 2 Go.
-        return info.totalMem < 3L * 1024L * 1024L * 1024L
+        // Réglage explicite de l'utilisateur.
+        if (repo.store.lowEndMode) return true
+        // Détection ciblée de la Mi Box S (1re génération) et équivalents.
+        val model = (android.os.Build.MODEL ?: "").lowercase()
+        val device = (android.os.Build.DEVICE ?: "").lowercase()
+        if (model.contains("mibox") || model.contains("mi box") ||
+            device.contains("mibox") || device.contains("miboxs")
+        ) {
+            return true
+        }
+        return false
     }
 
     /** Heures chargées : 18 h à minuit (inclus 18, exclus 00). */

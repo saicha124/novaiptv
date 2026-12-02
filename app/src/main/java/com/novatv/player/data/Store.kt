@@ -845,6 +845,16 @@ class Store(context: Context) {
         get() = bool("eveningMode", false)
         set(value) = putBool("eveningMode", value)
 
+    /** Mode appareil à mémoire limitée (Mi Box S et équivalents) : tampon renforcé et plafond 720p. */
+    var lowEndMode: Boolean
+        get() = bool("lowEndMode", false)
+        set(value) = putBool("lowEndMode", value)
+
+    /** Historique de recherche (jusqu'à 15 termes, séparés par \u001F). */
+    var searchHistory: List<String>
+        get() = str("searchHistory", "").split('\u001F').filter { it.isNotBlank() }.take(15)
+        set(value) = putStr("searchHistory", value.take(15).joinToString("\u001F"))
+
     /** Définition maximale du lecteur simple (pas du multi-écrans). */
     var videoQuality: Int
         get() = int("videoQuality", QUALITY_AUTO)

@@ -1475,16 +1475,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSearch() {
-        showLive()
-        binding.groupPane.visibility = View.VISIBLE
-        binding.emptyPane.visibility = View.GONE
-        searchActive = true
-        baseList = repo.visibleChannels()
-        binding.searchBox.visibility = View.VISIBLE
-        binding.listTitle.visibility = View.GONE
-        binding.searchInput.setText("")
-        binding.searchInput.requestFocus()
-        applySearch("")
+        startActivity(Intent(this, SearchActivity::class.java))
     }
 
     private fun hideSearch() {
