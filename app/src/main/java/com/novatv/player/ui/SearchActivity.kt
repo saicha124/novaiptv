@@ -143,9 +143,7 @@ class SearchActivity : AppCompatActivity() {
         }
 
         if (!repo.loaded) repo.loadFromCache()
-        // Force le rechargement si les données sont encore vides (cache corrompu ou
-        // premier lancement). On attend la fin avant d'afficher pour que la
-        // recherche dispose déjà des chaînes.
+        // Force le rechargement si les données sont encore vides (cache corrompu).
         if (repo.allChannelsRaw().isEmpty() && repo.store.hasSource) {
             lifecycleScope.launch {
                 runCatching { repo.refresh(includeEpg = false) }
@@ -153,7 +151,7 @@ class SearchActivity : AppCompatActivity() {
             }
         }
         TimingLog.log(
-            "SearchActivity: onCreate channels=${repo.visibleChannels().size} " +
+            "SearchActivity: onCreate channels=${repo.allChannelsRaw().size} " +
                 "playlists=${repo.store.playlists.size} active=${repo.store.activePlaylistId.ifBlank { "(aucune)" }}"
         )
         binding.searchInput.requestFocus()
@@ -181,196 +179,84 @@ class SearchActivity : AppCompatActivity() {
         selectedSource = null
     }
 
-    private fun loadSourceCatalogs(
-        pl: PlaylistConfig?,
-        active: Boolean,
-        activeChannels: List<Channel>
-    ): Triple<List<Channel>, List<VodItem>, List<VodItem>> {
-        return if (active) {
-            Triple(
-                activeChannels.ifEmpty { repo.allChannelsRaw().ifEmpty { repo.store.loadChannels() } },
-                (activeMovieCatalog ?: emptyList()).ifEmpty { repo.store.loadVod(VodItem.KIND_MOVIE) },
-                (activeSeriesCatalog ?: emptyList()).ifEmpty { repo.store.loadVod(VodItem.KIND_SERIES) }
-            )
-        } else {
-            val ch = repo.store.loadChannelsForPlaylist(pl!!.id)
-                .ifEmpty { repo.allChannelsRaw().ifEmpty { repo.store.loadChannels() } }
-            val mv = repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pl.id)
-                .ifEmpty { repo.store.loadVod(VodItem.KIND_MOVIE) }
-            val sr = repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pl.id)
-                .ifEmpty { repo.store.loadVod(VodItem.KIND_SERIES) }
-            Triple(ch, mv, sr)
-        }
-    }
-
     private fun startSearch() {
         searchJob?.cancel()
         loading = true
         clearHits()
         render()
-        searchJob = lifecycleScope.launch {
-            val q = query.trim().lowercase()
-            if (q.isBlank()) {
-                loading = false
-                clearHits()
-                render()
-                return@launch
-            }
-            val nq = normalizeName(q)
-            try {
-                withContext(Dispatchers.IO) {
-                    // Si les données ne sont pas encore en mémoire (premier lancement,
-                    // retour de profil…), on les charge depuis le cache disque, puis,
-                    // si besoin, on force un rechargement réseau pour ne pas
-                    // chercher dans le vide.
-                    if (repo.allChannelsRaw().isEmpty() && repo.store.hasSource) {
-                        runCatching { repo.refresh(includeEpg = false) }
-                    }
-                    repo.loadFromCache()
-
-                    // Catalogues actifs chargés une seule fois (réessai si vide)
-                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty())
-                        activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE)
-                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty()) {
-                        val pid = repo.store.activePlaylistId.ifBlank { "default" }
-                        activeMovieCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pid)
-                    }
-                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty()) {
-                        val merged = ArrayList<VodItem>()
-                        if (repo.store.playlists.isEmpty()) {
-                            merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, ""))
-                        } else {
-                            for (pl in repo.store.playlists) {
-                                merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pl.id))
-                            }
-                        }
-                        if (merged.isNotEmpty()) activeMovieCatalog = merged.distinctBy { it.id }
-                    }
-                    // Dernier recours : rechargement réseau si le cache est vide.
-                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty()) {
-                        runCatching { activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE, force = true) }
-                    }
-
-                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty())
-                        activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES)
-                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty()) {
-                        val pid = repo.store.activePlaylistId.ifBlank { "default" }
-                        activeSeriesCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pid)
-                    }
-                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty()) {
-                        val merged = ArrayList<VodItem>()
-                        if (repo.store.playlists.isEmpty()) {
-                            merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, ""))
-                        } else {
-                            for (pl in repo.store.playlists) {
-                                merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pl.id))
-                            }
-                        }
-                        if (merged.isNotEmpty()) activeSeriesCatalog = merged.distinctBy { it.id }
-                    }
-                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty()) {
-                        runCatching { activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES, force = true) }
-                    }
-
-                    var activeChannels = repo.allChannelsRaw()
-                    if (activeChannels.isEmpty()) activeChannels = repo.store.loadChannels()
-                    val hidden = repo.store.hiddenChannels
-                    val hideAdult = repo.store.hideAdult
-                    activeChannels = activeChannels.filterNot { ch ->
-                        hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
-                    }
-                    if (activeChannels.isEmpty() && repo.store.playlists.isNotEmpty()) {
-                        val pid = repo.store.activePlaylistId.ifBlank { repo.store.playlists.first().id }
-                        activeChannels = repo.store.loadChannelsForPlaylist(pid)
-                    }
-                    if (activeChannels.isEmpty()) {
-                        val merged = ArrayList<Channel>()
-                        if (repo.store.playlists.isEmpty()) {
-                            merged.addAll(repo.store.loadChannelsForPlaylist(""))
-                        } else {
-                            for (pl in repo.store.playlists) {
-                                merged.addAll(repo.store.loadChannelsForPlaylist(pl.id))
-                            }
-                        }
-                        if (merged.isNotEmpty()) activeChannels = merged.distinctBy { it.id }
-                    }
-                    // Dernier recours réseau pour les chaînes.
-                    if (activeChannels.isEmpty() && repo.store.hasSource) {
-                        runCatching { repo.refresh(includeEpg = false) }
-                        activeChannels = repo.allChannelsRaw().filterNot { ch ->
-                            hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
-                        }
-                    }
-
-                    TimingLog.log(
-                        "SearchActivity: startSearch q=\"$q\" channels=${activeChannels.size} " +
-                            "movies=${activeMovieCatalog?.size ?: 0} series=${activeSeriesCatalog?.size ?: 0} " +
-                            "playlists=${repo.store.playlists.size}"
-                    )
-
-                    val playlists = repo.store.playlists
-                    val activeIdResolved = repo.store.activePlaylistId.ifBlank {
-                        playlists.firstOrNull()?.id.orEmpty()
-                    }
-                    val activeId = activeIdResolved.ifBlank { "default" }
-                    val activeName = repo.store.activePlaylist?.displayName()
-                        ?: playlists.firstOrNull()?.displayName() ?: "Source"
-                    val sources = if (playlists.isEmpty()) listOf<com.novatv.player.data.PlaylistConfig?>(null) else playlists
-
-                    for (pl in sources) {
-                        val isActiveSource = pl == null || pl.id == activeIdResolved
-                        val sid = if (isActiveSource) activeId else pl!!.id
-                        val sname = if (isActiveSource) activeName else pl!!.displayName()
-
-                        val (channels, movies, series) = loadSourceCatalogs(pl, isActiveSource, activeChannels)
-
-                        val chRes = channels.filter { ch ->
-                            val name = if (isActiveSource) repo.displayName(ch) else ch.name
-                            val original = ch.name
-                            name.lowercase().contains(q) ||
-                                original.lowercase().contains(q) ||
-                                normalizeName(name).contains(nq) ||
-                                normalizeName(original).contains(nq) ||
-                                normalizeName(ch.group).contains(nq)
-                        }.map { ch ->
-                            val title = if (isActiveSource) repo.displayName(ch) else ch.name
-                            ChannelRow(ch, ch.group, repo.isFavorite(ch.id), title)
-                        }
-                        val mvRes = movies.filter {
-                            it.name.lowercase().contains(q) ||
-                                normalizeName(it.name).contains(nq) ||
-                                normalizeName(it.category).contains(nq)
-                        }
-                        val srRes = series.filter {
-                            it.name.lowercase().contains(q) ||
-                                normalizeName(it.name).contains(nq) ||
-                                normalizeName(it.category).contains(nq)
-                        }
-
-                        TimingLog.log(
-                            "SearchActivity: source=\"$sname\" channels=${channels.size}->${chRes.size} " +
-                                "movies=${movies.size}->${mvRes.size} series=${series.size}->${srRes.size}"
-                        )
-
-                        if (chRes.isNotEmpty() || mvRes.isNotEmpty() || srRes.isNotEmpty()) {
-                            sourceIds.add(sid)
-                            sourceNames[sid] = sname
-                            channelHits[sid] = ArrayList(chRes)
-                            movieHits[sid] = ArrayList(mvRes)
-                            seriesHits[sid] = ArrayList(srRes)
-                        }
-                    }
-                }
-            } catch (t: Throwable) {
-                TimingLog.log("SearchActivity: erreur startSearch: ${t.message}")
-            }
-            // Historique
+        // Recherche SYNCHRONE sur les données déjà en mémoire (comme VodActivity),
+        // pour éviter les problèmes de timing des coroutines/IO qui laissaient la
+        // liste vide. On recharge le cache disque si rien n'est chargé.
+        if (!repo.loaded) repo.loadFromCache()
+        val q = query.trim().lowercase()
+        if (q.isBlank()) {
             loading = false
-            if (query.length >= 2) addToHistory(query)
-            val totalHits = channelHits.values.sumOf { it.size } + movieHits.values.sumOf { it.size } + seriesHits.values.sumOf { it.size }
-            TimingLog.log("SearchActivity: done totalHits=$totalHits sources=${sourceIds.size}")
+            clearHits()
             render()
+            return
         }
+        val nq = normalizeName(q)
+        try {
+            // Canaux : données en mémoire (mêmes que l'accueil).
+            val hidden = repo.store.hiddenChannels
+            val hideAdult = repo.store.hideAdult
+            val rawChannels = repo.visibleChannels().ifEmpty { repo.allChannelsRaw() }
+            val filteredChannels = rawChannels.filterNot { ch ->
+                hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
+            }
+            val chRes = filteredChannels.filter { ch ->
+                val name = repo.displayName(ch)
+                name.lowercase().contains(q) ||
+                    ch.name.lowercase().contains(q) ||
+                    normalizeName(name).contains(nq) ||
+                    normalizeName(ch.name).contains(nq) ||
+                    normalizeName(ch.group).contains(nq)
+            }.map { ch ->
+                ChannelRow(ch, ch.group, repo.isFavorite(ch.id), repo.displayName(ch))
+            }
+
+            // Films / séries : cache disque (comme VodActivity).
+            val mvCatalog = repo.cachedVod(VodItem.KIND_MOVIE).ifEmpty {
+                repo.store.loadVod(VodItem.KIND_MOVIE)
+            }
+            val srCatalog = repo.cachedVod(VodItem.KIND_SERIES).ifEmpty {
+                repo.store.loadVod(VodItem.KIND_SERIES)
+            }
+            val mvRes = mvCatalog.filter {
+                it.name.lowercase().contains(q) ||
+                    normalizeName(it.name).contains(nq) ||
+                    normalizeName(it.category).contains(nq)
+            }
+            val srRes = srCatalog.filter {
+                it.name.lowercase().contains(q) ||
+                    normalizeName(it.name).contains(nq) ||
+                    normalizeName(it.category).contains(nq)
+            }
+
+            TimingLog.log(
+                "SearchActivity: sync q=\"$q\" channels=${filteredChannels.size}->${chRes.size} " +
+                    "movies=${mvCatalog.size}->${mvRes.size} series=${srCatalog.size}->${srRes.size}"
+            )
+
+            // Regrouper sous une source unique.
+            sourceIds.clear(); sourceNames.clear(); channelHits.clear(); movieHits.clear(); seriesHits.clear()
+            if (chRes.isNotEmpty() || mvRes.isNotEmpty() || srRes.isNotEmpty()) {
+                val sid = repo.store.activePlaylistId.ifBlank { "default" }
+                val sname = repo.store.activePlaylist?.displayName() ?: "Source"
+                sourceIds.add(sid)
+                sourceNames[sid] = sname
+                channelHits[sid] = ArrayList(chRes)
+                movieHits[sid] = ArrayList(mvRes)
+                seriesHits[sid] = ArrayList(srRes)
+            }
+        } catch (t: Throwable) {
+            TimingLog.log("SearchActivity: erreur startSearch: ${t.message}")
+        }
+        loading = false
+        if (query.length >= 2) addToHistory(query)
+        val totalHits = channelHits.values.sumOf { it.size } + movieHits.values.sumOf { it.size } + seriesHits.values.sumOf { it.size }
+        TimingLog.log("SearchActivity: done totalHits=$totalHits sources=${sourceIds.size}")
+        render()
     }
 
     private fun addToHistory(term: String) {
@@ -459,14 +345,13 @@ class SearchActivity : AppCompatActivity() {
                 "Aucun résultat pour \"$query\"\n\n" +
                     "Données disponibles :\n" +
                     "• chaînes : ${repo.allChannelsRaw().size}\n" +
-                    "• films : ${activeMovieCatalog?.size ?: 0}\n" +
-                    "• séries : ${activeSeriesCatalog?.size ?: 0}\n" +
+                    "• films : ${repo.cachedVod(VodItem.KIND_MOVIE).size}\n" +
+                    "• séries : ${repo.cachedVod(VodItem.KIND_SERIES).size}\n" +
                     "• playlists : ${repo.store.playlists.size}\n\n" +
                     "Essayez un mot plus court ou vérifiez l'orthographe."
         } else {
             binding.emptyState.text = "Aucun résultat pour cette recherche"
         }
-        // Masquer les rails/grilles déjà gérés ; rien de plus.
 
         // Suggestions
         val suggestions = (chAll.map { it.title } + mvAll.map { it.name } + srAll.map { it.name })
