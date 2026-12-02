@@ -188,14 +188,17 @@ class SearchActivity : AppCompatActivity() {
     ): Triple<List<Channel>, List<VodItem>, List<VodItem>> {
         return if (active) {
             Triple(
-                activeChannels.ifEmpty { repo.store.loadChannels() },
-                activeMovieCatalog ?: emptyList(),
-                activeSeriesCatalog ?: emptyList()
+                activeChannels.ifEmpty { repo.allChannelsRaw().ifEmpty { repo.store.loadChannels() } },
+                (activeMovieCatalog ?: emptyList()).ifEmpty { repo.store.loadVod(VodItem.KIND_MOVIE) },
+                (activeSeriesCatalog ?: emptyList()).ifEmpty { repo.store.loadVod(VodItem.KIND_SERIES) }
             )
         } else {
-            val ch = repo.store.loadChannelsForPlaylist(pl!!.id).ifEmpty { repo.store.loadChannels() }
-            val mv = repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pl.id).ifEmpty { repo.store.loadVod(VodItem.KIND_MOVIE) }
-            val sr = repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pl.id).ifEmpty { repo.store.loadVod(VodItem.KIND_SERIES) }
+            val ch = repo.store.loadChannelsForPlaylist(pl!!.id)
+                .ifEmpty { repo.allChannelsRaw().ifEmpty { repo.store.loadChannels() } }
+            val mv = repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pl.id)
+                .ifEmpty { repo.store.loadVod(VodItem.KIND_MOVIE) }
+            val sr = repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pl.id)
+                .ifEmpty { repo.store.loadVod(VodItem.KIND_SERIES) }
             Triple(ch, mv, sr)
         }
     }
@@ -305,14 +308,17 @@ class SearchActivity : AppCompatActivity() {
                             "playlists=${repo.store.playlists.size}"
                     )
 
-                    val activeId = repo.store.activePlaylistId.ifBlank { "default" }
-                    val activeName = repo.store.activePlaylist?.displayName() ?: "Source"
-
                     val playlists = repo.store.playlists
+                    val activeIdResolved = repo.store.activePlaylistId.ifBlank {
+                        playlists.firstOrNull()?.id.orEmpty()
+                    }
+                    val activeId = activeIdResolved.ifBlank { "default" }
+                    val activeName = repo.store.activePlaylist?.displayName()
+                        ?: playlists.firstOrNull()?.displayName() ?: "Source"
                     val sources = if (playlists.isEmpty()) listOf<com.novatv.player.data.PlaylistConfig?>(null) else playlists
 
                     for (pl in sources) {
-                        val isActiveSource = pl == null || pl.id == repo.store.activePlaylistId
+                        val isActiveSource = pl == null || pl.id == activeIdResolved
                         val sid = if (isActiveSource) activeId else pl!!.id
                         val sname = if (isActiveSource) activeName else pl!!.displayName()
 

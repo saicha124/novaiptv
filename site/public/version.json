@@ -1,6 +1,6 @@
 {
-  "versionCode": 104,
-  "versionName": "2.13.6",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.6.apk",
-  "changelog": "2.13.6 : recherche vraiment fonctionnelle — chargement forcé des chaînes/VOD depuis le cache et le réseau si vide, correspondance sur le nom original et le nom affiché, fallback tous playlists, diagnostics étendus ; résultats conservés pendant la saisie pour éviter l'écran vide."
+  "versionCode": 105,
+  "versionName": "2.13.7",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.7.apk",
+  "changelog": "2.13.7 : recherche robuste pour configurations multi-sources (détection de la source active, repli sur le cache global), filtre sur le nom original et le nom affiché, chargement forcé des données ; diagnostics étendus."
 }
