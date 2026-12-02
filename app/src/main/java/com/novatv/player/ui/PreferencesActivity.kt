@@ -273,7 +273,7 @@ class PreferencesActivity : AppCompatActivity() {
                 "Décodeur vidéo : ${DecoderSelector.label(store.videoDecoder)}",
                 "Décodeur audio : ${DecoderSelector.label(store.audioDecoder)}",
                 "Mode appareil basse mémoire : ${if (store.lowEndMode) "oui" else "non"}",
-                "Cache VOD (800 Mo) : ${if (store.vodCache) "oui" else "non"}",
+                "Cache VOD (2 Go) : ${if (store.vodCache) "oui" else "non"}",
                 "Vider le cache VOD : ${formatBytes(VodCache.size(this))} utilisés"
             ),
             0
@@ -401,7 +401,7 @@ class PreferencesActivity : AppCompatActivity() {
                     store.vodCache = !store.vodCache
                     Toast.makeText(
                         this,
-                        if (store.vodCache) "Les films seront mis en cache (800 Mo)"
+                        if (store.vodCache) "Les films seront mis en cache (2 Go)"
                         else "Plus de cache disque pour les films",
                         Toast.LENGTH_SHORT
                     ).show()

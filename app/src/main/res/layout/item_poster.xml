@@ -6,6 +6,7 @@
     android:background="@drawable/bg_card_selector"
     android:clickable="true"
     android:clipToOutline="true"
+    android:elevation="4dp"
     android:focusable="true"
     android:focusableInTouchMode="true"
     android:padding="4dp">

@@ -17,8 +17,10 @@ import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
 import com.novatv.player.ui.adapter.SeasonShelfAdapter
+import com.novatv.player.util.VodCache
 import com.novatv.player.util.detectLanguage
 import com.novatv.player.util.openExternalPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class VodDetailActivity : AppCompatActivity() {
@@ -143,6 +145,17 @@ class VodDetailActivity : AppCompatActivity() {
         } else {
             binding.seasonList.visibility = View.GONE
             binding.btnPlay.requestFocus()
+        }
+        // Préchargement des premiers mégaoctets pour démarrer sans délai.
+        lifecycleScope.launch(Dispatchers.IO) {
+            val current = item ?: return@launch
+            val url = if (seasons.isNotEmpty()) {
+                val target = seasons.flatMap { it.episodes }.firstOrNull()
+                if (target != null) repo.episodeUrl(target) else repo.vodUrl(current)
+            } else {
+                repo.vodUrl(current)
+            }
+            VodCache.prefetch(this@VodDetailActivity, url)
         }
     }
 

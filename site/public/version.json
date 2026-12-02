@@ -1,6 +1,6 @@
 {
-  "versionCode": 118,
-  "versionName": "2.13.20",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.20.apk",
-  "changelog": "2.13.20 : null-safety VodItem étendue, repli multi-portail dans refresh, diagnostic soirée enrichi, focus D-pad blanc 3 dp, badges langue dans l'accueil, scoring Levenshtein avancé (tolérance aux fautes)."
+  "versionCode": 119,
+  "versionName": "2.13.21",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.21.apk",
+  "changelog": "2.13.21 : cache VOD étendu à 2 Go avec préchargement des premiers mégaoctets à l'ouverture d'une fiche, finition visuelle des vignettes (élévation, focus)."
 }
