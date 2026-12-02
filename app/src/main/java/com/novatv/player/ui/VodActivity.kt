@@ -146,7 +146,7 @@ class VodActivity : AppCompatActivity() {
             // catégories du catalogue déjà en cache pour ne pas laisser l'écran vide.
             if (categories.isEmpty()) {
                 val cached = repo.store.loadVod(kind)
-                val derived = cached.map { it.category }.filter { it.isNotBlank() }.distinct().sorted()
+                val derived = cached.map { it.category.orEmpty() }.filter { it.isNotBlank() }.distinct().sorted()
                 if (derived.isNotEmpty()) {
                     categories = derived.map { VodCategory(it, it) }
                     TimingLog.log("VodActivity: categories derived from cache = ${categories.size}")
@@ -332,7 +332,7 @@ class VodActivity : AppCompatActivity() {
                 }
                 if (!isActive) return@launch
                 list.forEach { item ->
-                    if (normalizeName(item.name).contains(needle)) found[item.id] = item
+                    if (normalizeName(item.name.orEmpty()).contains(needle)) found[item.id] = item
                 }
                 searchScanned++
                 searchResults = found.values.toList()

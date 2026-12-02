@@ -1004,7 +1004,7 @@ class Store(context: Context) {
         get() {
             val list: List<VodItem> = readList("vodRecent", emptyList())
             return if (hideAdult) {
-                list.filterNot { Adult.matches(it.name, it.category) }
+                list.filterNot { Adult.matches(it.name.orEmpty(), it.category.orEmpty()) }
             } else {
                 list
             }
@@ -1126,7 +1126,7 @@ class Store(context: Context) {
                 if (seen.add(item.id)) result.add(item)
             }
         }
-        return if (hideAdult) result.filterNot { Adult.matches(it.name, it.category) } else result
+        return if (hideAdult) result.filterNot { Adult.matches(it.name.orEmpty(), it.category.orEmpty()) } else result
     }
 
     /**
@@ -1183,7 +1183,7 @@ class Store(context: Context) {
 
     /** Le cache disque ne doit jamais ressortir de titre adulte quand l'option est active. */
     private fun List<VodItem>.filterVisibleVod(): List<VodItem> =
-        if (!hideAdult) this else filterNot { Adult.matches(it.name, it.category) }
+        if (!hideAdult) this else filterNot { Adult.matches(it.name.orEmpty(), it.category.orEmpty()) }
 
     private fun categoryCacheFile(kind: String, genreId: String): String =
         cacheFile("vodcat_${kind}_${genreId.replace(Regex("[^A-Za-z0-9*_-]"), "_")}.json")

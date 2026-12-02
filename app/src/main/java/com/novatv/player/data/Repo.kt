@@ -463,14 +463,14 @@ class Repo(context: Context) {
 
     /** URL réellement lisible d'un film / d'une série Stalker. */
     suspend fun vodUrl(item: VodItem): String = withContext(Dispatchers.IO) {
-        if (store.sourceMode != Store.MODE_STALKER || item.cmd.isBlank()) {
-            return@withContext item.url
+        if (store.sourceMode != Store.MODE_STALKER || item.cmd.orEmpty().isBlank()) {
+            return@withContext item.url.orEmpty()
         }
         val session = runCatching { ensureStalker() }.getOrNull()
-            ?: return@withContext item.url
-        val link = runCatching { Stalker.vodLink(http, session, item.cmd) }.getOrNull()
+            ?: return@withContext item.url.orEmpty()
+        val link = runCatching { Stalker.vodLink(http, session, item.cmd.orEmpty()) }.getOrNull()
         link?.let { rememberStream(it) }
-        link?.url?.takeIf { it.isNotBlank() } ?: item.url
+        link?.url?.takeIf { it.isNotBlank() } ?: item.url.orEmpty()
     }
 
     /**
@@ -613,24 +613,51 @@ class Repo(context: Context) {
             store.clearVodCache()
             onStatus("Téléchargement de la playlist…")
 
-            val list = when (store.sourceMode) {
-                Store.MODE_STALKER -> Stalker.channels(http, ensureStalker()) { loaded, total ->
-                    onStatus(
-                        if (total > 0) "Chaînes… $loaded / $total" else "Chaînes… $loaded"
-                    )
+            // Repli multi-portail : si la playlist active échoue ou ne renvoie
+            // aucune chaîne, on essaie les autres playlists configurées avant
+            // d'abandonner. La première qui réussit devient la playlist active.
+            val candidates = if (store.playlists.isNotEmpty()) {
+                val active = store.activePlaylistId
+                store.playlists.sortedBy { if (it.id == active) 0 else 1 }
+            } else {
+                listOf(PlaylistConfig())
+            }
+            var list: List<Channel> = emptyList()
+            var lastThrowable: Throwable? = null
+            for (pl in candidates) {
+                if (pl.id.isNotBlank()) runCatching { store.activatePlaylist(pl.id) }
+                stalkerSession = null
+                val loaded = runCatching {
+                    when (store.sourceMode) {
+                        Store.MODE_STALKER -> Stalker.channels(http, ensureStalker()) { loaded, total ->
+                            onStatus(
+                                if (total > 0) "Chaînes… $loaded / $total" else "Chaînes… $loaded"
+                            )
+                        }
+                        Store.MODE_XTREAM -> Xtream.channels(
+                            http,
+                            store.xtreamHost,
+                            store.xtreamUser,
+                            store.xtreamPass
+                        )
+                        else -> {
+                            val url = store.playlistUrl.trim()
+                            if (url.isEmpty()) error("Aucune URL de playlist configurée")
+                            M3u.parse(M3u.read(appContext, http, url), url)
+                        }
+                    }
                 }
-                Store.MODE_XTREAM -> Xtream.channels(
-                    http,
-                    store.xtreamHost,
-                    store.xtreamUser,
-                    store.xtreamPass
-                )
-                else -> {
-                    val url = store.playlistUrl.trim()
-                    if (url.isEmpty()) error("Aucune URL de playlist configurée")
-                    M3u.parse(M3u.read(appContext, http, url), url)
+                if (loaded.isSuccess) {
+                    val v = loaded.getOrNull().orEmpty()
+                    if (v.isNotEmpty()) {
+                        list = v
+                        break
+                    }
+                } else {
+                    lastThrowable = loaded.exceptionOrNull()
                 }
             }
+            if (list.isEmpty() && lastThrowable != null) throw lastThrowable!!
             if (list.isEmpty()) error("La playlist ne contient aucune chaîne")
 
             channels = list
@@ -966,9 +993,9 @@ class Repo(context: Context) {
                 }
                 Store.MODE_STALKER -> {
                     val session = ensureStalker()
-                    val info = Stalker.vodDetails(http, session, item.id, item.kind)
+                    val info = Stalker.vodDetails(http, session, item.id, item.kind.orEmpty())
                         ?: fallbackDetails(item)
-                    val link = runCatching { Stalker.vodLink(http, session, item.cmd) }
+                    val link = runCatching { Stalker.vodLink(http, session, item.cmd.orEmpty()) }
                         .getOrNull()
                     link?.let { rememberStream(it) }
                     if (link == null || link.url.isBlank()) info else info.copy(url = link.url)
@@ -981,11 +1008,11 @@ class Repo(context: Context) {
     /** Sans fiche du portail : aucune description inventée, seulement les métadonnées. */
     private fun fallbackDetails(item: VodItem) = VodDetails(
         plot = "",
-        genre = item.category,
-        released = item.year,
-        rating = item.rating,
-        backdrop = item.poster,
-        url = item.url
+        genre = item.category.orEmpty(),
+        released = item.year.orEmpty(),
+        rating = item.rating.orEmpty(),
+        backdrop = item.poster.orEmpty(),
+        url = item.url.orEmpty()
     )
 
     private fun vodFromChannels(kind: String): List<VodItem> {
@@ -1023,7 +1050,7 @@ class Repo(context: Context) {
         val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
         if (named.isNotEmpty()) return@withContext named
         store.loadVod(VodItem.KIND_MOVIE)
-            .map { it.category }
+            .map { it.category.orEmpty() }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
@@ -1036,7 +1063,7 @@ class Repo(context: Context) {
         val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
         if (named.isNotEmpty()) return@withContext named
         store.loadVod(VodItem.KIND_SERIES)
-            .map { it.category }
+            .map { it.category.orEmpty() }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
@@ -1056,8 +1083,8 @@ class Repo(context: Context) {
             val all = loadVod(VodItem.KIND_SERIES)
             if (category.id == "*") return@withContext visibleVod(all)
             val scoped = all.filter {
-                it.category.equals(category.name, true) ||
-                    it.category.equals(category.id, true)
+                it.category.orEmpty().equals(category.name, true) ||
+                    it.category.orEmpty().equals(category.id, true)
             }
             visibleVod(scoped)
         }
@@ -1081,8 +1108,8 @@ class Repo(context: Context) {
             // catégorie vide ne doit pas afficher tout le catalogue sous son nom.
             if (category.id == "*") return@withContext visibleVod(all)
             val scoped = all.filter {
-                it.category.equals(category.name, true) ||
-                    it.category.equals(category.id, true)
+                it.category.orEmpty().equals(category.name, true) ||
+                    it.category.orEmpty().equals(category.id, true)
             }
             visibleVod(scoped)
         }
@@ -1118,7 +1145,7 @@ class Repo(context: Context) {
     private fun visibleVod(list: List<VodItem>): List<VodItem> {
         val fixed = completeVodImages(list)
         return if (!store.hideAdult) fixed
-        else fixed.filterNot { Adult.matches(it.name, it.category) }
+        else fixed.filterNot { Adult.matches(it.name.orEmpty(), it.category.orEmpty()) }
     }
 
     /**
@@ -1134,8 +1161,8 @@ class Repo(context: Context) {
     /** Même réparation pour les affiches du catalogue. */
     private fun completeVodImages(list: List<VodItem>): List<VodItem> {
         val base = imageBase() ?: return list
-        if (list.none { it.poster.isNotBlank() && !it.poster.startsWith("http", true) }) return list
-        return list.map { it.copy(poster = ImageUrls.absolute(it.poster, base)) }
+        if (list.none { it.poster.orEmpty().isNotBlank() && !it.poster.orEmpty().startsWith("http", true) }) return list
+        return list.map { it.copy(poster = ImageUrls.absolute(it.poster.orEmpty(), base)) }
     }
 
     fun groups(visible: List<Channel> = visibleChannels()): List<GroupItem> {

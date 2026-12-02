@@ -871,7 +871,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Film en français : marqueur VF, VOSTFR, FRENCH ou FRANÇAIS dans le titre ou la catégorie. */
     private fun isFrench(item: VodItem): Boolean =
-        FRENCH_MARK.containsMatchIn(item.name) || FRENCH_MARK.containsMatchIn(item.category)
+        FRENCH_MARK.containsMatchIn(item.name.orEmpty()) || FRENCH_MARK.containsMatchIn(item.category.orEmpty())
 
     /** Films en français ; un portail qui ne marque aucune langue garde tout son catalogue. */
     private fun frenchFilms(items: List<VodItem>): List<VodItem> =
@@ -880,7 +880,7 @@ class MainActivity : AppCompatActivity() {
     /** Année d'un titre, qu'elle soit un millésime ou une date d'ajout du portail. */
     private fun vodYear(item: VodItem): Int =
         Regex("(?:19|20)\\d{2}")
-            .find(item.year)
+            .find(item.year.orEmpty())
             ?.value
             ?.toIntOrNull()
             ?: 0
@@ -1048,16 +1048,16 @@ class MainActivity : AppCompatActivity() {
      */
     private fun refreshFeatured(movies: List<VodItem>) {
         if (featuredFilm == null) {
-            val pool = movies.filter { it.kind == VodItem.KIND_MOVIE }
+            val pool = movies.filter { it.kind.orEmpty() == VodItem.KIND_MOVIE }
             if (pool.isEmpty()) return
             val last = repo.store.featuredFilmId
             val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val ranked = pool
-                .filter { it.poster.isNotBlank() }
+                .filter { it.poster.orEmpty().isNotBlank() }
                 .ifEmpty { pool }
                 .sortedWith(
                     compareByDescending<VodItem> { vodYear(it) == currentYear }
-                        .thenByDescending { ratingValue(it.rating) }
+                        .thenByDescending { ratingValue(it.rating.orEmpty()) }
                         .thenByDescending { vodYear(it) }
                 )
             val pick = ranked.firstOrNull { it.id != last } ?: ranked.first()
@@ -1114,12 +1114,13 @@ class MainActivity : AppCompatActivity() {
         val meta = if (position > 0L) {
             "Reprendre à ${formatDuration(position)}"
         } else {
-            val kind = if (item.kind == VodItem.KIND_SERIES) "Série" else "Film"
-            listOf(item.year, item.rating, kind)
+            val kind = if (item.kind.orEmpty() == VodItem.KIND_SERIES) "Série" else "Film"
+            val lang = item.language.orEmpty().ifBlank { com.novatv.player.util.detectLanguage(item.name.orEmpty() + " " + item.category.orEmpty()) }
+            listOf(lang, item.year.orEmpty(), item.rating.orEmpty(), kind)
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
         }
-        return HomeCard(title = item.name, meta = meta, image = item.poster, vod = item)
+        return HomeCard(title = item.name.orEmpty(), meta = meta, image = item.poster.orEmpty(), vod = item)
     }
 
     private fun loadData() {

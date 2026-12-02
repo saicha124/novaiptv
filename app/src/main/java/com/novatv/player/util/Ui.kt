@@ -183,10 +183,15 @@ fun highlightMatch(text: String, query: String, color: Int = 0xFFFF3355.toInt())
  */
 fun searchScore(name: String, nq: String): Int {
     val nn = normalizeName(name)
+    // Tolérance avancée : correspondance au début d'un mot (pas seulement du titre),
+    // et distance de Levenshtein normalisée (accents déjà retirés par normalizeName).
+    val wordStart = nq.isNotBlank() && nn.split(Regex("[^a-z0-9]+")).any { it.startsWith(nq) }
+    val fuzzy = nq.length >= 3 && levenshtein(nn, nq) <= (if (nq.length >= 6) 2 else 1)
     return when {
         nq.isNotBlank() && nn.startsWith(nq) -> 0
+        nq.isNotBlank() && wordStart -> 0
         nq.isNotBlank() && nn.contains(nq) -> 1
-        nq.length >= 4 && levenshtein(nn, nq) <= 2 -> 2
+        nq.isNotBlank() && fuzzy -> 2
         else -> 3
     }
 }

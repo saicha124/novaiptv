@@ -43,15 +43,15 @@ data class VodCategory(
 data class VodItem(
     val id: String,
     val name: String,
-    val poster: String = "",
-    val category: String = "",
-    val kind: String = KIND_MOVIE,
-    val rating: String = "",
-    val year: String = "",
+    val poster: String? = null,
+    val category: String? = null,
+    val kind: String? = null,
+    val rating: String? = null,
+    val year: String? = null,
     val language: String? = null,
-    val ext: String = "mp4",
-    val url: String = "",
-    val cmd: String = ""
+    val ext: String? = null,
+    val url: String? = null,
+    val cmd: String? = null
 ) : Serializable {
     companion object {
         const val KIND_MOVIE = "movie"

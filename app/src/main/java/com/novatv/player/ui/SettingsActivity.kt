@@ -141,7 +141,17 @@ class SettingsActivity : AppCompatActivity() {
     private fun exportLog() {
         binding.statusText.text = "Export du journal…"
         lifecycleScope.launch {
-            val header = TimingLog.header(this@SettingsActivity, repo.channelCount)
+            val header = buildString {
+                append(TimingLog.header(this@SettingsActivity, repo.channelCount)).append('\n')
+                append("--- diagnostic soirée ---\n")
+                append("sourceMode=${repo.store.sourceMode}\n")
+                append("activePlaylist=${repo.store.activePlaylistId.ifBlank { "(aucune)" }}\n")
+                append("playlists=${repo.store.playlists.size}\n")
+                append("lastError=${repo.lastError ?: "(aucune)"}\n")
+                append("hasChannels=${repo.hasChannels} channelCount=${repo.channelCount}\n")
+                append("hideAdult=${repo.store.hideAdult} lockAdult=${repo.store.lockAdult}\n")
+                append("vodRecent=${repo.store.vodRecent.size} favorites=${repo.store.favoriteVod.size}\n")
+            }
             val export = withContext(Dispatchers.IO) {
                 TimingLog.export(this@SettingsActivity, header)
             }

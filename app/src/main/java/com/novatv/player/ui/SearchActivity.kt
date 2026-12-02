@@ -439,8 +439,8 @@ class SearchActivity : AppCompatActivity() {
             return (starts + contains).distinct().take(20)
         }
         val chSug = ranked(currentChannelHits.map { it.title })
-        val mvSug = ranked(currentMovieHits.map { it.name })
-        val srSug = ranked(currentSeriesHits.map { it.name })
+        val mvSug = ranked(currentMovieHits.map { it.name.orEmpty() })
+        val srSug = ranked(currentSeriesHits.map { it.name.orEmpty() })
         // Entrelacement pour diversifier les 6 suggestions.
         val suggestions = mutableListOf<String>()
         val maxLen = maxOf(chSug.size, mvSug.size, srSug.size)

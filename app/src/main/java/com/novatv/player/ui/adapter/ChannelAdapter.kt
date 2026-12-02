@@ -163,7 +163,7 @@ class ChannelAdapter(
     }
 
     private fun loadLogo(view: android.widget.ImageView, channel: Channel) {
-        view.load(channel.logo.takeIf { it.isNotBlank() }) {
+        view.load(channel.logo.orEmpty().takeIf { it.isNotBlank() }) {
             placeholder(R.drawable.bg_logo)
             error(R.drawable.bg_logo)
             crossfade(false)

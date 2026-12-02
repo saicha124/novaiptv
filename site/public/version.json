@@ -1,6 +1,6 @@
 {
-  "versionCode": 117,
-  "versionName": "2.13.19",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.19.apk",
-  "changelog": "2.13.19 : correction crash NullPointerException dans PosterAdapter/VodDetailActivity (champ language nullable pour anciens caches Gson) + null-safety des champs VodItem dans les adapters."
+  "versionCode": 118,
+  "versionName": "2.13.20",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.20.apk",
+  "changelog": "2.13.20 : null-safety VodItem étendue, repli multi-portail dans refresh, diagnostic soirée enrichi, focus D-pad blanc 3 dp, badges langue dans l'accueil, scoring Levenshtein avancé (tolérance aux fautes)."
 }

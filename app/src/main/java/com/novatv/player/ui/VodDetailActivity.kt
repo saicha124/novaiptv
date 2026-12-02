@@ -50,7 +50,7 @@ class VodDetailActivity : AppCompatActivity() {
 
         binding.title.text = selected.name.orEmpty()
         val lang = selected.language.orEmpty().ifBlank { detectLanguage(selected.name.orEmpty() + " " + selected.category.orEmpty()) }
-        binding.meta.text = listOf(lang, selected.year, selected.rating, selected.category)
+        binding.meta.text = listOf(lang, selected.year.orEmpty(), selected.rating.orEmpty(), selected.category.orEmpty())
             .filter { it.isNotBlank() }
             .joinToString(" · ")
         binding.backdrop.load(selected.poster.orEmpty().takeIf { it.isNotBlank() }) {
