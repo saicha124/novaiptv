@@ -174,5 +174,8 @@ object Backup {
         }
 
         temp.delete()
+        // Les préférences ont été réécrites hors du Store : ses caches mémoire
+        // doivent être vidés, sinon l'application garderait les anciennes données.
+        Store.invalidateCaches()
     }
 }

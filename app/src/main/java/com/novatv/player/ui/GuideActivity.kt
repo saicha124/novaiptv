@@ -4,8 +4,12 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.novatv.player.App
@@ -20,12 +24,19 @@ import com.novatv.player.ui.adapter.ScrollSync
 import com.novatv.player.ui.adapter.TimeAdapter
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 
 /**
  * Guide TV : le tableau des chaînes groupées par catégorie, avec leur programme.
- * L'écran s'ouvre directement (plus de choix de catégorie préalable).
+ * L'écran s'ouvre sur « Toutes », puis chaque pastille de catégorie filtre la
+ * grille. Le tableau est construit hors du fil principal : l'écran s'affiche
+ * immédiatement, même sur un portail à plusieurs milliers de chaînes.
  */
 class GuideActivity : AppCompatActivity() {
 
@@ -46,6 +57,16 @@ class GuideActivity : AppCompatActivity() {
     private var groupKey = "all"
     private lateinit var guideAdapter: GuideAdapter
 
+    /** Grille en cours de construction : une nouvelle demande annule l'ancienne. */
+    private var loadJob: Job? = null
+
+    /** Pastilles affichées, et leur empreinte pour ne pas les reconstruire. */
+    private var chips: List<Pair<String, String>> = emptyList()
+    private var chipsSignature = ""
+
+    /** Vrai dès que le focus a été posé une première fois sur la grille. */
+    private var focusedOnce = false
+
     private val clockTick = object : Runnable {
         override fun run() {
             binding.clock.text = formatClock(System.currentTimeMillis())
@@ -59,13 +80,10 @@ class GuideActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         groupKey = intent.getStringExtra(EXTRA_GROUP) ?: "all"
-        val entries = buildEntries(groupKey)
-        if (entries.none { it is GuideEntry.Row }) {
-            binding.emptyText.visibility = View.VISIBLE
-            binding.rowList.visibility = View.GONE
-            binding.timeList.visibility = View.GONE
-            return
-        }
+        binding.guideDate.text = SimpleDateFormat("EEEE d MMMM", Locale.FRENCH)
+            .format(System.currentTimeMillis())
+            .replaceFirstChar { it.titlecase(Locale.FRENCH) }
+        binding.clock.text = formatClock(System.currentTimeMillis())
 
         val startMs = alignedStart()
         val density = resources.displayMetrics.density
@@ -82,7 +100,6 @@ class GuideActivity : AppCompatActivity() {
         scrollSync.attach(binding.timeList)
 
         guideAdapter = GuideAdapter(
-            entries = entries,
             startMs = startMs,
             endMs = startMs + WINDOW_MS,
             pxPerMinute = pxPerMinute,
@@ -97,10 +114,112 @@ class GuideActivity : AppCompatActivity() {
         binding.rowList.adapter = guideAdapter
         binding.rowList.itemAnimator = null
 
-        binding.clock.text = formatClock(System.currentTimeMillis())
-        binding.rowList.requestFocus()
-
+        loadGuide()
         fillGuideFromInternet()
+    }
+
+    /** Grille de la catégorie courante, calculée hors du fil principal. */
+    private fun loadGuide() {
+        loadJob?.cancel()
+        binding.guideStatus.visibility = View.VISIBLE
+        binding.guideStatus.text = getString(R.string.guide_loading)
+        loadJob = lifecycleScope.launch {
+            val key = groupKey
+            val data = withContext(Dispatchers.Default) { buildEntries(key) to buildChips() }
+            if (isFinishing || isDestroyed || key != groupKey) return@launch
+            bindChips(data.second)
+            val entries = data.first
+            val rows = entries.count { it is GuideEntry.Row }
+            binding.guideCount.text =
+                if (rows > 1) "$rows chaînes" else if (rows == 1) "1 chaîne" else ""
+            if (rows == 0) {
+                binding.guideStatus.text = getString(R.string.no_channels)
+                binding.guideStatus.visibility = View.VISIBLE
+                binding.rowList.visibility = View.GONE
+                binding.timeList.visibility = View.GONE
+                return@launch
+            }
+            binding.guideStatus.visibility = View.GONE
+            binding.rowList.visibility = View.VISIBLE
+            binding.timeList.visibility = View.VISIBLE
+            guideAdapter.submit(entries)
+            binding.rowList.scrollToPosition(0)
+            if (!focusedOnce) {
+                focusedOnce = true
+                binding.rowList.requestFocus()
+            }
+        }
+    }
+
+    /** Pastilles : « Toutes » puis les catégories de la playlist, dans l'ordre du menu. */
+    private fun buildChips(): List<Pair<String, String>> {
+        val output = ArrayList<Pair<String, String>>()
+        output.add("all" to "Toutes")
+        repo.groups()
+            .filter { it.key.startsWith("g:") && it.count > 0 }
+            .take(30)
+            .forEach { output.add(it.key to it.title) }
+        return output
+    }
+
+    /** Reconstruit les pastilles seulement si la liste des catégories a changé. */
+    private fun bindChips(list: List<Pair<String, String>>) {
+        val signature = list.joinToString("|") { "${it.first}=${it.second}" }
+        if (signature != chipsSignature) {
+            chipsSignature = signature
+            chips = list
+            binding.groupChips.removeAllViews()
+            val gutter = (resources.displayMetrics.density * 8).toInt()
+            list.forEach { (key, label) ->
+                val chip = TextView(this)
+                chip.text = label
+                chip.textSize = 13f
+                chip.gravity = Gravity.CENTER
+                chip.isSingleLine = true
+                chip.isClickable = true
+                chip.isFocusable = true
+                chip.isFocusableInTouchMode = true
+                chip.setTextColor(ContextCompat.getColorStateList(this, R.color.group_text))
+                chip.background = ContextCompat.getDrawable(this, R.drawable.bg_chip)
+                val padH = (resources.displayMetrics.density * 14).toInt()
+                val padV = (resources.displayMetrics.density * 7).toInt()
+                chip.setPadding(padH, padV, padH, padV)
+                chip.setOnClickListener { selectGroup(key) }
+                chip.setOnKeyListener { view, keyCode, event ->
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+                        keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+                    ) {
+                        binding.rowList.requestFocus()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                val params = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                params.rightMargin = gutter
+                binding.groupChips.addView(chip, params)
+            }
+        }
+        for (index in 0 until binding.groupChips.childCount) {
+            binding.groupChips.getChildAt(index).isSelected =
+                chips.getOrNull(index)?.first == groupKey
+        }
+    }
+
+    private fun selectGroup(key: String) {
+        if (key == groupKey) {
+            binding.rowList.requestFocus()
+            return
+        }
+        groupKey = key
+        for (index in 0 until binding.groupChips.childCount) {
+            binding.groupChips.getChildAt(index).isSelected = chips.getOrNull(index)?.first == key
+        }
+        loadGuide()
+        binding.rowList.requestFocus()
     }
 
     /**
@@ -171,6 +290,7 @@ class GuideActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(clockTick)
+        loadJob?.cancel()
     }
 
     private fun alignedStart(): Long {

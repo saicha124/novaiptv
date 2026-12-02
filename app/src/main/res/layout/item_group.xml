@@ -1,20 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/text"
+<!-- Une catégorie : pastille d'icône, libellé et nombre de chaînes. La barre
+     d'accent à droite marque la catégorie ouverte, le focus reste distinct. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="3dp"
+    android:layout_marginBottom="4dp"
     android:background="@drawable/bg_group_item"
     android:clickable="true"
-    android:ellipsize="end"
     android:focusable="true"
     android:focusableInTouchMode="true"
     android:gravity="center_vertical"
-    android:maxLines="1"
-    android:minHeight="52dp"
-    android:paddingLeft="16dp"
-    android:paddingTop="10dp"
-    android:paddingRight="14dp"
-    android:paddingBottom="10dp"
-    android:textColor="@color/group_text"
-    android:textSize="15sp" />
+    android:minHeight="56dp"
+    android:orientation="horizontal"
+    android:paddingLeft="8dp"
+    android:paddingTop="6dp"
+    android:paddingRight="8dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/icon"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="@drawable/bg_group_icon"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:textSize="15sp" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="10dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/group_text"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/count"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/textFaint"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/selectedBar"
+        android:layout_width="3dp"
+        android:layout_height="26dp"
+        android:layout_marginLeft="6dp"
+        android:background="@color/accent"
+        android:visibility="invisible" />
+</LinearLayout>

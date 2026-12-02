@@ -393,24 +393,7 @@ class MainActivity : AppCompatActivity() {
             showHome()
             focusHome()
         }
-        binding.navLive.setOnClickListener {
-            val tNav = System.currentTimeMillis()
-            hideSearch()
-            refreshGroups()
-            TimingLog.log("onglet TV: catégories+chaînes en ${System.currentTimeMillis() - tNav} ms")
-            showLive()
-            // La catégorie TV est choisie dans le menu : celui-ci se rétracte
-            // pour laisser toute la largeur aux bouquets et aux chaînes.
-            setPaneLevel(1)
-            TimingLog.log("onglet TV: prêt en ${System.currentTimeMillis() - tNav} ms")
-            // Le focus part d'abord sur les bouquets, pour qu'ils soient
-            // navigables tout de suite (pas « bloqués » le temps du chargement).
-            if (binding.groupList.adapter?.itemCount ?: 0 > 0) {
-                binding.groupList.requestFocus()
-            } else {
-                focusContent()
-            }
-        }
+        binding.navLive.setOnClickListener { openLiveTab() }
         // Le guide s'ouvre directement sur le tableau des chaînes par catégorie.
         binding.navGuide.setOnClickListener { openGuide() }
         binding.navMovies.setOnClickListener { openVod(VodItem.KIND_MOVIE) }
@@ -441,6 +424,26 @@ class MainActivity : AppCompatActivity() {
                     false
                 }
             }
+        }
+    }
+
+    /** Onglet TV : ouvre les catégories et les chaînes, focus sur les bouquets. */
+    private fun openLiveTab() {
+        val tNav = System.currentTimeMillis()
+        hideSearch()
+        refreshGroups()
+        TimingLog.log("onglet TV: catégories+chaînes en ${System.currentTimeMillis() - tNav} ms")
+        showLive()
+        // La catégorie TV est choisie dans le menu : celui-ci se rétracte
+        // pour laisser toute la largeur aux bouquets et aux chaînes.
+        setPaneLevel(1)
+        TimingLog.log("onglet TV: prêt en ${System.currentTimeMillis() - tNav} ms")
+        // Le focus part d'abord sur les bouquets, pour qu'ils soient
+        // navigables tout de suite (pas « bloqués » le temps du chargement).
+        if (binding.groupList.adapter?.itemCount ?: 0 > 0) {
+            binding.groupList.requestFocus()
+        } else {
+            focusContent()
         }
     }
 
@@ -588,6 +591,16 @@ class MainActivity : AppCompatActivity() {
         binding.homeRows.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
             binding.homeRows.post { scrollHomeRowIntoView() }
         }
+        // Accès rapide de l'en-tête : mêmes destinations que le rail, sans
+        // avoir à le parcourir depuis l'accueil.
+        binding.qaLive.setOnClickListener { openLiveTab() }
+        binding.qaGuide.setOnClickListener { openGuide() }
+        binding.qaMovies.setOnClickListener { openVod(VodItem.KIND_MOVIE) }
+        binding.qaSeries.setOnClickListener { openVod(VodItem.KIND_SERIES) }
+        binding.qaReplay.setOnClickListener {
+            startActivity(Intent(this, ReplayActivity::class.java))
+        }
+        binding.qaSearch.setOnClickListener { showSearch() }
     }
 
     /**
@@ -1247,7 +1260,8 @@ class MainActivity : AppCompatActivity() {
         )
         // Le rafraîchissement périodique ne rouvre pas une colonne repliée.
         applyPaneLevel()
-        binding.groupCount.text = "${visible.size} chaînes"
+        binding.groupCount.text =
+            "${groups.count { it.key.startsWith("g:") }} catégories · ${visible.size} chaînes"
         binding.listTitle.text = groups.firstOrNull { it.key == currentGroupKey }?.title
             ?.let { groupName(it) }
             ?: getString(R.string.live_title)

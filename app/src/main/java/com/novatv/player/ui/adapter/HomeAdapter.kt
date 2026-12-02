@@ -75,8 +75,13 @@ class HomeAdapter(
     /** Remplace le film à l'affiche, sans toucher aux rangées. */
     fun submitFeatured(value: FeaturedFilm?) {
         if (featured == value) return
+        val hadFeatured = featured != null
         featured = value
-        notifyDataSetChanged()
+        val hasFeatured = value != null
+        // Même présence : seule la ligne du bandeau change, les rangées déjà
+        // affichées ne sont pas re-liées (ni leurs images rechargées).
+        if (hadFeatured == hasFeatured && hasFeatured) notifyItemChanged(0)
+        else notifyDataSetChanged()
     }
 
     /** Publie les rangées ; une liste identique ne provoque aucun clignotement. */

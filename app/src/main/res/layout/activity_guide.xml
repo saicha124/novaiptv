@@ -5,51 +5,95 @@
     android:background="@color/bg"
     android:orientation="vertical"
     android:paddingLeft="24dp"
-    android:paddingTop="16dp"
+    android:paddingTop="14dp"
     android:paddingRight="24dp"
     android:paddingBottom="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@drawable/bg_toolbar"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingLeft="18dp"
+        android:paddingTop="12dp"
+        android:paddingRight="18dp"
+        android:paddingBottom="12dp">
 
-        <TextView
-            style="@style/SectionTitle"
-            android:text="@string/guide_title"
-            android:textSize="22sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:text="@string/guide_hint"
-            android:textColor="@color/textFaint"
-            android:textSize="12sp" />
-
-        <View
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/Eyebrow"
+                android:text="Grille TV" />
+
+            <TextView
+                style="@style/SectionTitle"
+                android:layout_marginTop="2dp"
+                android:text="@string/guide_title"
+                android:textSize="23sp" />
+
+            <TextView
+                android:id="@+id/guideDate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="@color/textDim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/guideCount"
+            style="@style/CountBadge"
+            android:paddingLeft="14dp"
+            android:paddingTop="6dp"
+            android:paddingRight="14dp"
+            android:paddingBottom="6dp"
+            android:textColor="@color/text" />
 
         <TextView
             android:id="@+id/clock"
+            style="@style/CountBadge"
+            android:layout_marginLeft="10dp"
+            android:paddingLeft="14dp"
+            android:paddingTop="6dp"
+            android:paddingRight="14dp"
+            android:paddingBottom="6dp"
+            android:textColor="@color/text"
+            android:textSize="15sp" />
+    </LinearLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/chipScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/groupChips"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="@color/textDim"
-            android:textSize="16sp" />
-    </LinearLayout>
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="34dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <View
+        <TextView
+            style="@style/Eyebrow"
             android:layout_width="@dimen/guide_channel_width"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:text="Chaîne" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/timeList"
@@ -59,6 +103,16 @@
             android:overScrollMode="never" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/guideStatus"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:text="@string/guide_loading"
+        android:textColor="@color/textDim"
+        android:textSize="16sp" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rowList"
         android:layout_width="match_parent"
@@ -66,16 +120,6 @@
         android:layout_marginTop="4dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:paddingBottom="16dp" />
-
-    <TextView
-        android:id="@+id/emptyText"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="center"
-        android:text="@string/no_channels"
-        android:textColor="@color/textDim"
-        android:textSize="16sp"
+        android:paddingBottom="16dp"
         android:visibility="gone" />
 </LinearLayout>

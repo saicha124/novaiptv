@@ -1,6 +1,6 @@
 {
-  "versionCode": 88,
-  "versionName": "2.10.35",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.35.apk",
-  "changelog": "Journal NovaTV-Timing exportable vers Download et partageable (Réglages → Exporter le journal de diagnostic), mesures explicites du clic sur un bouquet jusqu’à la première image affichée, et calcul du diff de la liste des chaînes hors du fil principal : la navigation du menu TV ne se fige plus plusieurs secondes."
+  "versionCode": 89,
+  "versionName": "2.11.0",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.0.apk",
+  "changelog": "Fluidité : les réglages relus pour chaque chaîne (favoris, noms, catégories, guide) sont gardés en mémoire au lieu d'être reparsés à chaque appel, et la liste des chaînes visibles est mémorisée. Catégories redessinées avec icônes, nombres et sélection légère ; accueil modernisé avec en-tête et accès rapide ; guide filtrable par pastilles de catégories et construit hors du fil principal."
 }

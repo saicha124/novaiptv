@@ -104,6 +104,20 @@ class Store(context: Context) {
         @Volatile
         var currentProfile: String = ""
 
+        /**
+         * Génération des préférences : incrémentée quand elles sont remplacées
+         * hors des setters (restauration d'une sauvegarde, suppression d'un
+         * profil). Les caches mémoire du [Store] se vident alors d'eux-mêmes.
+         */
+        @Volatile
+        private var cacheGeneration: Int = 0
+
+        fun invalidateCaches() {
+            cacheGeneration++
+        }
+
+        fun cacheGeneration(): Int = cacheGeneration
+
         /** Préfixe des préférences d'un profil (vide pour le profil d'origine). */
         fun profilePrefix(id: String): String =
             if (id.isBlank() || id == Profiles.DEFAULT_ID) "" else "p$id:"
@@ -126,12 +140,39 @@ class Store(context: Context) {
                 else name.startsWith(prefix)
             }.forEach { name -> editor.remove(name) }
             editor.apply()
+            invalidateCaches()
         }
     }
 
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("novatv_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
+
+    // ------------------------------------------------------------------ caches
+    //
+    // Les getters de préférences sont appelés des milliers de fois par
+    // rafraîchissement (favoris et noms personnalisés pour chaque chaîne,
+    // réglages de groupe pour chaque programme). Sans mémoire, chaque appel
+    // relisait SharedPreferences, reparsait le JSON ou reconstruisait un
+    // ensemble de chaînes : c'est ce qui figeait la navigation plusieurs
+    // secondes sur les grosses playlists. Les caches ci-dessous ne servent que
+    // la copie en mémoire, et sont réécrits à chaque affectation.
+
+    private var cachedGeneration: Int = -1
+    private val setCache = HashMap<String, MutableSet<String>>()
+    private val mapCache = HashMap<String, MutableMap<String, String>>()
+    private var groupPrefsCache: MutableMap<String, GroupPref>? = null
+    private var groupPrefsCacheKey: String = ""
+
+    private fun ensureCaches() {
+        val generation = cacheGeneration()
+        if (cachedGeneration == generation) return
+        cachedGeneration = generation
+        setCache.clear()
+        mapCache.clear()
+        groupPrefsCache = null
+        groupPrefsCacheKey = ""
+    }
     private val dir: File get() = profileDir(app, currentProfile)
 
     // ---------------------------------------------------------------- divers
@@ -252,11 +293,22 @@ class Store(context: Context) {
             .apply()
     }
 
-    private fun strSet(name: String): MutableSet<String> =
-        prefs.getStringSet(pk(name), emptySet())?.toMutableSet() ?: mutableSetOf()
+    private fun strSet(name: String): MutableSet<String> {
+        ensureCaches()
+        val key = pk(name)
+        setCache[key]?.let { return it }
+        val value = prefs.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
+        setCache[key] = value
+        return value
+    }
 
-    private fun putStrSet(name: String, value: Set<String>) =
-        prefs.edit().putStringSet(pk(name), value.toSet()).apply()
+    private fun putStrSet(name: String, value: Set<String>) {
+        ensureCaches()
+        val key = pk(name)
+        val copy = value.toMutableSet()
+        setCache[key] = copy
+        prefs.edit().putStringSet(key, copy.toSet()).apply()
+    }
 
     private inline fun <reified T> readList(key: String, fallback: List<T>): List<T> =
         runCatching {
@@ -267,15 +319,25 @@ class Store(context: Context) {
     private fun writeList(key: String, value: List<*>) =
         putStr(key, gson.toJson(value))
 
-    private fun readStrMap(key: String): MutableMap<String, String> =
-        strSet(key)
+    private fun readStrMap(key: String): MutableMap<String, String> {
+        ensureCaches()
+        val cacheKey = pk(key)
+        mapCache[cacheKey]?.let { return it }
+        val map = strSet(key)
             .mapNotNull { entry ->
                 val name = entry.substringBefore('=')
                 if (name.isBlank()) null else name to entry.substringAfter('=', "")
             }.toMap().toMutableMap()
+        mapCache[cacheKey] = map
+        return map
+    }
 
-    private fun writeStrMap(key: String, value: Map<String, String>) =
-        putStrSet(key, value.map { "${it.key}=${it.value}" }.toSet())
+    private fun writeStrMap(key: String, value: Map<String, String>) {
+        ensureCaches()
+        val copy = value.toMutableMap()
+        mapCache[pk(key)] = copy
+        putStrSet(key, copy.map { "${it.key}=${it.value}" }.toSet())
+    }
 
     // ------------------------------------------------------------ playlists
 
@@ -598,13 +660,27 @@ class Store(context: Context) {
     // --------------------------------------------------------- groupe/chaîne
 
     var groupPrefs: MutableMap<String, GroupPref>
-        get() = runCatching {
-            gson.fromJson<Map<String, GroupPref>>(
-                str("groupPrefs"),
-                object : TypeToken<Map<String, GroupPref>>() {}.type
-            )?.toMutableMap() ?: mutableMapOf()
-        }.getOrDefault(mutableMapOf())
-        set(value) = putStr("groupPrefs", gson.toJson(value))
+        get() {
+            ensureCaches()
+            val key = pk("groupPrefs")
+            groupPrefsCache?.let { if (groupPrefsCacheKey == key) return it }
+            val map = runCatching {
+                gson.fromJson<Map<String, GroupPref>>(
+                    str("groupPrefs"),
+                    object : TypeToken<Map<String, GroupPref>>() {}.type
+                )?.toMutableMap() ?: mutableMapOf()
+            }.getOrDefault(mutableMapOf())
+            groupPrefsCache = map
+            groupPrefsCacheKey = key
+            return map
+        }
+        set(value) {
+            ensureCaches()
+            val copy = value.toMutableMap()
+            groupPrefsCache = copy
+            groupPrefsCacheKey = pk("groupPrefs")
+            putStr("groupPrefs", gson.toJson(copy))
+        }
 
     fun groupPref(group: String): GroupPref = groupPrefs[group] ?: GroupPref()
 

@@ -144,6 +144,10 @@ class Repo(context: Context) {
     @Volatile
     private var channels: List<Channel> = emptyList()
 
+    /** Mémoire de [visibleChannels], avec l'empreinte des données qui la composent. */
+    private var visibleCache: List<Channel>? = null
+    private var visibleCacheKey: String = ""
+
     /** Une playlist est chargée en mémoire (même si tout est masqué). */
     val hasChannels: Boolean get() = channels.isNotEmpty()
 
@@ -1082,13 +1086,27 @@ class Repo(context: Context) {
             visibleVod(scoped)
         }
 
-    /** Liste des chaînes visibles (masque les adultes et les chaînes masquées). */
+    /**
+     * Liste des chaînes visibles (masque les adultes et les chaînes masquées).
+     *
+     * Le résultat est mémorisé : un rafraîchissement de l'onglet TV appelle
+     * cette fonction plusieurs fois, et chaque appel reparcourait toutes les
+     * chaînes (plusieurs milliers sur un gros portail). L'empreinte change dès
+     * que la playlist, les chaînes masquées ou le filtre adulte changent.
+     */
     fun visibleChannels(): List<Channel> {
         val hidden = store.hiddenChannels
-        return channels.filterNot { channel ->
+        val hideAdult = store.hideAdult
+        val key = "${System.identityHashCode(channels)}|${channels.size}|" +
+            "${hidden.hashCode()}|$hideAdult"
+        visibleCache?.let { if (key == visibleCacheKey) return it }
+        val result = channels.filterNot { channel ->
             hidden.contains(channel.id) ||
-                (store.hideAdult && Adult.matches(channel.name, channel.group))
+                (hideAdult && Adult.matches(channel.name, channel.group))
         }
+        visibleCache = result
+        visibleCacheKey = key
+        return result
     }
 
     /** Filtre des contenus adultes, à la demande des réglages. */
@@ -1144,12 +1162,23 @@ class Repo(context: Context) {
                 output.add(
                     GroupItem(
                         key = "g:${entry.key}",
-                        title = "$label (${entry.value})",
-                        kind = GroupItem.Kind.GROUP
+                        title = label,
+                        kind = GroupItem.Kind.GROUP,
+                        count = entry.value
                     )
                 )
             }
-        return output
+        // Nombre de chaînes par entrée rapide : la colonne des catégories
+        // l'affiche directement, sans reparcourir la playlist.
+        return output.map { item ->
+            when (item.key) {
+                "fav" -> item.copy(count = visible.count { store.favorites.contains(it.id) })
+                "mylist" -> item.copy(count = store.myList.size)
+                "recents" -> item.copy(count = store.recents.size)
+                "all" -> item.copy(count = visible.size)
+                else -> item
+            }
+        }
     }
 
     private fun sortChannels(list: List<Channel>, mode: String): List<Channel> = when (mode) {

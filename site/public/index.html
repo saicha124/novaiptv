@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.10.35 — Téléchargement</title>
+<title>NovaTV 2.11.0 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.10.35</h1>
-  <p class="lead">versionCode 88, minSdk 21, cible Android 14. Journal de diagnostic exportable vers le dossier Download (Réglages → Exporter le journal), mesures du clic sur un bouquet jusqu'à la première image des chaînes, et calcul du diff déplacé hors du fil principal pour que le menu TV ne se fige plus.</p>
+  <h1>NovaTV 2.11.0</h1>
+  <p class="lead">versionCode 89, minSdk 21, cible Android 14. Fluidité : les réglages relus pour chaque chaîne (favoris, noms, catégories, guide) sont gardés en mémoire au lieu d'être reparsés à chaque appel. Accueil et catégories redessinés, guide filtrable par pastilles de catégories et construit hors du fil principal.</p>
 
-  <a class="dl" href="/NovaTV-2.10.35.apk" download>⬇ Télécharger l'APK (8,5 Mo)</a>
-  <div class="meta"><span>NovaTV-2.10.35.apk</span><span>9 055 690 octets</span></div>
+  <a class="dl" href="/NovaTV-2.11.0.apk" download>⬇ Télécharger l'APK (8,8 Mo)</a>
+  <div class="meta"><span>NovaTV-2.11.0.apk</span><span>9 227 501 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,18 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.10.35.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.0.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.11.0</h2>
+  <ul>
+    <li><strong>Performance : fin des relectures par chaîne.</strong> Les favoris, chaînes masquées, noms personnalisés, réglages de catégorie et sources de guide étaient relus et reparsés à <em>chaque</em> appel — donc des milliers de fois pour afficher une liste, un guide ou l'accueil. Ces valeurs restent désormais en mémoire et ne sont réécrites qu'à leur modification : l'affichage d'un bouquet, de l'accueil et du guide ne repasse plus par ces relectures.</li>
+    <li><strong>Liste des chaînes calculée en mémoire une seule fois.</strong> La liste visible (hors chaînes masquées et adultes) est mémorisée tant que la playlist, les masquages ou le filtre ne changent pas.</li>
+    <li><strong>Catégories redessinées.</strong> Chaque catégorie affiche une icône adaptée (sport, cinéma, séries, info, jeunesse, musique, documentaire, pays…), son nombre de chaînes et une barre d'accent quand elle est ouverte. La sélection ne repeint que les deux entrées concernées.</li>
+    <li><strong>Accueil modernisé.</strong> En-tête avec salutation et sous-titre, rangée d'accès rapide (Direct, Guide, Films, Séries, Replay, Rechercher), bandeau « À l'affiche » plus grand et titres de sections plus lisibles.</li>
+    <li><strong>Guide retravaillé.</strong> En-tête avec la date du jour et le nombre de chaînes, pastilles pour filtrer par catégorie, et construction de la grille hors du fil principal : l'écran s'ouvre immédiatement, même sur un portail à plusieurs milliers de chaînes.</li>
+  </ul>
 
   <h2>Nouveautés 2.10.35</h2>
   <ul>

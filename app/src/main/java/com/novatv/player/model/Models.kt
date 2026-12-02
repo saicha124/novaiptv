@@ -28,7 +28,8 @@ data class Program(
 data class GroupItem(
     val key: String,
     val title: String,
-    val kind: Kind
+    val kind: Kind,
+    val count: Int = 0
 ) {
     enum class Kind { FAVORITES, RECENTS, ALL, GROUP }
 }

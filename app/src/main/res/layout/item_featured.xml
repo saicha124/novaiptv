@@ -4,9 +4,9 @@
      (note, année, qualité, résumé, action) se lisent par-dessus. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="190dp"
+    android:layout_height="212dp"
     android:layout_marginLeft="@dimen/toolbar_pad_home"
-    android:layout_marginTop="10dp"
+    android:layout_marginTop="12dp"
     android:layout_marginRight="@dimen/toolbar_pad_home"
     android:background="@drawable/bg_card_selector"
     android:clickable="true"
@@ -55,7 +55,7 @@
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textSize="22sp" />
+                android:textSize="26sp" />
 
             <TextView
                 android:id="@+id/featuredMeta"
@@ -85,10 +85,10 @@
                 android:background="@drawable/bg_button_selector"
                 android:clickable="false"
                 android:focusable="false"
-                android:paddingLeft="18dp"
-                android:paddingTop="8dp"
-                android:paddingRight="18dp"
-                android:paddingBottom="8dp"
+                android:paddingLeft="20dp"
+                android:paddingTop="9dp"
+                android:paddingRight="20dp"
+                android:paddingBottom="9dp"
                 android:text="▶  Découvrir &amp; Regarder"
                 android:textColor="@color/text"
                 android:textSize="12sp"

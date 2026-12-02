@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="16dp"
+    android:paddingTop="20dp"
     android:paddingBottom="6dp">
 
     <LinearLayout
@@ -27,8 +27,8 @@
             <TextView
                 android:id="@+id/sectionTitle"
                 style="@style/SectionTitle"
-                android:layout_marginTop="2dp"
-                android:textSize="20sp" />
+                android:layout_marginTop="3dp"
+                android:textSize="22sp" />
         </LinearLayout>
 
         <TextView
@@ -45,7 +45,7 @@
         android:id="@+id/sectionList"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:clipToPadding="false"
         android:descendantFocusability="afterDescendants"
         android:focusable="false"

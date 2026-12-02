@@ -11,8 +11,8 @@ android {
         applicationId = "com.novatv.player"
         minSdk = 21
         targetSdk = 34
-        versionCode = 88
-        versionName = "2.10.35"
+        versionCode = 89
+        versionName = "2.11.0"
     }
 
     buildTypes {

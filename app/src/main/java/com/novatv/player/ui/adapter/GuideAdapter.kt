@@ -17,7 +17,6 @@ sealed class GuideEntry {
 }
 
 class GuideAdapter(
-    private val entries: List<GuideEntry>,
     private val startMs: Long,
     private val endMs: Long,
     private val pxPerMinute: Float,
@@ -32,6 +31,14 @@ class GuideAdapter(
     private companion object {
         const val TYPE_CATEGORY = 0
         const val TYPE_ROW = 1
+    }
+
+    private var entries: List<GuideEntry> = emptyList()
+
+    /** Remplace la grille affichée (ouverture, changement de catégorie). */
+    fun submit(list: List<GuideEntry>) {
+        entries = list
+        notifyDataSetChanged()
     }
 
     /**

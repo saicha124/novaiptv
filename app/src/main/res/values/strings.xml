@@ -107,6 +107,7 @@
     <string name="sub_tracks">Sous-titres</string>
     <string name="tracks_none">Aucune piste disponible</string>
     <string name="guide_title">Guide TV</string>
+    <string name="guide_loading">Préparation du guide…</string>
     <string name="guide_hint">OK : regarder la chaîne · Retour : fermer</string>
 
     <string name="record">● Enregistrer</string>
@@ -154,4 +155,14 @@
     <string name="vod_empty_text">Aucun film ou série n\'a été trouvé pour cette source. Vérifiez que votre fournisseur propose un catalogue VOD.</string>
     <string name="vod_no_play">Lecture indisponible pour ce titre</string>
     <string name="no_episode">Aucun épisode disponible</string>
+
+    <!-- Accueil : en-tête et accès rapide -->
+    <string name="home_welcome">Bonjour</string>
+    <string name="home_subtitle">Chaînes en direct, films et séries, au même endroit</string>
+    <string name="home_quick_live">📺  Direct</string>
+    <string name="home_quick_guide">🗓  Guide</string>
+    <string name="home_quick_movies">🎬  Films</string>
+    <string name="home_quick_series">🎞  Séries</string>
+    <string name="home_quick_replay">🎥  Replay</string>
+    <string name="home_quick_search">🔍  Rechercher</string>
 </resources>
