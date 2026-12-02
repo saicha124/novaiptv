@@ -272,6 +272,7 @@ class PreferencesActivity : AppCompatActivity() {
                 "Saut avant/arrière : ${store.skipSec} s",
                 "Décodeur vidéo : ${DecoderSelector.label(store.videoDecoder)}",
                 "Décodeur audio : ${DecoderSelector.label(store.audioDecoder)}",
+                "Mode appareil basse mémoire : ${if (store.lowEndMode) "oui" else "non"}",
                 "Cache VOD (800 Mo) : ${if (store.vodCache) "oui" else "non"}",
                 "Vider le cache VOD : ${formatBytes(VodCache.size(this))} utilisés"
             ),
@@ -388,6 +389,15 @@ class PreferencesActivity : AppCompatActivity() {
                     Toast.makeText(this, "Réglage appliqué à la prochaine lecture", Toast.LENGTH_SHORT).show()
                 }
                 14 -> {
+                    store.lowEndMode = !store.lowEndMode
+                    Toast.makeText(
+                        this,
+                        if (store.lowEndMode) "Mode basse mémoire : tampon renforcé et 720p"
+                        else "Mode normal",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                15 -> {
                     store.vodCache = !store.vodCache
                     Toast.makeText(
                         this,
@@ -396,7 +406,7 @@ class PreferencesActivity : AppCompatActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-                15 -> {
+                16 -> {
                     VodCache.clear(this)
                     Toast.makeText(this, "Cache VOD vidé", Toast.LENGTH_SHORT).show()
                 }

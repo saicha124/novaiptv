@@ -1,6 +1,6 @@
 {
-  "versionCode": 96,
-  "versionName": "2.12.4",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.4.apk",
-  "changelog": "2.12.4 : le mode appareil à mémoire limitée devient un réglage utilisateur (et reste auto-détecté pour la Mi Box S) au lieu d'un seuil RAM large ; nouvel écran de recherche dédié avec historique (15 termes), suggestions, onglets Chaînes/Films/Séries avec compteurs, grilles de résultats. Correction du chien de garde à STATE_READY conservée."
+  "versionCode": 97,
+  "versionName": "2.12.5",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.5.apk",
+  "changelog": "2.12.5 : réglage « Mode appareil basse mémoire » exposé dans les préférences (Lecture), en plus de l'auto-détection Mi Box S ; historique de recherche persistant et écran de recherche dédié conservés."
 }
