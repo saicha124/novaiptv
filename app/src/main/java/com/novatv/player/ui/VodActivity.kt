@@ -18,6 +18,7 @@ import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.adapter.GroupAdapter
 import com.novatv.player.ui.adapter.PosterAdapter
+import com.novatv.player.util.TimingLog
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -138,20 +139,31 @@ class VodActivity : AppCompatActivity() {
             categories = repo.vodCategories(kind) { status ->
                 runOnUiThread { binding.loadingText.text = status }
             }
+            TimingLog.log(
+                "VodActivity: loadCategories kind=$kind categories=${categories.size} sourceMode=${repo.store.sourceMode}"
+            )
+            // Repli : si le portail ne renvoie aucune catégorie, on dérive les
+            // catégories du catalogue déjà en cache pour ne pas laisser l'écran vide.
+            if (categories.isEmpty()) {
+                val cached = repo.store.loadVod(kind)
+                val derived = cached.map { it.category }.filter { it.isNotBlank() }.distinct().sorted()
+                if (derived.isNotEmpty()) {
+                    categories = derived.map { VodCategory(it, it) }
+                    TimingLog.log("VodActivity: categories derived from cache = ${categories.size}")
+                }
+            }
             binding.loadingPane.visibility = View.GONE
             if (categories.isEmpty()) {
                 binding.vodCount.text = ""
                 binding.emptyPane.visibility = View.VISIBLE
                 binding.emptyTitle.text = getString(R.string.vod_empty_title)
-                binding.emptyText.text = getString(R.string.vod_empty_text)
+                binding.emptyText.text =
+                    getString(R.string.vod_empty_text) +
+                        " (source=${repo.store.sourceMode}, catalogue en cache : ${repo.store.loadVod(kind).size})"
                 return@launch
             }
             buildCategories()
             when {
-                // Sources M3U / Xtream : un seul catalogue, chargé d'un bloc.
-                // Sinon la liste des catégories reste telle quelle, sans rien
-                // ouvrir d'office : ★ Favoris ne se sélectionnait plus tout seul
-                // à l'ouverture de l'écran.
                 categories.size == 1 -> openCategory(categories.first().id)
                 else -> openCategory(categories.first().id)
             }
