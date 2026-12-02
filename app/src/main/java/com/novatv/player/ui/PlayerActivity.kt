@@ -1,5 +1,6 @@
 package com.novatv.player.ui
 
+import android.app.ActivityManager
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.res.Configuration
@@ -411,9 +412,14 @@ class PlayerActivity : AppCompatActivity() {
             3 -> 120
             else -> 60
         }
+        // Appareils à mémoire limitée (ex. Mi Box S 1re gen, 2 Go RAM) : on
+        // renforce le tampon et on plafonne la qualité pour absorber les
+        // coupures d'un réseau bridé ou d'un fournisseur IPTV saturé.
+        val lowEnd = isLowEndDevice()
+        val bufferSecAdj = if (lowEnd) bufferSec + 30 else bufferSec
         // Mode heures chargées (18 h–00 h) : tampon renforcé pour absorber la charge.
         val evening = repo.store.eveningMode || isEveningHours()
-        val effectiveBuffer = if (evening) maxOf(bufferSec, 90) else bufferSec
+        val effectiveBuffer = if (evening) maxOf(bufferSecAdj, 90) else bufferSecAdj
         // Priorité Continuité : on attend d'avoir de la réserve avant de repartir,
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
         // vite, quitte à repasser par un court temps de chargement.
@@ -434,7 +440,9 @@ class PlayerActivity : AppCompatActivity() {
             else -> 0 to 0
         }
         // Heures chargées : plafond 720p si la qualité est automatique (origine).
-        val (capWidth, capHeight) = if (evening && maxWidth == 0) 1280 to 720 else maxWidth to maxHeight
+        // Appareil à mémoire limitée : plafond 720p en auto pour soulager le
+        // décodage et la bande passante (Mi Box S et équivalents).
+        val (capWidth, capHeight) = if ((evening || lowEnd) && maxWidth == 0) 1280 to 720 else maxWidth to maxHeight
         if (capWidth > 0) {
             tracks.setParameters(
                 tracks.buildUponParameters().setMaxVideoSize(capWidth, capHeight).build()
@@ -474,6 +482,12 @@ class PlayerActivity : AppCompatActivity() {
                     binding.errorText.visibility = View.GONE
                     handler.removeCallbacks(reconnectHealthy)
                     handler.postDelayed(reconnectHealthy, 60_000L)
+                    // Le passage à READY marque la fin du buffering : on réinitialise
+                    // le chien de garde pour qu'un chargement long ne déclenche pas
+                    // une relance intempestive.
+                    stallLastMove = System.currentTimeMillis()
+                    stallLastPosition = player?.currentPosition ?: 0L
+                    stallHold = false
                 }
                 if (state == Player.STATE_READY && pendingSeek > 0L) {
                     val target = pendingSeek
@@ -1487,6 +1501,18 @@ class PlayerActivity : AppCompatActivity() {
                 repo.store.setVodPosition(vodId, 0L)
             position > 20_000L -> repo.store.setVodPosition(vodId, position)
         }
+    }
+
+    /**
+     * Appareil à mémoire limitée (ex. Mi Box S 1re gen, 2 Go RAM) : on adapte
+     * le tampon et la qualité pour réduire les coupures sur réseaux bridés.
+     */
+    private fun isLowEndDevice(): Boolean {
+        val am = getSystemService(ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        // totalMem est en octets ; seuil à 3 Go pour couvrir les box 2 Go.
+        return info.totalMem < 3L * 1024L * 1024L * 1024L
     }
 
     /** Heures chargées : 18 h à minuit (inclus 18, exclus 00). */

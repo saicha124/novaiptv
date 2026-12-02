@@ -1,6 +1,6 @@
 {
-  "versionCode": 94,
-  "versionName": "2.12.2",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.2.apk",
-  "changelog": "2.12.2 : le chien de garde anti-gel n'initialise plus son horloge à 0 au démarrage et ignore le buffering initial, donc il ne relance plus un film ou une série pendant qu'il charge. Reprise à la position conservée pour films/séries, aucune reprise en direct."
+  "versionCode": 95,
+  "versionName": "2.12.3",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.3.apk",
+  "changelog": "2.12.3 : le chien de garde se réinitialise à STATE_READY (plus de relance après un buffering long) ; adaptation automatique aux appareils à mémoire limitée (Mi Box S et équivalents) : tampon renforcé (+30 s) et plafond 720p en qualité auto, pour mieux absorber les réseaux bridés et les fournisseurs IPTV saturés. Films/séries : reprise à la position ; direct : aucun seek."
 }
