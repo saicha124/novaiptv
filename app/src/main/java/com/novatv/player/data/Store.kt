@@ -158,12 +158,24 @@ class Store(context: Context) {
     // secondes sur les grosses playlists. Les caches ci-dessous ne servent que
     // la copie en mémoire, et sont réécrits à chaque affectation.
 
+    @Volatile
     private var cachedGeneration: Int = -1
-    private val setCache = HashMap<String, MutableSet<String>>()
-    private val mapCache = HashMap<String, MutableMap<String, String>>()
+    // Ces caches sont lus et écrits depuis plusieurs fils (liste des chaînes
+    // filtrée hors du fil principal, réseau, lecteur, service d'enregistrement).
+    // Un HashMap ordinaire se corrompait quand deux fils écrivaient en même
+    // temps, et les ensembles renvoyés provoquaient des
+    // « ConcurrentModificationException » dès qu'une énumération croisait une
+    // modification : c'étaient des plantages aléatoires impossibles à rattacher
+    // à un écran. Les caches et les collections qu'ils contiennent sont donc
+    // concurrents.
+    private val setCache = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+    private val mapCache = java.util.concurrent.ConcurrentHashMap<String, MutableMap<String, String>>()
+    @Volatile
     private var groupPrefsCache: MutableMap<String, GroupPref>? = null
+    @Volatile
     private var groupPrefsCacheKey: String = ""
 
+    @Synchronized
     private fun ensureCaches() {
         val generation = cacheGeneration()
         if (cachedGeneration == generation) return
@@ -297,7 +309,9 @@ class Store(context: Context) {
         ensureCaches()
         val key = pk(name)
         setCache[key]?.let { return it }
-        val value = prefs.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val stored = prefs.getStringSet(key, emptySet())
+        val value: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        if (!stored.isNullOrEmpty()) value.addAll(stored)
         setCache[key] = value
         return value
     }
@@ -305,9 +319,10 @@ class Store(context: Context) {
     private fun putStrSet(name: String, value: Set<String>) {
         ensureCaches()
         val key = pk(name)
-        val copy = value.toMutableSet()
+        val copy: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        copy.addAll(value)
         setCache[key] = copy
-        prefs.edit().putStringSet(key, copy.toSet()).apply()
+        prefs.edit().putStringSet(key, HashSet(copy)).apply()
     }
 
     private inline fun <reified T> readList(key: String, fallback: List<T>): List<T> =
@@ -323,18 +338,19 @@ class Store(context: Context) {
         ensureCaches()
         val cacheKey = pk(key)
         mapCache[cacheKey]?.let { return it }
-        val map = strSet(key)
-            .mapNotNull { entry ->
-                val name = entry.substringBefore('=')
-                if (name.isBlank()) null else name to entry.substringAfter('=', "")
-            }.toMap().toMutableMap()
+        val map = java.util.concurrent.ConcurrentHashMap<String, String>()
+        strSet(key).forEach { entry ->
+            val name = entry.substringBefore('=')
+            if (name.isNotBlank()) map[name] = entry.substringAfter('=', "")
+        }
         mapCache[cacheKey] = map
         return map
     }
 
     private fun writeStrMap(key: String, value: Map<String, String>) {
         ensureCaches()
-        val copy = value.toMutableMap()
+        val copy = java.util.concurrent.ConcurrentHashMap<String, String>()
+        copy.putAll(value)
         mapCache[pk(key)] = copy
         putStrSet(key, copy.map { "${it.key}=${it.value}" }.toSet())
     }
@@ -664,19 +680,21 @@ class Store(context: Context) {
             ensureCaches()
             val key = pk("groupPrefs")
             groupPrefsCache?.let { if (groupPrefsCacheKey == key) return it }
-            val map = runCatching {
+            val map = java.util.concurrent.ConcurrentHashMap<String, GroupPref>()
+            runCatching {
                 gson.fromJson<Map<String, GroupPref>>(
                     str("groupPrefs"),
                     object : TypeToken<Map<String, GroupPref>>() {}.type
-                )?.toMutableMap() ?: mutableMapOf()
-            }.getOrDefault(mutableMapOf())
+                )
+            }.getOrNull()?.let { map.putAll(it) }
             groupPrefsCache = map
             groupPrefsCacheKey = key
             return map
         }
         set(value) {
             ensureCaches()
-            val copy = value.toMutableMap()
+            val copy = java.util.concurrent.ConcurrentHashMap<String, GroupPref>()
+            copy.putAll(value)
             groupPrefsCache = copy
             groupPrefsCacheKey = pk("groupPrefs")
             putStr("groupPrefs", gson.toJson(copy))

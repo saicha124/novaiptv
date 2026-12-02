@@ -66,45 +66,115 @@
             android:textSize="15sp" />
     </LinearLayout>
 
+    <!-- Écran 1 : les bouquets. Un clic ouvre ses chaînes et leurs programmes. -->
     <LinearLayout
+        android:id="@+id/bouquetPane"
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="0dp"
         android:layout_marginTop="10dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <TextView
-            style="@style/Eyebrow"
-            android:layout_width="@dimen/guide_channel_width"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:text="Chaîne" />
+            android:id="@+id/bouquetHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="@string/guide_bouquets_hint"
+            android:textColor="@color/textDim"
+            android:textSize="13sp" />
 
         <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/timeList"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:id="@+id/bouquetList"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:overScrollMode="never" />
+            android:clipToPadding="false"
+            android:paddingBottom="16dp" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/guideStatus"
+    <!-- Écran 2 : le tableau du bouquet ouvert (chaînes + programmes). -->
+    <LinearLayout
+        android:id="@+id/guidePane"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:gravity="center"
-        android:text="@string/guide_loading"
-        android:textColor="@color/textDim"
-        android:textSize="16sp" />
+        android:orientation="vertical"
+        android:visibility="gone">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rowList"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="4dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:paddingBottom="16dp"
-        android:visibility="gone" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/guideBack"
+                style="@style/CountBadge"
+                android:background="@drawable/bg_group_item"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingLeft="14dp"
+                android:paddingTop="7dp"
+                android:paddingRight="14dp"
+                android:paddingBottom="7dp"
+                android:text="@string/guide_back"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/guideGroupName"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="14dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text"
+                android:textSize="17sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/Eyebrow"
+                android:layout_width="@dimen/guide_channel_width"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:text="Chaîne" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/timeList"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:overScrollMode="never" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/guideStatus"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/guide_loading"
+            android:textColor="@color/textDim"
+            android:textSize="16sp" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rowList"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingBottom="16dp"
+            android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

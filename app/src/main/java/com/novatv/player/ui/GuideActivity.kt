@@ -4,26 +4,28 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
 import com.novatv.player.data.Repo
 import com.novatv.player.databinding.ActivityGuideBinding
 import com.novatv.player.model.Channel
+import com.novatv.player.model.GroupItem
 import com.novatv.player.model.Program
 import com.novatv.player.ui.adapter.GuideAdapter
-import com.novatv.player.ui.adapter.GuideEntry
+import com.novatv.player.ui.adapter.GroupAdapter
 import com.novatv.player.ui.adapter.ScrollSync
 import com.novatv.player.ui.adapter.TimeAdapter
-import com.novatv.player.util.CategoryOrder
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatTime
-import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -31,12 +33,13 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * Guide TV : le tableau des chaînes groupées par catégorie, avec leur programme.
- * Les catégories suivent l'ordre de l'onglet TV (françaises d'abord, puis
- * belges, arabes, anglaises et les autres), sans pastille de filtrage : tout le
- * guide est lisible d'un seul défilement. Le tableau est construit hors du fil
- * principal : l'écran s'affiche immédiatement, même sur un portail à plusieurs
- * milliers de chaînes.
+ * Guide TV en deux temps : la liste des bouquets, puis les chaînes du bouquet
+ * choisi avec leur programme. Le tableau suit l'ordre de l'onglet TV
+ * (catégories françaises d'abord) sans pastille de filtrage.
+ *
+ * La liste des bouquets s'affiche immédiatement ; le tableau d'un bouquet est
+ * construit hors du fil principal, la grille ne montre donc qu'une catégorie à
+ * la fois même sur un portail à plusieurs milliers de chaînes.
  */
 class GuideActivity : AppCompatActivity() {
 
@@ -54,11 +57,18 @@ class GuideActivity : AppCompatActivity() {
     private val scrollSync = ScrollSync()
     private val handler = Handler(Looper.getMainLooper())
 
-    private var groupKey = "all"
+    /** Bouquet ouvert ; vide quand la liste des bouquets est affichée. */
+    private var groupKey = ""
+
     private lateinit var guideAdapter: GuideAdapter
+    private lateinit var bouquetAdapter: GroupAdapter
+
+    /** Bouquets connus, pour retrouver le libellé de celui qui est ouvert. */
+    private var bouquets: List<GroupItem> = emptyList()
 
     /** Grille en cours de construction : une nouvelle demande annule l'ancienne. */
     private var loadJob: Job? = null
+    private var bouquetJob: Job? = null
 
     /** Vrai dès que le focus a été posé une première fois sur la grille. */
     private var focusedOnce = false
@@ -75,7 +85,6 @@ class GuideActivity : AppCompatActivity() {
         binding = ActivityGuideBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        groupKey = intent.getStringExtra(EXTRA_GROUP) ?: "all"
         binding.guideDate.text = SimpleDateFormat("EEEE d MMMM", Locale.FRENCH)
             .format(System.currentTimeMillis())
             .replaceFirstChar { it.titlecase(Locale.FRENCH) }
@@ -110,23 +119,95 @@ class GuideActivity : AppCompatActivity() {
         binding.rowList.adapter = guideAdapter
         binding.rowList.itemAnimator = null
 
-        loadGuide()
+        // Les bouquets d'abord : un clic ouvre les chaînes du bouquet avec leur
+        // programme. Un écran venu du lecteur peut demander un bouquet précis.
+        bouquetAdapter = GroupAdapter(onClick = { item -> openBouquet(item.key) })
+        binding.bouquetList.layoutManager = LinearLayoutManager(this)
+        binding.bouquetList.adapter = bouquetAdapter
+        binding.bouquetList.itemAnimator = null
+        binding.guideBack.setOnClickListener { showBouquets() }
+
+        val requested = intent.getStringExtra(EXTRA_GROUP).orEmpty()
+        if (requested.isNotBlank()) {
+            openBouquet(requested)
+        } else {
+            showBouquets()
+        }
+        loadBouquets()
         fillGuideFromInternet()
     }
 
-    /** Grille de la catégorie courante, calculée hors du fil principal. */
+    /** Liste des bouquets (catégories de la playlist, comme l'onglet TV). */
+    private fun loadBouquets() {
+        bouquetJob?.cancel()
+        bouquetJob = lifecycleScope.launch {
+            val items = withContext(Dispatchers.Default) { repo.groups() }
+            if (!isActive || isFinishing || isDestroyed) return@launch
+            bouquets = items
+            updateList(binding.bouquetList) { bouquetAdapter.submit(items, groupKey) }
+            if (groupKey.isBlank()) {
+                binding.guideCount.text = when {
+                    items.size > 1 -> "${items.size} bouquets"
+                    items.size == 1 -> "1 bouquet"
+                    else -> ""
+                }
+            } else {
+                // Écran ouvert directement sur un bouquet : son libellé arrive ici.
+                bouquets.firstOrNull { it.key == groupKey }?.let { item ->
+                    binding.guideGroupName.text = cleanTitle(item.title)
+                }
+            }
+        }
+    }
+
+    /** Retour à la liste des bouquets. */
+    private fun showBouquets() {
+        groupKey = ""
+        loadJob?.cancel()
+        binding.guidePane.visibility = View.GONE
+        binding.bouquetPane.visibility = View.VISIBLE
+        binding.guideCount.text = when {
+            bouquets.size > 1 -> "${bouquets.size} bouquets"
+            bouquets.size == 1 -> "1 bouquet"
+            else -> ""
+        }
+        binding.bouquetList.post { if (bouquetAdapter.itemCount > 0) binding.bouquetList.requestFocus() }
+    }
+
+    /** Ouvre un bouquet : ses chaînes et leurs programmes. */
+    private fun openBouquet(key: String) {
+        if (key.isBlank()) return
+        groupKey = key
+        binding.bouquetPane.visibility = View.GONE
+        binding.guidePane.visibility = View.VISIBLE
+        binding.guideGroupName.text = bouquets.firstOrNull { it.key == key }
+            ?.let { cleanTitle(it.title) }
+            ?: "Chaînes"
+        binding.rowList.visibility = View.GONE
+        binding.timeList.visibility = View.GONE
+        binding.guideBack.requestFocus()
+        focusedOnce = false
+        loadGuide()
+    }
+
+    /** Chaînes du bouquet courant, calculées hors du fil principal. */
     private fun loadGuide() {
+        val key = groupKey
+        if (key.isBlank()) return
         loadJob?.cancel()
         binding.guideStatus.visibility = View.VISIBLE
         binding.guideStatus.text = getString(R.string.guide_loading)
         loadJob = lifecycleScope.launch {
-            val key = groupKey
-            val entries = withContext(Dispatchers.Default) { buildEntries(key) }
-            if (isFinishing || isDestroyed || key != groupKey) return@launch
-            val rows = entries.count { it is GuideEntry.Row }
-            binding.guideCount.text =
-                if (rows > 1) "$rows chaînes" else if (rows == 1) "1 chaîne" else ""
-            if (rows == 0) {
+            val channels = withContext(Dispatchers.Default) {
+                repo.channelsFor(key, repo.visibleChannels()).take(MAX_ROWS)
+            }
+            if (!isActive || isFinishing || isDestroyed || key != groupKey) return@launch
+            binding.guideCount.text = when {
+                channels.size > 1 -> "${channels.size} chaînes"
+                channels.size == 1 -> "1 chaîne"
+                else -> ""
+            }
+            if (channels.isEmpty()) {
                 binding.guideStatus.text = getString(R.string.no_channels)
                 binding.guideStatus.visibility = View.VISIBLE
                 binding.rowList.visibility = View.GONE
@@ -136,12 +217,25 @@ class GuideActivity : AppCompatActivity() {
             binding.guideStatus.visibility = View.GONE
             binding.rowList.visibility = View.VISIBLE
             binding.timeList.visibility = View.VISIBLE
-            guideAdapter.submit(entries)
+            updateList(binding.rowList) { guideAdapter.submit(channels) }
             binding.rowList.scrollToPosition(0)
             if (!focusedOnce) {
                 focusedOnce = true
                 binding.rowList.requestFocus()
             }
+        }
+    }
+
+    /**
+     * Une notification d'adaptateur pendant un layout fait planter l'application.
+     * La mise à jour attend alors la fin du passage de layout.
+     */
+    private fun updateList(rv: RecyclerView, block: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        if (rv.isComputingLayout || rv.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
+            rv.post { if (!isFinishing && !isDestroyed) block() }
+        } else {
+            block()
         }
     }
 
@@ -155,60 +249,12 @@ class GuideActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val filled = runCatching { repo.loadInternetEpg() }.getOrDefault(false)
             if (!filled || isFinishing || isDestroyed) return@launch
-            // Seuls les programmes sont arrivés : les chaînes et leurs catégories
-            // sont inchangées, un simple re-liaison suffit (pas de remontée en haut).
-            guideAdapter.refresh()
-        }
-    }
-
-    /** Tableau du guide : intertitres de catégorie puis les chaînes de chacune. */
-    private fun buildEntries(key: String): List<GuideEntry> {
-        val entries = ArrayList<GuideEntry>()
-        // Une seule liste de chaînes pour tout le tableau : la recalculer par
-        // catégorie coûtait plusieurs secondes sur les grosses playlists.
-        val visible = repo.visibleChannels()
-        if (key != "all" && key.isNotBlank()) {
-            val group = repo.groups().firstOrNull { it.key == key }
-            val channels = repo.channelsFor(key, visible).take(MAX_ROWS)
-            if (channels.isNotEmpty()) {
-                entries.add(GuideEntry.Category(cleanTitle(group?.title ?: "Chaînes"), channels.size))
-                channels.forEach { entries.add(GuideEntry.Row(it)) }
+            // Seuls les programmes sont arrivés : les chaînes sont inchangées,
+            // un simple re-liaison suffit (pas de remontée en haut).
+            if (binding.guidePane.visibility == View.VISIBLE) {
+                updateList(binding.rowList) { guideAdapter.refresh() }
             }
-            return entries
         }
-
-        // Même ordre que la colonne des catégories de l'onglet TV : françaises
-        // d'abord, puis belges, arabes, anglaises et les autres (CategoryOrder).
-        val groups = repo.groups()
-            .filter { it.key.startsWith("g:") }
-            .sortedWith(
-                compareBy(
-                    { CategoryOrder.rank(it.key.removePrefix("g:")) },
-                    { normalizeName(it.key.removePrefix("g:")) }
-                )
-            )
-        val seen = HashSet<String>()
-        var rows = 0
-        for (group in groups) {
-            if (rows >= MAX_ROWS) break
-            val channels = repo.channelsFor(group.key, visible)
-                .filter { seen.add(it.id) }
-                .take(MAX_ROWS - rows)
-            if (channels.isEmpty()) continue
-            entries.add(GuideEntry.Category(cleanTitle(group.title), channels.size))
-            channels.forEach { entries.add(GuideEntry.Row(it)) }
-            rows += channels.size
-        }
-
-        // Chaînes dont la catégorie est masquée dans le menu : elles restent visibles ici.
-        val rest = visible
-            .filter { seen.add(it.id) }
-            .take((MAX_ROWS - rows).coerceAtLeast(0))
-        if (rest.isNotEmpty()) {
-            entries.add(GuideEntry.Category("Autres chaînes", rest.size))
-            rest.forEach { entries.add(GuideEntry.Row(it)) }
-        }
-        return entries
     }
 
     /** Le menu ajoute le nombre de chaînes au titre : le guide a déjà sa colonne. */
@@ -224,6 +270,29 @@ class GuideActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(clockTick)
         loadJob?.cancel()
+        bouquetJob?.cancel()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            handleBack()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    @Deprecated("Remplace par onKeyDown, garde pour le bouton de retour du telephone")
+    override fun onBackPressed() {
+        handleBack()
+    }
+
+    /** Retour depuis un bouquet : la liste des bouquets revient au lieu de fermer. */
+    private fun handleBack() {
+        if (binding.guidePane.visibility == View.VISIBLE) {
+            showBouquets()
+            return
+        }
+        finish()
     }
 
     private fun alignedStart(): Long {
@@ -248,7 +317,7 @@ class GuideActivity : AppCompatActivity() {
             .setMessage("${formatTime(program.start)} - ${formatTime(program.stop)}")
             .setItems(labels) { _, which ->
                 when (which) {
-                    0 -> open(channel, "g:${channel.group}")
+                    0 -> open(channel, if (groupKey.isBlank()) "g:${channel.group}" else groupKey)
                     1 -> startActivity(
                         Intent(this, ScheduleActivity::class.java)
                             .putExtra(ScheduleActivity.EXTRA_CHANNEL_ID, channel.id)
@@ -283,12 +352,15 @@ class GuideActivity : AppCompatActivity() {
         ).show()
     }
 
-    private fun open(channel: Channel, groupKey: String) {
+    private fun open(channel: Channel, listKey: String) {
         com.novatv.player.util.Parental.gate(this, repo, channel) {
             repo.addRecent(channel.id)
             val intent = Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_CHANNEL_ID, channel.id)
-                .putExtra(PlayerActivity.EXTRA_LIST_KEY, groupKey)
+                .putExtra(
+                    PlayerActivity.EXTRA_LIST_KEY,
+                    listKey.ifBlank { "g:${channel.group}" }
+                )
             startActivity(intent)
         }
     }

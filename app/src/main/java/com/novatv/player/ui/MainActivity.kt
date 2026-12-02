@@ -110,6 +110,15 @@ class MainActivity : AppCompatActivity() {
     private var paneLevel = 0
     private var baseList: List<Channel> = emptyList()
 
+    /**
+     * Catégorie à laquelle appartient réellement [baseList]. Elle n'est écrite
+     * qu'en même temps que la liste : pendant le chargement d'un bouquet, la
+     * liste affichée est encore celle du bouquet précédent et ne doit jamais
+     * être prise pour celle du bouquet demandé (sinon le lecteur recevait la
+     * mauvaise liste).
+     */
+    private var baseListKey = "all"
+
     /** Chronométrage du dernier clic sur un bouquet (clic → chaînes affichées). */
     private var bouquetTrace: BouquetTrace? = null
 
@@ -296,6 +305,18 @@ class MainActivity : AppCompatActivity() {
         dataLoadJob = null
         // Le décodeur de l'aperçu est rendu avant toute lecture plein écran.
         preview.stop()
+    }
+
+    override fun onDestroy() {
+        // Plus rien ne doit tourner ni toucher aux vues d'un écran détruit :
+        // un rappel ou un calcul terminé après la fermeture de l'activité
+        // levait une exception sur une vue déjà supprimée.
+        handler.removeCallbacksAndMessages(null)
+        rowRefreshJob?.cancel()
+        listLoadJob?.cancel()
+        dataLoadJob?.cancel()
+        if (::preview.isInitialized) preview.stop()
+        super.onDestroy()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -569,7 +590,7 @@ class MainActivity : AppCompatActivity() {
         binding.viewMode.text = if (gridMode) "Liste" else "Grille"
         binding.channelList.layoutManager =
             if (gridMode) GridLayoutManager(this, gridSpans()) else LinearLayoutManager(this)
-        channelAdapter.notifyDataSetChanged()
+        updateList(binding.channelList) { channelAdapter.notifyDataSetChanged() }
         if (gridMode) binding.channelList.post { updateGridSpans() }
     }
 
@@ -822,10 +843,12 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
-        homeAdapter.submitFeatured(
-            featuredFilm?.let { FeaturedFilm(it, featuredPlot, repo.store.vodPosition(it.id) > 0L) }
-        )
-        homeAdapter.submit(sections)
+        updateList(binding.homeRows) {
+            homeAdapter.submitFeatured(
+                featuredFilm?.let { FeaturedFilm(it, featuredPlot, repo.store.vodPosition(it.id) > 0L) }
+            )
+            homeAdapter.submit(sections)
+        }
         val emptyHome = sections.isEmpty() && featuredFilm == null
         binding.homeStatus.visibility =
             if (emptyHome && !homeBuilt) View.VISIBLE else View.GONE
@@ -1258,17 +1281,33 @@ class MainActivity : AppCompatActivity() {
         if (homeTab) buildHome()
     }
 
+    /**
+     * Une notification d'adaptateur reçue pendant un passage de layout (ou un
+     * défilement) fait planter l'application : « Cannot call this method while
+     * RecyclerView is computing a layout or scrolling ». La mise à jour attend
+     * alors la fin du passage au lieu de toucher la liste au mauvais moment.
+     */
+    private fun updateList(rv: RecyclerView, block: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        if (rv.isComputingLayout || rv.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
+            rv.post { if (!isFinishing && !isDestroyed) block() }
+        } else {
+            block()
+        }
+    }
+
     private fun refreshGroups(
         visible: List<Channel> = repo.visibleChannels(),
         groups: List<GroupItem> = repo.groups(visible)
     ) {
+        if (isFinishing || isDestroyed) return
         val tGroups = System.currentTimeMillis()
         channelAdapter.showLogos = repo.store.showLogos
         channelAdapter.bigText = repo.store.bigText
         if (groups.none { it.key == currentGroupKey }) {
             currentGroupKey = groups.firstOrNull()?.key ?: "all"
         }
-        groupAdapter.submit(groups, currentGroupKey)
+        updateList(binding.groupList) { groupAdapter.submit(groups, currentGroupKey) }
         TimingLog.log(
             "menuTV: catégories soumises en ${System.currentTimeMillis() - tGroups} ms " +
                 "(${visible.size} chaînes, ${groups.size} catégories)"
@@ -1298,8 +1337,10 @@ class MainActivity : AppCompatActivity() {
         listLoadJob?.cancel()
         listLoadJob = lifecycleScope.launch {
             val list = withContext(Dispatchers.Default) { repo.channelsFor(key, visible) }
-            if (!isActive || key != currentGroupKey) return@launch
+            if (!isActive || isFinishing || isDestroyed || key != currentGroupKey) return@launch
             baseList = list
+            // La clé suit la liste : play() ne mélange jamais les deux.
+            baseListKey = key
             TimingLog.log(
                 "menuTV: chaînes du bouquet en ${System.currentTimeMillis() - tList} ms (${list.size})"
             )
@@ -1340,10 +1381,10 @@ class MainActivity : AppCompatActivity() {
                 val tPlan = System.currentTimeMillis()
                 PreparedRows(rows, plan, tRowsDone - tRows, tPlan - tRowsDone)
             }
-            if (!isActive) return@launch
+            if (!isActive || isFinishing || isDestroyed) return@launch
             val rows = prepared.rows
             val tApply = System.currentTimeMillis()
-            channelAdapter.apply(prepared.plan)
+            updateList(binding.channelList) { channelAdapter.apply(prepared.plan) }
             val applyMs = System.currentTimeMillis() - tApply
             TimingLog.log(
                 "menuTV: ${rows.size} rangées · programmes=${prepared.buildMs} ms · " +
@@ -1459,12 +1500,18 @@ class MainActivity : AppCompatActivity() {
             // Le plein écran prend le décodeur : l'aperçu est libéré d'abord.
             preview.stop()
             repo.addRecent(channel.id)
-            // Une vignette d'accueil peut venir d'une autre catégorie que celle
-            // affichée dans l'onglet TV : on ouvre alors la liste de sa catégorie.
-            val listKey = if (baseList.any { it.id == channel.id }) {
+            // La liste affichée ne correspond au bouquet courant qu'une fois le
+            // chargement terminé. Pendant ce chargement, baseList contient encore
+            // les chaînes du bouquet précédent : s'en servir donnait au lecteur la
+            // liste de l'ancien bouquet (mauvaise chaîne suivante, zap cassé).
+            val listKey = if (baseListKey == currentGroupKey &&
+                baseList.any { it.id == channel.id }
+            ) {
                 currentGroupKey
-            } else {
+            } else if (channel.group.isNotBlank()) {
                 "g:${channel.group}"
+            } else {
+                "all"
             }
             val intent = Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_CHANNEL_ID, channel.id)

@@ -1,6 +1,6 @@
 {
-  "versionCode": 90,
-  "versionName": "2.11.1",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.1.apk",
-  "changelog": "Rapport d'erreur automatique dans Download (plantage et gel du fil principal, format .txt). Défilement des catégories et des chaînes allégé : animations de liste supprimées, mise à jour des programmes reportée pendant un geste, catégorie filtrée hors du fil principal et mémorisée. Accueil sans rangée d'accès rapide ; guide sans pastilles, rangé par catégories comme l'onglet TV (françaises d'abord)."
+  "versionCode": 91,
+  "versionName": "2.11.2",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.2.apk",
+  "changelog": "Correctif de plantage : caches de préférences partagés entre plusieurs fils rendus concurrents (plus de corruption ni de ConcurrentModificationException), notifications de liste reportées hors des passages de layout et des défilements, calculs et rappels annulés sur un écran détruit, listes de programmes détachées oubliées par la synchronisation du guide. La lecture ne peut plus utiliser l'ancienne liste pendant le chargement d'un bouquet. Le guide s'ouvre sur les bouquets et affiche, au clic, les chaînes du bouquet avec leur programme."
 }

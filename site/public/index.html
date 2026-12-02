@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.11.1 — Téléchargement</title>
+<title>NovaTV 2.11.2 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.11.1</h1>
-  <p class="lead">versionCode 90, minSdk 21, cible Android 14. Recherche de vitesse : défilement des catégories et des chaînes allégé (aucune animation de liste, diff retardé pendant un geste, catégorie filtrée hors du fil principal et mémorisée). Accueil débarrassé de la rangée d'accès rapide, guide sans pastilles et rangé par catégories (françaises d'abord).</p>
+  <h1>NovaTV 2.11.2</h1>
+  <p class="lead">versionCode 91, minSdk 21, cible Android 14. Correctif de plantage : caches de préférences partagés entre fils rendus concurrents, notifications de liste plus jamais envoyées pendant un layout, calculs annulés sur un écran détruit, listes de programmes détachées oubliées. La lecture ne peut plus recevoir l'ancienne liste pendant le chargement d'un bouquet, et le guide s'ouvre sur les bouquets puis affiche les chaînes du bouquet avec leur programme.</p>
 
-  <a class="dl" href="/NovaTV-2.11.1.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.11.1.apk</span><span>8 990 590 octets</span></div>
+  <a class="dl" href="/NovaTV-2.11.2.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
+  <div class="meta"><span>NovaTV-2.11.2.apk</span><span>8 994 011 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,19 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.1.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.2.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.11.2</h2>
+  <ul>
+    <li><strong>Plantage corrigé (caches partagés).</strong> Les caches de préférences ajoutés en 2.11.0 (favoris, chaînes masquées, noms personnalisés, réglages de catégorie) étaient des tables non protégées, utilisées en même temps par l'affichage et par les calculs en arrière-plan : elles pouvaient se corrompre et lever une exception aléatoire, impossible à relier à un écran. Ces caches et les ensembles qu'ils contiennent sont maintenant concurrents.</li>
+    <li><strong>Plus de mise à jour de liste pendant un layout.</strong> Une notification d'adaptateur reçue pendant un passage de layout ou un défilement faisait planter l'application (« Cannot call this method while RecyclerView is computing a layout »). La mise à jour attend désormais la fin du passage, sur l'onglet TV, l'accueil et le guide.</li>
+    <li><strong>Écran détruit.</strong> Tous les calculs, minuteurs et rappels sont annulés à la destruction de l'activité : plus rien ne touche des vues supprimées.</li>
+    <li><strong>Vues supprimées oubliées.</strong> Le guide synchronisait le défilement de toutes les listes de programmes jamais créées, y compris celles des rangées sorties de l'écran : elles sont maintenant oubliées dès qu'elles sont détachées.</li>
+    <li><strong>Lecture : plus jamais l'ancienne liste.</strong> Pendant le chargement d'un bouquet, la liste affichée est encore celle du bouquet précédent. La lecture utilise la catégorie de la chaîne choisie tant que la nouvelle liste n'est pas arrivée, au lieu de transmettre la clé du bouquet en cours de chargement.</li>
+    <li><strong>Guide en deux temps.</strong> Le guide s'ouvre sur la liste des bouquets (avec leur nombre de chaînes) ; un clic affiche les chaînes de ce bouquet avec leur programme, et le bouton Retour ramène aux bouquets.</li>
+  </ul>
 
   <h2>Nouveautés 2.11.1</h2>
   <ul>

@@ -15,10 +15,18 @@ class ScrollSync {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (dx == 0 || syncing) return
                 syncing = true
-                for (target in targets) {
-                    if (target !== rv) target.scrollBy(dx, 0)
+                try {
+                    // Une rangée sortie de l'écran garde sa liste de programmes
+                    // détachée : sans ce nettoyage, le guide finissait par faire
+                    // défiler des milliers de vues supprimées (saccades, mémoire
+                    // et plantage aléatoire sur les grosses playlists).
+                    targets.removeAll { !it.isAttachedToWindow }
+                    for (target in targets.toTypedArray()) {
+                        if (target !== rv && target.isAttachedToWindow) target.scrollBy(dx, 0)
+                    }
+                } finally {
+                    syncing = false
                 }
-                syncing = false
             }
         })
     }

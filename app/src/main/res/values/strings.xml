@@ -107,6 +107,8 @@
     <string name="sub_tracks">Sous-titres</string>
     <string name="tracks_none">Aucune piste disponible</string>
     <string name="guide_title">Guide TV</string>
+    <string name="guide_bouquets_hint">Choisissez un bouquet : ses chaînes s\'affichent avec leur programme.</string>
+    <string name="guide_back">‹ Bouquets</string>
     <string name="guide_loading">Préparation du guide…</string>
     <string name="guide_hint">OK : regarder la chaîne · Retour : fermer</string>
 
