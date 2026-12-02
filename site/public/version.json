@@ -1,6 +1,6 @@
 {
-  "versionCode": 92,
-  "versionName": "2.12.0",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.0.apk",
-  "changelog": "2.12.0 : chien de garde anti-gel dans le lecteur (relance avec lien frais et reprise à la position) pour films et séries ; sauvegarde de position toutes les 15 s ; mode heures chargées automatique 18 h-00 h (tampon renforcé, 0,90x, plafond 720p, délai média 60 s, tentatives accrues)."
+  "versionCode": 93,
+  "versionName": "2.12.1",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.1.apk",
+  "changelog": "2.12.1 : correction du chien de garde pour ne reprendre à la position (seek) que pour les films et séries ; en direct, aucune reprise de position n'est appliquée pour éviter de décaler le flux. Build sur 2.12.0."
 }

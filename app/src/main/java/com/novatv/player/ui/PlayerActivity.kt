@@ -171,10 +171,10 @@ class PlayerActivity : AppCompatActivity() {
                 return
             }
             if (now - stallLastMove >= STALL_MS && !stallHold) {
-                // On mémorise la position avant de relancer, pour reprendre au
-                // même endroit (films et séries).
+                // Reprise à la position uniquement pour les films et séries :
+                // en direct, un seek décalerait le flux et figerait la lecture.
                 saveVodPosition()
-                pendingSeek = exo.currentPosition
+                if (directMode) pendingSeek = exo.currentPosition else pendingSeek = 0L
                 stallHold = true
                 stallLastMove = now
                 scheduleReconnect("Image figée")
@@ -184,10 +184,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private val reconnectNow = Runnable {
-        // Reprise à la position pour les films/séries : on mémorise avant de relancer.
+        // Reprise à la position uniquement pour les films/séries.
         if (directMode) {
             saveVodPosition()
             player?.currentPosition?.let { if (it > 5_000L) pendingSeek = it }
+        } else {
+            pendingSeek = 0L
         }
         stallHold = false
         stallLastMove = System.currentTimeMillis()
