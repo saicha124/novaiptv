@@ -13,10 +13,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
-import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
-import com.novatv.player.data.Store
-import com.novatv.player.model.VodCategory
 import com.novatv.player.databinding.ActivitySearchBinding
 import com.novatv.player.model.Channel
 import com.novatv.player.model.VodItem
@@ -27,7 +24,6 @@ import com.novatv.player.util.TimingLog
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -67,6 +63,11 @@ class SearchActivity : AppCompatActivity() {
     private var currentMovieHits: List<VodItem> = emptyList()
     private var currentSeriesHits: List<VodItem> = emptyList()
     private var currentChannelHits: List<ChannelRow> = emptyList()
+
+    // Indique si au moins une playlist a des données en cache pour chaque type.
+    private var hasCachedChannels: Boolean = false
+    private var hasCachedMovies: Boolean = false
+    private var hasCachedSeries: Boolean = false
 
     private val debounceHandler = Handler(Looper.getMainLooper())
     private val debounceRunnable = Runnable { startSearch() }
@@ -195,71 +196,92 @@ class SearchActivity : AppCompatActivity() {
             try {
                 if (!repo.loaded) repo.loadFromCache()
 
-                // --- Canaux (synchrone, données en mémoire/cache) ---
                 val hidden = repo.store.hiddenChannels
                 val hideAdult = repo.store.hideAdult
-                val rawChannels = repo.visibleChannels().ifEmpty { repo.allChannelsRaw() }
-                val filteredChannels = rawChannels.filterNot { ch ->
-                    hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
-                }
-                val chRes = filteredChannels.filter { ch ->
-                    val name = repo.displayName(ch)
-                    name.lowercase().contains(q) ||
-                        ch.name.lowercase().contains(q) ||
-                        normalizeName(name).contains(nq) ||
-                        normalizeName(ch.name).contains(nq) ||
-                        normalizeName(ch.group).contains(nq)
-                }.map { ch ->
-                    ChannelRow(ch, ch.group, repo.isFavorite(ch.id), repo.displayName(ch))
-                }
-                currentChannelHits = chRes
 
-                val sid = repo.store.activePlaylistId.ifBlank { "default" }
-                val sname = repo.store.activePlaylist?.displayName() ?: "Source"
-                sourceIds.add(sid)
-                sourceNames[sid] = sname
-                channelHits[sid] = ArrayList(chRes)
-                movieHits[sid] = ArrayList()
-                seriesHits[sid] = ArrayList()
-                render()
+                // Liste des playlists visibles (toutes les playlists configurées ;
+                // repli sur la source courante si aucune n'est enregistrée).
+                val playlists = repo.store.playlists
+                val sources: List<Pair<String, String>> = if (playlists.isNotEmpty()) {
+                    playlists.map { it.id to it.displayName() }
+                } else {
+                    listOf(repo.store.activePlaylistId.ifBlank { "" } to (repo.store.activePlaylist?.displayName() ?: "Source"))
+                }
+
+                val allChannelHits = ArrayList<ChannelRow>()
+                val allMovieHits = ArrayList<VodItem>()
+                val allSeriesHits = ArrayList<VodItem>()
+
+                hasCachedChannels = false
+                hasCachedMovies = false
+                hasCachedSeries = false
+
+                for ((pid, pname) in sources) {
+                    // --- Canaux (cache disque de la playlist, aucune requête réseau) ---
+                    val rawChannels = runCatching {
+                        val cached = repo.store.loadChannelsForPlaylist(pid)
+                        if (cached.isNotEmpty()) cached
+                        else if (pid == repo.store.activePlaylistId || pid.isBlank()) repo.allChannelsRaw()
+                        else emptyList()
+                    }.getOrDefault(emptyList())
+                    if (rawChannels.isNotEmpty()) hasCachedChannels = true
+                    val filteredChannels = rawChannels.filterNot { ch ->
+                        hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
+                    }
+                    val chRes = filteredChannels.filter { ch ->
+                        val name = repo.displayName(ch)
+                        name.lowercase().contains(q) ||
+                            ch.name.lowercase().contains(q) ||
+                            normalizeName(name).contains(nq) ||
+                            normalizeName(ch.name).contains(nq) ||
+                            normalizeName(ch.group).contains(nq)
+                    }.map { ch ->
+                        ChannelRow(ch, ch.group, repo.isFavorite(ch.id), repo.displayName(ch))
+                    }
+
+                    // --- Films/séries : uniquement les données déjà en cache ---
+                    val mvCached = withContext(Dispatchers.IO) {
+                        runCatching { repo.store.loadCachedVod(VodItem.KIND_MOVIE, pid) }.getOrDefault(emptyList())
+                    }
+                    if (mvCached.isNotEmpty()) hasCachedMovies = true
+                    val mvRes = mvCached.filter { item ->
+                        item.name.lowercase().contains(q) ||
+                            normalizeName(item.name).contains(nq) ||
+                            normalizeName(item.category).contains(nq)
+                    }
+
+                    val srCached = withContext(Dispatchers.IO) {
+                        runCatching { repo.store.loadCachedVod(VodItem.KIND_SERIES, pid) }.getOrDefault(emptyList())
+                    }
+                    if (srCached.isNotEmpty()) hasCachedSeries = true
+                    val srRes = srCached.filter { item ->
+                        item.name.lowercase().contains(q) ||
+                            normalizeName(item.name).contains(nq) ||
+                            normalizeName(item.category).contains(nq)
+                    }
+
+                    // On n'affiche une source que si elle a au moins un résultat.
+                    if (chRes.isEmpty() && mvRes.isEmpty() && srRes.isEmpty()) continue
+
+                    sourceIds.add(pid.ifBlank { "default" })
+                    sourceNames[pid.ifBlank { "default" }] = pname
+                    channelHits[pid.ifBlank { "default" }] = ArrayList(chRes)
+                    movieHits[pid.ifBlank { "default" }] = ArrayList(mvRes)
+                    seriesHits[pid.ifBlank { "default" }] = ArrayList(srRes)
+
+                    allChannelHits.addAll(chRes)
+                    allMovieHits.addAll(mvRes)
+                    allSeriesHits.addAll(srRes)
+                }
+
+                currentChannelHits = allChannelHits
+                currentMovieHits = allMovieHits
+                currentSeriesHits = allSeriesHits
 
                 TimingLog.log(
-                    "SearchActivity: channels q=\"$q\" ${filteredChannels.size}->${chRes.size}"
+                    "SearchActivity: q=\"$q\" channels=${allChannelHits.size} movies=${allMovieHits.size} series=${allSeriesHits.size} sources=${sourceIds.size}"
                 )
 
-                // --- Films : chargement complet (toutes les catégories pour Stalker via repo.loadVod) ---
-                val mvRes = ArrayList<VodItem>()
-                val mvList = withContext(Dispatchers.IO) {
-                    runCatching { repo.loadVod(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-                }
-                mvList.forEach { item ->
-                    if (item.name.lowercase().contains(q) ||
-                        normalizeName(item.name).contains(nq) ||
-                        normalizeName(item.category).contains(nq)
-                    ) mvRes.add(item)
-                }
-                movieHits[sid] = ArrayList(mvRes)
-                currentMovieHits = ArrayList(mvRes)
-                render()
-                TimingLog.log("SearchActivity: movies q=\"$q\" ${mvList.size}->${mvRes.size}")
-
-                // --- Séries : chargement complet ---
-                val srRes = ArrayList<VodItem>()
-                val srList = withContext(Dispatchers.IO) {
-                    runCatching { repo.loadVod(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-                }
-                srList.forEach { item ->
-                    if (item.name.lowercase().contains(q) ||
-                        normalizeName(item.name).contains(nq) ||
-                        normalizeName(item.category).contains(nq)
-                    ) srRes.add(item)
-                }
-                seriesHits[sid] = ArrayList(srRes)
-                currentSeriesHits = ArrayList(srRes)
-                render()
-                TimingLog.log("SearchActivity: series q=\"$q\" ${srList.size}->${srRes.size}")
-
-                // Historique persistant (SharedPreferences search_history, clé history_ordered, ||)
                 if (query.length >= 2) addToHistory(query)
                 val totalHits = channelHits.values.sumOf { it.size } + movieHits.values.sumOf { it.size } + seriesHits.values.sumOf { it.size }
                 TimingLog.log("SearchActivity: done totalHits=$totalHits")
@@ -313,9 +335,8 @@ class SearchActivity : AppCompatActivity() {
 
     private fun render() {
         val hasQuery = query.isNotBlank()
-        binding.historyTitle.visibility = if (hasQuery) View.GONE else View.VISIBLE
-        binding.historyGrid.visibility = if (hasQuery) View.GONE else View.VISIBLE
-        binding.clearHistory.visibility = if (!hasQuery && (repo.store.searchHistory.isNotEmpty())) View.VISIBLE else View.GONE
+        renderHistory()
+        // (renderHistory gère déjà la visibilité de l'historique et du bouton d'effacement)
 
         val chAll = if (selectedSource == null) channelHits.values.flatten() else channelHits[selectedSource].orEmpty()
         val mvAll = if (selectedSource == null) movieHits.values.flatten() else movieHits[selectedSource].orEmpty()
@@ -362,20 +383,59 @@ class SearchActivity : AppCompatActivity() {
         val total = chAll.size + mvAll.size + srAll.size
         val showEmpty = hasQuery && total == 0 && !loading
         binding.emptyState.visibility = if (showEmpty) View.VISIBLE else View.GONE
+        if (showEmpty) {
+            binding.emptyState.text = emptyStateMessage()
+        } else {
+            binding.emptyState.text = "Aucun résultat pour cette recherche"
+        }
 
-        // Auto-suggestions : 20 meilleurs résultats par catégorie, titres commençant par la requête normalisée, limité à 6.
+        // Auto-suggestions : jusqu'à 20 meilleurs résultats par catégorie dont le
+        // titre commence par la requête normalisée, puis 6 au total.
+        val nq = nqSafe()
+        val perCategory = 20
         val suggestions = (
-            currentChannelHits.map { it.title } +
-                currentMovieHits.map { it.name } +
-                currentSeriesHits.map { it.name }
+            currentChannelHits.map { it.title }.filter { normalizeName(it).startsWith(nq) }.take(perCategory) +
+                currentMovieHits.map { it.name }.filter { normalizeName(it).startsWith(nq) }.take(perCategory) +
+                currentSeriesHits.map { it.name }.filter { normalizeName(it).startsWith(nq) }.take(perCategory)
             )
-            .filter { normalizeName(it).startsWith(nqSafe()) }
             .distinct()
             .take(6)
         renderSuggestions(suggestions)
     }
 
     private fun nqSafe(): String = if (query.isBlank()) "" else normalizeName(query)
+
+    /**
+     * Message d'état vide adapté au mode de recherche « cache uniquement » :
+     * explique quand aucun film/série/chaîne n'a encore été chargé en cache,
+     * plutôt que d'afficher un simple « aucun résultat ».
+     */
+    private fun emptyStateMessage(): String {
+        val noCacheAtAll = !hasCachedChannels && !hasCachedMovies && !hasCachedSeries
+        if (noCacheAtAll) {
+            return "Aucune donnée en cache pour la recherche. Chargez d'abord vos chaînes, films ou séries depuis l'accueil, puis réessayez."
+        }
+        return when (filter) {
+            FILTER_CHANNELS -> if (!hasCachedChannels)
+                "Aucune chaîne en cache. Rechargez votre playlist."
+            else "Aucun résultat pour cette recherche"
+            FILTER_MOVIES -> if (!hasCachedMovies)
+                "Aucun film en cache. Ouvrez une catégorie dans Films pour charger les titres, puis relancez la recherche."
+            else "Aucun résultat pour cette recherche"
+            FILTER_SERIES -> if (!hasCachedSeries)
+                "Aucune série en cache. Ouvrez une catégorie dans Séries pour charger les titres, puis relancez la recherche."
+            else "Aucun résultat pour cette recherche"
+            else -> {
+                val parts = mutableListOf<String>()
+                if (!hasCachedMovies) parts += "films"
+                if (!hasCachedSeries) parts += "séries"
+                if (!hasCachedChannels) parts += "chaînes"
+                if (parts.isNotEmpty())
+                    "Rien en cache pour : ${parts.joinToString(", ")}. Chargez les catégories correspondantes depuis l'accueil."
+                else "Aucun résultat pour cette recherche"
+            }
+        }
+    }
 
     private fun renderSourceTabs() {
         val container = binding.sourceTabsContainer

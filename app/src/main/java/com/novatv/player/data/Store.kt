@@ -1103,6 +1103,45 @@ class Store(context: Context) {
         }.getOrDefault(emptyList()).filterVisibleVod()
     }
 
+    /**
+     * Agrège les catégories VOD déjà mises en cache disque pour une playlist,
+     * sans aucun téléchargement. Sert à la recherche sur les données chargées,
+     * pour ne pas alourdir l'application en téléchargeant tout le catalogue.
+     */
+    fun loadCachedVodCategories(kind: String, playlistId: String): List<VodItem> {
+        val suffix = if (playlistId.isBlank()) "" else "_$playlistId"
+        val prefix = "vodcat_${kind}_"
+        val expectedEnd = if (suffix.isEmpty()) ".json" else "$suffix.json"
+        val result = ArrayList<VodItem>()
+        val seen = HashSet<String>()
+        dir.listFiles()?.forEach { file ->
+            if (!file.name.startsWith(prefix) || !file.name.endsWith(expectedEnd)) return@forEach
+            val items = runCatching {
+                gson.fromJson<List<VodItem>>(
+                    file.readText(),
+                    object : TypeToken<List<VodItem>>() {}.type
+                )
+            }.getOrNull() ?: return@forEach
+            items.forEach { item ->
+                if (seen.add(item.id)) result.add(item)
+            }
+        }
+        return if (hideAdult) result.filterNot { Adult.matches(it.name, it.category) } else result
+    }
+
+    /**
+     * Tout le VOD déjà en cache pour une playlist (catalogue complet +
+     * catégories chargées), dédupliqué par id. Aucun réseau.
+     */
+    fun loadCachedVod(kind: String, playlistId: String): List<VodItem> {
+        val result = ArrayList<VodItem>()
+        val seen = HashSet<String>()
+        (loadVodForPlaylist(kind, playlistId) + loadCachedVodCategories(kind, playlistId)).forEach { item ->
+            if (seen.add(item.id)) result.add(item)
+        }
+        return result
+    }
+
     fun saveEpg(map: Map<String, List<Program>>) = writeJson(cacheFile("epg2.json"), map)
 
     fun loadEpg(): Map<String, List<Program>> = readJson(

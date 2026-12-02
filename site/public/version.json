@@ -1,6 +1,6 @@
 {
-  "versionCode": 108,
-  "versionName": "2.13.10",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.10.apk",
-  "changelog": "2.13.10 : Stalker charge désormais TOUT le catalogue (films + séries) via le chargeur complet (toutes les catégories), mise en cache disque pour les recherches suivantes rapides."
+  "versionCode": 110,
+  "versionName": "2.13.12",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.12.apk",
+  "changelog": "2.13.12 : revue de SearchActivity (simplification + correction), recherche cache-only multi-sources regroupée par playlistId, état vide explique quand aucune catégorie n'a encore été chargée."
 }
