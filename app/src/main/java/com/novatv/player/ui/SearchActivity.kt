@@ -198,10 +198,23 @@ class SearchActivity : AppCompatActivity() {
                 // Catalogues actifs chargés une seule fois (réessai si vide)
                 if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty())
                     activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE)
+                if ((activeMovieCatalog == null || activeMovieCatalog!!.isEmpty())) {
+                    val pid = repo.store.activePlaylistId.ifBlank { "default" }
+                    activeMovieCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pid)
+                }
                 if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty())
                     activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES)
+                if ((activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty())) {
+                    val pid = repo.store.activePlaylistId.ifBlank { "default" }
+                    activeSeriesCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pid)
+                }
                 repo.loadFromCache()
-                val activeChannels = repo.visibleChannels()
+                var activeChannels = repo.visibleChannels()
+                if (activeChannels.isEmpty()) activeChannels = repo.store.loadChannels()
+                if (activeChannels.isEmpty() && repo.store.playlists.isNotEmpty()) {
+                    val pid = repo.store.activePlaylistId.ifBlank { repo.store.playlists.first().id }
+                    activeChannels = repo.store.loadChannelsForPlaylist(pid)
+                }
 
                 val activeId = repo.store.activePlaylistId.ifBlank { "default" }
                 val activeName = repo.store.activePlaylist?.displayName() ?: "Source"

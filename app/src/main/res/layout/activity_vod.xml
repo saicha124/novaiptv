@@ -162,6 +162,7 @@
         android:id="@+id/loadingPane"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_marginStart="@dimen/pane_width"
         android:background="@color/bg"
         android:gravity="center"
         android:orientation="vertical"

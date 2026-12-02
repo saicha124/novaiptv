@@ -1,6 +1,6 @@
 {
-  "versionCode": 100,
-  "versionName": "2.13.2",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.2.apk",
-  "changelog": "2.13.2 : normalizeName sans regex ICU (fin des gels) ; recherche plus robuste (accents, groupes/catégories, rechargement cache, réessai catalogues). Films/séries : 1re catégorie par défaut."
+  "versionCode": 101,
+  "versionName": "2.13.3",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.3.apk",
+  "changelog": "2.13.3 : recherche fallback cache/chaînes si visibleChannels vide ; chargement catégories films/séries ne masque plus la liste ; sélection 1re catégorie par défaut conservée."
 }
