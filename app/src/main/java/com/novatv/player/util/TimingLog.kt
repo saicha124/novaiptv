@@ -81,6 +81,14 @@ object TimingLog {
     }
 
     /**
+     * Journal tel qu'il est sur le disque, sans attendre la file d'écriture :
+     * utilisé par le rapport d'erreur, qui doit lire pendant que l'application
+     * est encore vivante (un `flush()` y serait inutile et risqué).
+     */
+    fun snapshot(context: Context): String =
+        runCatching { File(context.filesDir, FILE_NAME).readText() }.getOrDefault("")
+
+    /**
      * Attend que les lignes en attente soient écrites, puis renvoie le journal.
      * Renvoie une chaîne vide si le fichier n'existe pas encore.
      */

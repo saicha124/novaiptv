@@ -264,55 +264,6 @@
                         android:textSize="14sp" />
                 </LinearLayout>
 
-                <!-- Accès rapide aux destinations principales : une seule rangée,
-                     toujours visible, pour ne pas avoir à ouvrir le rail. -->
-                <HorizontalScrollView
-                    android:id="@+id/quickScroll"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:clipToPadding="false"
-                    android:scrollbars="none">
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:paddingLeft="@dimen/toolbar_pad_home"
-                        android:paddingRight="@dimen/toolbar_pad_home">
-
-                        <TextView
-                            android:id="@+id/qaLive"
-                            style="@style/QuickAccess"
-                            android:text="@string/home_quick_live" />
-
-                        <TextView
-                            android:id="@+id/qaGuide"
-                            style="@style/QuickAccess"
-                            android:text="@string/home_quick_guide" />
-
-                        <TextView
-                            android:id="@+id/qaMovies"
-                            style="@style/QuickAccess"
-                            android:text="@string/home_quick_movies" />
-
-                        <TextView
-                            android:id="@+id/qaSeries"
-                            style="@style/QuickAccess"
-                            android:text="@string/home_quick_series" />
-
-                        <TextView
-                            android:id="@+id/qaReplay"
-                            style="@style/QuickAccess"
-                            android:text="@string/home_quick_replay" />
-
-                        <TextView
-                            android:id="@+id/qaSearch"
-                            style="@style/QuickAccess"
-                            android:text="@string/home_quick_search" />
-                    </LinearLayout>
-                </HorizontalScrollView>
-
                 <TextView
                     android:id="@+id/homeStatus"
                     android:layout_width="match_parent"

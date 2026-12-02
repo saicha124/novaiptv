@@ -159,10 +159,4 @@
     <!-- Accueil : en-tête et accès rapide -->
     <string name="home_welcome">Bonjour</string>
     <string name="home_subtitle">Chaînes en direct, films et séries, au même endroit</string>
-    <string name="home_quick_live">📺  Direct</string>
-    <string name="home_quick_guide">🗓  Guide</string>
-    <string name="home_quick_movies">🎬  Films</string>
-    <string name="home_quick_series">🎞  Séries</string>
-    <string name="home_quick_replay">🎥  Replay</string>
-    <string name="home_quick_search">🔍  Rechercher</string>
 </resources>

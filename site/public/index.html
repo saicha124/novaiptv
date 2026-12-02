@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.11.0 — Téléchargement</title>
+<title>NovaTV 2.11.1 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.11.0</h1>
-  <p class="lead">versionCode 89, minSdk 21, cible Android 14. Fluidité : les réglages relus pour chaque chaîne (favoris, noms, catégories, guide) sont gardés en mémoire au lieu d'être reparsés à chaque appel. Accueil et catégories redessinés, guide filtrable par pastilles de catégories et construit hors du fil principal.</p>
+  <h1>NovaTV 2.11.1</h1>
+  <p class="lead">versionCode 90, minSdk 21, cible Android 14. Recherche de vitesse : défilement des catégories et des chaînes allégé (aucune animation de liste, diff retardé pendant un geste, catégorie filtrée hors du fil principal et mémorisée). Accueil débarrassé de la rangée d'accès rapide, guide sans pastilles et rangé par catégories (françaises d'abord).</p>
 
-  <a class="dl" href="/NovaTV-2.11.0.apk" download>⬇ Télécharger l'APK (8,8 Mo)</a>
-  <div class="meta"><span>NovaTV-2.11.0.apk</span><span>9 227 501 octets</span></div>
+  <a class="dl" href="/NovaTV-2.11.1.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
+  <div class="meta"><span>NovaTV-2.11.1.apk</span><span>8 990 590 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.0.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.1.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.11.1</h2>
+  <ul>
+    <li><strong>Rapport d'erreur automatique, sans PC.</strong> Un plantage ou un gel de l'application écrit tout seul un fichier <code>.txt</code> dans le dossier <code>Download</code> : <code>NovaTV-erreur-AAAAMMJJ-HHMMSS.txt</code>. Il contient l'exception complète, l'appareil, la version et les derniers repères du journal. En cas de blocage (plus de 6 secondes), c'est la pile exacte du fil principal qui est enregistrée : elle nomme la fonction fautive.</li>
+    <li><strong>Défilement des catégories et des chaînes allégé.</strong> Plus aucune animation de liste, mise à jour des programmes reportée pendant un défilement, et la liste d'une catégorie n'est plus refiltrée sur le fil principal : elle est calculée en arrière-plan puis gardée en mémoire. Revenir sur un bouquet déjà ouvert est instantané.</li>
+    <li><strong>Accueil épuré.</strong> La rangée d'accès rapide est retirée : l'en-tête reste léger et les rangées remontent.</li>
+    <li><strong>Guide rangé par catégories.</strong> Les pastilles de filtrage sont supprimées. Les chaînes sont classées par catégories dans le même ordre que l'onglet TV : françaises d'abord, puis belges, arabes, anglaises et les autres.</li>
+  </ul>
 
   <h2>Nouveautés 2.11.0</h2>
   <ul>

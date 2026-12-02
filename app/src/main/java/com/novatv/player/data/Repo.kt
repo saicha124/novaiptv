@@ -768,6 +768,7 @@ class Repo(context: Context) {
     /** Changement de profil : tout ce qui était chargé en mémoire est oublié. */
     fun resetForProfile() {
         channels = emptyList()
+        channelsForCache.clear()
         replaceEpg(emptyMap())
         loaded = false
         lastError = null
@@ -1190,12 +1191,39 @@ class Repo(context: Context) {
         else -> list.sortedBy { it.number }
     }
 
+    /** Catégorie déjà filtrée et triée, avec l'empreinte des données qui la composent. */
+    private class ChannelsCacheEntry(val stamp: String, val list: List<Channel>)
+
+    private val channelsForCache =
+        java.util.concurrent.ConcurrentHashMap<String, ChannelsCacheEntry>()
+
+    private fun channelsStamp(key: String, visible: List<Channel>): String {
+        val name = if (key.startsWith("g:")) key.removePrefix("g:") else key
+        val pref = store.groupPref(name)
+        return "${System.identityHashCode(visible)}|${visible.size}|" +
+            "${store.favorites.hashCode()}|${store.myList.hashCode()}|" +
+            "${store.recents.hashCode()}|${store.watchTime.hashCode()}|" +
+            "${Store.cacheGeneration()}|${pref.sort}|${pref.favoritesOnly}"
+    }
+
     /**
      * Chaînes d'une catégorie. [visible] permet au guide de calculer une seule
      * fois la liste complète : la recalculer par catégorie figeait l'écran sur
      * les portails à plusieurs milliers de chaînes.
+     *
+     * Le résultat est mémorisé tant que la playlist, les favoris et l'ordre de
+     * la catégorie ne changent pas : revenir sur un bouquet déjà ouvert ne
+     * refiltre plus toute la playlist (le clic reste instantané).
      */
-    fun channelsFor(key: String, visible: List<Channel> = visibleChannels()): List<Channel> =
+    fun channelsFor(key: String, visible: List<Channel> = visibleChannels()): List<Channel> {
+        val stamp = channelsStamp(key, visible)
+        channelsForCache[key]?.let { if (it.stamp == stamp) return it.list }
+        val list = computeChannelsFor(key, visible)
+        channelsForCache[key] = ChannelsCacheEntry(stamp, list)
+        return list
+    }
+
+    private fun computeChannelsFor(key: String, visible: List<Channel>): List<Channel> =
         when {
             key == "fav" -> visible.filter { store.favorites.contains(it.id) }
                 .sortedBy { it.name.lowercase(Locale.ROOT) }

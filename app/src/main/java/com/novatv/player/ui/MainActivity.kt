@@ -138,6 +138,12 @@ class MainActivity : AppCompatActivity() {
     /** Job du dernier rafraîchissement de la liste : annulé si un nouveau arrive. */
     private var rowRefreshJob: Job? = null
 
+    /** Job qui filtre et trie la catégorie hors du fil principal. */
+    private var listLoadJob: Job? = null
+
+    /** Vrai pendant un défilement : le rafraîchissement périodique attend. */
+    private var listScrolling = false
+
     /** Job du chargement initial (réseau) : annulé à la pause pour ne pas laisser
      *  de processus tourner en arrière-plan. */
     private var dataLoadJob: Job? = null
@@ -162,7 +168,13 @@ class MainActivity : AppCompatActivity() {
 
     private val listTick = object : Runnable {
         override fun run() {
-            if (!searchActive) refreshChannelRows()
+            // Pendant un défilement, on ne remplace pas les rangées : le diff
+            // arrivait au milieu du geste et le défilement sautait.
+            if (!searchActive && !listScrolling &&
+                binding.channelList.scrollState == RecyclerView.SCROLL_STATE_IDLE
+            ) {
+                refreshChannelRows()
+            }
             movieRail.maybeRotate()
             seriesRail.maybeRotate()
             maybeRefreshEvening()
@@ -276,6 +288,8 @@ class MainActivity : AppCompatActivity() {
         // tourner en arrière-plan (figeait la navigation au retour).
         rowRefreshJob?.cancel()
         rowRefreshJob = null
+        listLoadJob?.cancel()
+        listLoadJob = null
         // Annule le chargement réseau en cours pour ne pas laisser de processus
         // tourner en arrière-plan (figeait la navigation au retour du profil).
         dataLoadJob?.cancel()
@@ -485,6 +499,10 @@ class MainActivity : AppCompatActivity() {
         )
         binding.groupList.layoutManager = LinearLayoutManager(this)
         binding.groupList.adapter = groupAdapter
+        // Aucune animation de liste : sur une box, chaque animation ajoute des
+        // frames perdues pendant le défilement des bouquets et des chaînes.
+        binding.groupList.itemAnimator = null
+        binding.groupList.setItemViewCacheSize(32)
 
         channelAdapter = ChannelAdapter(
             onClick = { row -> showChannelMenu(row.channel) },
@@ -492,6 +510,13 @@ class MainActivity : AppCompatActivity() {
         )
         channelAdapter.onRowFocused = { row -> preview.hover(row.channel) }
         binding.channelList.adapter = channelAdapter
+        binding.channelList.itemAnimator = null
+        binding.channelList.setItemViewCacheSize(24)
+        binding.channelList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                listScrolling = newState != RecyclerView.SCROLL_STATE_IDLE
+            }
+        })
         gridMode = repo.store.channelGrid
         binding.viewMode.setOnClickListener { toggleChannelView() }
         // La largeur utile change entre TV, téléphone et colonnes repliées : le
@@ -591,16 +616,6 @@ class MainActivity : AppCompatActivity() {
         binding.homeRows.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
             binding.homeRows.post { scrollHomeRowIntoView() }
         }
-        // Accès rapide de l'en-tête : mêmes destinations que le rail, sans
-        // avoir à le parcourir depuis l'accueil.
-        binding.qaLive.setOnClickListener { openLiveTab() }
-        binding.qaGuide.setOnClickListener { openGuide() }
-        binding.qaMovies.setOnClickListener { openVod(VodItem.KIND_MOVIE) }
-        binding.qaSeries.setOnClickListener { openVod(VodItem.KIND_SERIES) }
-        binding.qaReplay.setOnClickListener {
-            startActivity(Intent(this, ReplayActivity::class.java))
-        }
-        binding.qaSearch.setOnClickListener { showSearch() }
     }
 
     /**
@@ -1274,14 +1289,25 @@ class MainActivity : AppCompatActivity() {
         collapsePane: Boolean = false
     ) {
         val tList = System.currentTimeMillis()
-        baseList = repo.channelsFor(currentGroupKey, visible)
-        TimingLog.log("menuTV: chaînes du bouquet en ${System.currentTimeMillis() - tList} ms (${baseList.size})")
-        val group = groups.firstOrNull { it.key == currentGroupKey }
+        val key = currentGroupKey
+        val group = groups.firstOrNull { it.key == key }
         if (group != null) binding.listTitle.text = groupName(group.title)
-        if (searchActive) {
-            applySearch(binding.searchInput.text?.toString().orEmpty(), collapsePane)
-        } else {
-            updateRows(baseList, collapsePane)
+        // Le filtre et le tri de la catégorie se font hors du fil principal :
+        // sur une playlist de plusieurs milliers de chaînes, ils figeaient le
+        // menu au moment du clic sur un bouquet.
+        listLoadJob?.cancel()
+        listLoadJob = lifecycleScope.launch {
+            val list = withContext(Dispatchers.Default) { repo.channelsFor(key, visible) }
+            if (!isActive || key != currentGroupKey) return@launch
+            baseList = list
+            TimingLog.log(
+                "menuTV: chaînes du bouquet en ${System.currentTimeMillis() - tList} ms (${list.size})"
+            )
+            if (searchActive) {
+                applySearch(binding.searchInput.text?.toString().orEmpty(), collapsePane)
+            } else {
+                updateRows(list, collapsePane)
+            }
         }
     }
 

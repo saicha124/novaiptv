@@ -7,6 +7,7 @@ import coil.Coil
 import coil.ImageLoader
 import com.novatv.player.data.Repo
 import com.novatv.player.remote.RemoteServer
+import com.novatv.player.util.CrashLog
 import com.novatv.player.util.Screen
 import com.novatv.player.util.TimingLog
 
@@ -21,6 +22,9 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         TimingLog.install(this)
+        // Rapport d'erreur automatique : plantage ou gel du fil principal écrit
+        // dans Download (puis dans le dossier de l'app en secours), en .txt.
+        CrashLog.install(this)
         repo = Repo(this)
         // Affiches, vignettes et logos passent par le client de l'application :
         // agent neutre NovaTV, en-têtes Stalker (MAC, jeton) réservés au portail
