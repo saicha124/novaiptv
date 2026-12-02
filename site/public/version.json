@@ -1,6 +1,6 @@
 {
-  "versionCode": 97,
-  "versionName": "2.12.5",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.5.apk",
-  "changelog": "2.12.5 : réglage « Mode appareil basse mémoire » exposé dans les préférences (Lecture), en plus de l'auto-détection Mi Box S ; historique de recherche persistant et écran de recherche dédié conservés."
+  "versionCode": 98,
+  "versionName": "2.13.0",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.0.apk",
+  "changelog": "2.13.0 : écran de recherche complété (debounce 300 ms, catalogues chargés une fois, rails horizontaux Chaînes/Films/Séries en mode Tous, onglets de sources si plusieurs playlists, puces stylisées), simplification de l'agrégation multi-sources, état vide."
 }

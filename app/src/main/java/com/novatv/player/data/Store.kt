@@ -1081,6 +1081,28 @@ class Store(context: Context) {
         emptyList()
     )
 
+    /** Charge les chaînes en cache pour une playlist donnée (multi-sources). */
+    fun loadChannelsForPlaylist(playlistId: String): List<Channel> {
+        val suffix = if (playlistId.isBlank()) "" else "_$playlistId"
+        return runCatching {
+            val file = File(dir, "channels2$suffix.json")
+            if (!file.exists()) emptyList()
+            else gson.fromJson<List<Channel>>(file.readText(), object : TypeToken<List<Channel>>() {}.type)
+                ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    /** Charge le catalogue VOD en cache pour une playlist donnée (multi-sources). */
+    fun loadVodForPlaylist(kind: String, playlistId: String): List<VodItem> {
+        val suffix = if (playlistId.isBlank()) "" else "_$playlistId"
+        return runCatching {
+            val file = File(dir, "vod_${kind}$suffix.json")
+            if (!file.exists()) emptyList()
+            else gson.fromJson<List<VodItem>>(file.readText(), object : TypeToken<List<VodItem>>() {}.type)
+                ?: emptyList()
+        }.getOrDefault(emptyList()).filterVisibleVod()
+    }
+
     fun saveEpg(map: Map<String, List<Program>>) = writeJson(cacheFile("epg2.json"), map)
 
     fun loadEpg(): Map<String, List<Program>> = readJson(

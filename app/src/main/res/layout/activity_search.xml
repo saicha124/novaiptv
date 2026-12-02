@@ -70,7 +70,24 @@
                 android:visibility="gone" />
         </HorizontalScrollView>
 
-        <!-- Onglets de filtre -->
+        <!-- Onglets de source (playlists), visibles si plusieurs sources -->
+        <HorizontalScrollView
+            android:id="@+id/sourceTabsScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="24dp"
+            android:paddingTop="8dp"
+            android:paddingRight="24dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/sourceTabsContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <!-- Onglets de filtre par type -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -151,7 +168,71 @@
             android:paddingTop="8dp"
             android:paddingRight="24dp" />
 
-        <!-- Résultats -->
+        <!-- Rails horizontaux (mode Tous) -->
+        <TextView
+            android:id="@+id/channelRailTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="24dp"
+            android:layout_marginTop="12dp"
+            android:text="Chaînes"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/channelRail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="24dp"
+            android:paddingTop="8dp"
+            android:paddingRight="24dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/movieRailTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="24dp"
+            android:layout_marginTop="12dp"
+            android:text="Films"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/movieRail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="24dp"
+            android:paddingTop="8dp"
+            android:paddingRight="24dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/seriesRailTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="24dp"
+            android:layout_marginTop="12dp"
+            android:text="Séries"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/seriesRail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="24dp"
+            android:paddingTop="8dp"
+            android:paddingRight="24dp"
+            android:visibility="gone" />
+
+        <!-- Grilles (mode filtré) -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/channelGrid"
             android:layout_width="match_parent"
@@ -180,6 +261,17 @@
             android:paddingLeft="24dp"
             android:paddingTop="8dp"
             android:paddingRight="24dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/emptyState"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Aucun résultat pour cette recherche"
+            android:textColor="@color/textFaint"
+            android:textSize="16sp"
             android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

@@ -2,14 +2,18 @@ package com.novatv.player.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.databinding.ActivitySearchBinding
 import com.novatv.player.model.Channel
@@ -30,22 +34,40 @@ class SearchActivity : AppCompatActivity() {
         const val FILTER_CHANNELS = 1
         const val FILTER_MOVIES = 2
         const val FILTER_SERIES = 3
+        private const val DEBOUNCE_MS = 300L
     }
 
     private lateinit var binding: ActivitySearchBinding
     private val repo: Repo by lazy { (application as App).repo }
 
+    // Grilles (mode filtré)
     private lateinit var channelAdapter: ChannelAdapter
     private lateinit var movieAdapter: PosterAdapter
     private lateinit var seriesAdapter: PosterAdapter
 
+    // Rails horizontaux (mode Tous)
+    private lateinit var channelRailAdapter: ChannelAdapter
+    private lateinit var movieRailAdapter: PosterAdapter
+    private lateinit var seriesRailAdapter: PosterAdapter
+
     private var query: String = ""
     private var filter: Int = FILTER_ALL
+    private var selectedSource: String? = null
     private var searchJob: Job? = null
 
-    private var channelResults: List<Channel> = emptyList()
-    private var movieResults: List<VodItem> = emptyList()
-    private var seriesResults: List<VodItem> = emptyList()
+    // Catalogues chargés une seule fois
+    private var activeMovieCatalog: List<VodItem>? = null
+    private var activeSeriesCatalog: List<VodItem>? = null
+
+    // Résultats par source
+    private val sourceIds = ArrayList<String>()
+    private val sourceNames = LinkedHashMap<String, String>()
+    private val channelHits = LinkedHashMap<String, MutableList<ChannelRow>>()
+    private val movieHits = LinkedHashMap<String, MutableList<VodItem>>()
+    private val seriesHits = LinkedHashMap<String, MutableList<VodItem>>()
+
+    private val debounceHandler = Handler(Looper.getMainLooper())
+    private val debounceRunnable = Runnable { startSearch() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,7 +89,22 @@ class SearchActivity : AppCompatActivity() {
         binding.seriesGrid.layoutManager = GridLayoutManager(this, 5)
         binding.seriesGrid.adapter = seriesAdapter
 
-        // Onglets de filtre
+        channelRailAdapter = ChannelAdapter(
+            onClick = { row -> openChannel(row.channel) },
+            onLongClick = { }
+        ).apply { grid = true }
+        binding.channelRail.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        binding.channelRail.adapter = channelRailAdapter
+
+        movieRailAdapter = PosterAdapter { item -> openVod(item) }
+        binding.movieRail.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        binding.movieRail.adapter = movieRailAdapter
+
+        seriesRailAdapter = PosterAdapter { item -> openVod(item) }
+        binding.seriesRail.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        binding.seriesRail.adapter = seriesRailAdapter
+
+        // Onglets de filtre par type
         binding.tabAll.setOnClickListener { setFilter(FILTER_ALL) }
         binding.tabChannels.setOnClickListener { setFilter(FILTER_CHANNELS) }
         binding.tabMovies.setOnClickListener { setFilter(FILTER_MOVIES) }
@@ -86,14 +123,13 @@ class SearchActivity : AppCompatActivity() {
             val typed = text?.toString().orEmpty()
             if (typed == query) return@doAfterTextChanged
             query = typed
+            debounceHandler.removeCallbacks(debounceRunnable)
             if (query.isBlank()) {
                 searchJob?.cancel()
-                channelResults = emptyList()
-                movieResults = emptyList()
-                seriesResults = emptyList()
+                clearHits()
                 render()
             } else {
-                startSearch()
+                debounceHandler.postDelayed(debounceRunnable, DEBOUNCE_MS)
             }
         }
 
@@ -107,18 +143,86 @@ class SearchActivity : AppCompatActivity() {
         render()
     }
 
+    override fun onDestroy() {
+        debounceHandler.removeCallbacks(debounceRunnable)
+        searchJob?.cancel()
+        super.onDestroy()
+    }
+
+    private fun clearHits() {
+        sourceIds.clear()
+        sourceNames.clear()
+        channelHits.clear()
+        movieHits.clear()
+        seriesHits.clear()
+        selectedSource = null
+    }
+
+    private fun loadSourceCatalogs(
+        pl: PlaylistConfig?,
+        active: Boolean,
+        activeChannels: List<Channel>
+    ): Triple<List<Channel>, List<VodItem>, List<VodItem>> {
+        return if (active) {
+            Triple(activeChannels, activeMovieCatalog ?: emptyList(), activeSeriesCatalog ?: emptyList())
+        } else {
+            Triple(
+                repo.store.loadChannelsForPlaylist(pl!!.id),
+                repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pl.id),
+                repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pl.id)
+            )
+        }
+    }
+
     private fun startSearch() {
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                val q = query.lowercase()
-                channelResults = repo.visibleChannels().filter { repo.displayName(it).lowercase().contains(q) }
-                val movies = repo.loadVod(VodItem.KIND_MOVIE)
-                val series = repo.loadVod(VodItem.KIND_SERIES)
-                movieResults = movies.filter { it.name.lowercase().contains(q) }
-                seriesResults = series.filter { it.name.lowercase().contains(q) }
+            val q = query.trim().lowercase()
+            if (q.isBlank()) {
+                clearHits()
+                render()
+                return@launch
             }
-            // Ajouter à l'historique si la requête est significative
+            withContext(Dispatchers.IO) {
+                clearHits()
+                // Catalogues actifs chargés une seule fois
+                if (activeMovieCatalog == null) activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE)
+                if (activeSeriesCatalog == null) activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES)
+                val activeChannels = repo.visibleChannels()
+
+                val activeId = repo.store.activePlaylistId.ifBlank { "default" }
+                val activeName = repo.store.activePlaylist?.displayName() ?: "Source"
+
+                val playlists = repo.store.playlists
+                val sources = if (playlists.isEmpty()) listOf<com.novatv.player.data.PlaylistConfig?>(null) else playlists
+
+                for (pl in sources) {
+                    val isActiveSource = pl == null || pl.id == repo.store.activePlaylistId
+                    val sid = if (isActiveSource) activeId else pl!!.id
+                    val sname = if (isActiveSource) activeName else pl!!.displayName()
+
+                    val (channels, movies, series) = loadSourceCatalogs(pl, isActiveSource, activeChannels)
+
+                    val chRes = channels.filter { ch ->
+                        val name = if (isActiveSource) repo.displayName(ch) else ch.name
+                        name.lowercase().contains(q)
+                    }.map { ch ->
+                        val title = if (isActiveSource) repo.displayName(ch) else ch.name
+                        ChannelRow(ch, ch.group, repo.isFavorite(ch.id), title)
+                    }
+                    val mvRes = movies.filter { it.name.lowercase().contains(q) }
+                    val srRes = series.filter { it.name.lowercase().contains(q) }
+
+                    if (chRes.isNotEmpty() || mvRes.isNotEmpty() || srRes.isNotEmpty()) {
+                        sourceIds.add(sid)
+                        sourceNames[sid] = sname
+                        channelHits[sid] = ArrayList(chRes)
+                        movieHits[sid] = ArrayList(mvRes)
+                        seriesHits[sid] = ArrayList(srRes)
+                    }
+                }
+            }
+            // Historique
             if (query.length >= 2) addToHistory(query)
             render()
         }
@@ -134,12 +238,10 @@ class SearchActivity : AppCompatActivity() {
 
     private fun renderHistory() {
         val history = repo.store.searchHistory
-        binding.historyTitle.visibility = if (query.isBlank()) View.VISIBLE else View.GONE
-        binding.historyGrid.visibility = if (query.isBlank()) View.VISIBLE else View.GONE
-        binding.clearHistory.visibility = if (query.isBlank() && history.isNotEmpty()) View.VISIBLE else View.GONE
-        // Remplir l'adaptateur d'historique via un RecyclerView simple
-        // (réutilisation d'un adapter générique n'est pas disponible ; on utilise
-        //  un adapter interne minimal).
+        val hasQuery = query.isNotBlank()
+        binding.historyTitle.visibility = if (hasQuery) View.GONE else View.VISIBLE
+        binding.historyGrid.visibility = if (hasQuery) View.GONE else View.VISIBLE
+        binding.clearHistory.visibility = if (!hasQuery && history.isNotEmpty()) View.VISIBLE else View.GONE
         (binding.historyGrid.adapter as? HistoryAdapter)?.submit(history) ?: run {
             val a = HistoryAdapter { term ->
                 binding.searchInput.setText(term)
@@ -157,34 +259,103 @@ class SearchActivity : AppCompatActivity() {
         binding.historyGrid.visibility = if (hasQuery) View.GONE else View.VISIBLE
         binding.clearHistory.visibility = if (!hasQuery && repo.store.searchHistory.isNotEmpty()) View.VISIBLE else View.GONE
 
-        // Compteurs
-        binding.tabAll.text = "Tous (${channelResults.size + movieResults.size + seriesResults.size})"
-        binding.tabChannels.text = "Chaînes (${channelResults.size})"
-        binding.tabMovies.text = "Films (${movieResults.size})"
-        binding.tabSeries.text = "Séries (${seriesResults.size})"
+        // Agrégation selon la source sélectionnée
+        val chAll = if (selectedSource == null) channelHits.values.flatten() else channelHits[selectedSource].orEmpty()
+        val mvAll = if (selectedSource == null) movieHits.values.flatten() else movieHits[selectedSource].orEmpty()
+        val srAll = if (selectedSource == null) seriesHits.values.flatten() else seriesHits[selectedSource].orEmpty()
 
-        // Visibilité des zones selon le filtre
+        // Compteurs
+        binding.tabAll.text = "Tous (${chAll.size + mvAll.size + srAll.size})"
+        binding.tabChannels.text = "Chaînes (${chAll.size})"
+        binding.tabMovies.text = "Films (${mvAll.size})"
+        binding.tabSeries.text = "Séries (${srAll.size})"
+
+        renderSourceTabs()
+
         val showChannels = filter == FILTER_ALL || filter == FILTER_CHANNELS
         val showMovies = filter == FILTER_ALL || filter == FILTER_MOVIES
         val showSeries = filter == FILTER_ALL || filter == FILTER_SERIES
 
-        binding.channelGrid.visibility = if (showChannels && channelResults.isNotEmpty()) View.VISIBLE else View.GONE
-        binding.movieGrid.visibility = if (showMovies && movieResults.isNotEmpty()) View.VISIBLE else View.GONE
-        binding.seriesGrid.visibility = if (showSeries && seriesResults.isNotEmpty()) View.VISIBLE else View.GONE
+        val allMode = filter == FILTER_ALL
 
-        // En mode Tous, on affiche les rails ; en filtré, les grilles.
-        // (Ici on réutilise les grilles pour tous les cas pour rester simple.)
+        // Rails (mode Tous)
+        val showRails = hasQuery && allMode
+        binding.channelRailTitle.visibility = if (showRails && chAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.channelRail.visibility = if (showRails && chAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.movieRailTitle.visibility = if (showRails && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.movieRail.visibility = if (showRails && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.seriesRailTitle.visibility = if (showRails && srAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.seriesRail.visibility = if (showRails && srAll.isNotEmpty()) View.VISIBLE else View.GONE
 
-        channelAdapter.submit(channelResults.map { ChannelRow(it, it.group, false, repo.displayName(it)) })
-        movieAdapter.submit(movieResults)
-        seriesAdapter.submit(seriesResults)
+        if (showRails) {
+            channelRailAdapter.submit(chAll)
+            movieRailAdapter.submit(mvAll)
+            seriesRailAdapter.submit(srAll)
+        }
 
-        // Suggestions : titres commençant par la saisie
-        val suggestions = (channelResults.map { repo.displayName(it) } + movieResults.map { it.name } + seriesResults.map { it.name })
+        // Grilles (mode filtré ou résultats par type)
+        val showChannelGrid = hasQuery && showChannels && !allMode && chAll.isNotEmpty()
+        val showMovieGrid = hasQuery && showMovies && !allMode && mvAll.isNotEmpty()
+        val showSeriesGrid = hasQuery && showSeries && !allMode && srAll.isNotEmpty()
+
+        binding.channelGrid.visibility = if (showChannelGrid) View.VISIBLE else View.GONE
+        binding.movieGrid.visibility = if (showMovieGrid) View.VISIBLE else View.GONE
+        binding.seriesGrid.visibility = if (showSeriesGrid) View.VISIBLE else View.GONE
+
+        if (showChannelGrid) channelAdapter.submit(chAll)
+        if (showMovieGrid) movieAdapter.submit(mvAll)
+        if (showSeriesGrid) seriesAdapter.submit(srAll)
+
+        val total = chAll.size + mvAll.size + srAll.size
+        val showEmpty = hasQuery && total == 0
+        binding.emptyState.visibility = if (showEmpty) View.VISIBLE else View.GONE
+        // Masquer les rails/grilles déjà gérés ; rien de plus.
+
+        // Suggestions
+        val suggestions = (chAll.map { it.title } + mvAll.map { it.name } + srAll.map { it.name })
             .filter { it.lowercase().startsWith(query.lowercase()) }
             .distinct()
             .take(6)
         renderSuggestions(suggestions)
+    }
+
+    private fun renderSourceTabs() {
+        val container = binding.sourceTabsContainer
+        container.removeAllViews()
+        if (sourceIds.size <= 1) {
+            binding.sourceTabsScroll.visibility = View.GONE
+            return
+        }
+        binding.sourceTabsScroll.visibility = View.VISIBLE
+        // Onglet "Toutes"
+        addSourceTab(container, null, "Toutes les sources")
+        for (sid in sourceIds) {
+            addSourceTab(container, sid, sourceNames[sid] ?: sid)
+        }
+    }
+
+    private fun addSourceTab(container: android.widget.LinearLayout, sid: String?, label: String) {
+        val chip = android.widget.TextView(this)
+        chip.text = label
+        chip.background = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_chip)
+        val padH = (16 * resources.displayMetrics.density).toInt()
+        val padV = (8 * resources.displayMetrics.density).toInt()
+        chip.setPadding(padH, padV, padH, padV)
+        val lp = android.widget.LinearLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.rightMargin = (8 * resources.displayMetrics.density).toInt()
+        chip.layoutParams = lp
+        chip.textSize = 13f
+        chip.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text))
+        val selected = selectedSource == sid
+        chip.alpha = if (selected) 1f else 0.6f
+        chip.setOnClickListener {
+            selectedSource = sid
+            render()
+        }
+        container.addView(chip)
     }
 
     private fun renderSuggestions(suggestions: List<String>) {
@@ -197,7 +368,18 @@ class SearchActivity : AppCompatActivity() {
         for (s in suggestions) {
             val chip = android.widget.TextView(this)
             chip.text = s
-            chip.setPadding(24, 12, 24, 12)
+            chip.background = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_chip)
+            val padH = (16 * resources.displayMetrics.density).toInt()
+            val padV = (6 * resources.displayMetrics.density).toInt()
+            chip.setPadding(padH, padV, padH, padV)
+            val lp = android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.rightMargin = (8 * resources.displayMetrics.density).toInt()
+            chip.layoutParams = lp
+            chip.textSize = 13f
+            chip.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text))
             chip.setOnClickListener {
                 binding.searchInput.setText(s)
                 binding.searchInput.setSelection(s.length)
@@ -227,6 +409,7 @@ class SearchActivity : AppCompatActivity() {
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH {
             val tv = android.widget.TextView(parent.context)
             tv.setPadding(16, 12, 16, 12)
+            tv.background = parent.context.let { androidx.core.content.ContextCompat.getDrawable(it, R.drawable.bg_chip) }
             return VH(tv)
         }
         override fun onBindViewHolder(holder: VH, position: Int) {
