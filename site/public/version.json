@@ -1,6 +1,6 @@
 {
-  "versionCode": 114,
-  "versionName": "2.13.16",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.16.apk",
-  "changelog": "2.13.16 : correction navigation/affichage du mode « Tous » de la recherche — zone défilante verticale avec barre de défilement, barres horizontales sur les rails Chaînes/Films/Séries, grilles défilables."
+  "versionCode": 115,
+  "versionName": "2.13.17",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.17.apk",
+  "changelog": "2.13.17 : mode « Tous » de la recherche affiche désormais les grilles verticales (comme Films/Séries) au lieu des rails horizontaux qui prenaient toute la largeur et causaient un plantage sur la box. Suppression des rails horizontaux dans ce mode."
 }

@@ -395,26 +395,24 @@ class SearchActivity : AppCompatActivity() {
         val showSeries = filter == FILTER_ALL || filter == FILTER_SERIES
         val allMode = filter == FILTER_ALL
 
-        val showRails = hasQuery && allMode
+        // Le mode « Tous » affiche désormais les mêmes grilles verticales que les
+        // modes filtrés (chaînes/films/séries) : les rails horizontaux prenaient
+        // toute la largeur d'un item (match_parent) et faisaient planter l'app
+        // sur la box. Les titres de section restent cliquables pour basculer
+        // vers le filtre correspondant.
         binding.channelRailTitle.text = "Chaînes (${chAll.size})"
-        binding.channelRailTitle.visibility = if (showRails && chAll.isNotEmpty()) View.VISIBLE else View.GONE
-        binding.channelRail.visibility = if (showRails && chAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.channelRailTitle.visibility = if (allMode && chAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.channelRail.visibility = View.GONE
         binding.movieRailTitle.text = "Films (${mvAll.size})"
-        binding.movieRailTitle.visibility = if (showRails && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
-        binding.movieRail.visibility = if (showRails && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.movieRailTitle.visibility = if (allMode && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.movieRail.visibility = View.GONE
         binding.seriesRailTitle.text = "Séries (${srAll.size})"
-        binding.seriesRailTitle.visibility = if (showRails && srAll.isNotEmpty()) View.VISIBLE else View.GONE
-        binding.seriesRail.visibility = if (showRails && srAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.seriesRailTitle.visibility = if (allMode && srAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.seriesRail.visibility = View.GONE
 
-        if (showRails) {
-            channelRailAdapter.submit(chAll)
-            movieRailAdapter.submit(mvAll)
-            seriesRailAdapter.submit(srAll)
-        }
-
-        val showChannelGrid = hasQuery && showChannels && !allMode && chAll.isNotEmpty()
-        val showMovieGrid = hasQuery && showMovies && !allMode && mvAll.isNotEmpty()
-        val showSeriesGrid = hasQuery && showSeries && !allMode && srAll.isNotEmpty()
+        val showChannelGrid = hasQuery && showChannels && chAll.isNotEmpty()
+        val showMovieGrid = hasQuery && showMovies && mvAll.isNotEmpty()
+        val showSeriesGrid = hasQuery && showSeries && srAll.isNotEmpty()
 
         binding.channelGrid.visibility = if (showChannelGrid) View.VISIBLE else View.GONE
         binding.movieGrid.visibility = if (showMovieGrid) View.VISIBLE else View.GONE
