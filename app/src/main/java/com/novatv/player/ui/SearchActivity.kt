@@ -135,17 +135,21 @@ class SearchActivity : AppCompatActivity() {
             } else {
                 searchJob?.cancel()
                 loading = true
-                clearHits()
+                // On garde les résultats précédents visibles pendant le debounce
+                // pour éviter un écran vide, puis startSearch() les remplacera.
                 render()
                 debounceHandler.postDelayed(debounceRunnable, DEBOUNCE_MS)
             }
         }
 
         if (!repo.loaded) repo.loadFromCache()
-        // Force le rechargement si les données sont encore vides (cache corrompu).
-        if (repo.visibleChannels().isEmpty() && repo.store.hasSource) {
+        // Force le rechargement si les données sont encore vides (cache corrompu ou
+        // premier lancement). On attend la fin avant d'afficher pour que la
+        // recherche dispose déjà des chaînes.
+        if (repo.allChannelsRaw().isEmpty() && repo.store.hasSource) {
             lifecycleScope.launch {
                 runCatching { repo.refresh(includeEpg = false) }
+                render()
             }
         }
         TimingLog.log(
@@ -210,116 +214,149 @@ class SearchActivity : AppCompatActivity() {
                 return@launch
             }
             val nq = normalizeName(q)
-            withContext(Dispatchers.IO) {
-                // Catalogues actifs chargés une seule fois (réessai si vide)
-                if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty())
-                    activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE)
-                if ((activeMovieCatalog == null || activeMovieCatalog!!.isEmpty())) {
-                    val pid = repo.store.activePlaylistId.ifBlank { "default" }
-                    activeMovieCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pid)
-                }
-                // Repli : si le catalogue actif reste vide, on regroupe les caches
-                // de toutes les playlists pour ne pas rater un titre existant.
-                if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty()) {
-                    val merged = ArrayList<VodItem>()
-                    if (repo.store.playlists.isEmpty()) {
-                        merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, ""))
-                    } else {
-                        for (pl in repo.store.playlists) {
-                            merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pl.id))
+            try {
+                withContext(Dispatchers.IO) {
+                    // Si les données ne sont pas encore en mémoire (premier lancement,
+                    // retour de profil…), on les charge depuis le cache disque, puis,
+                    // si besoin, on force un rechargement réseau pour ne pas
+                    // chercher dans le vide.
+                    if (repo.allChannelsRaw().isEmpty() && repo.store.hasSource) {
+                        runCatching { repo.refresh(includeEpg = false) }
+                    }
+                    repo.loadFromCache()
+
+                    // Catalogues actifs chargés une seule fois (réessai si vide)
+                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty())
+                        activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE)
+                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty()) {
+                        val pid = repo.store.activePlaylistId.ifBlank { "default" }
+                        activeMovieCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pid)
+                    }
+                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty()) {
+                        val merged = ArrayList<VodItem>()
+                        if (repo.store.playlists.isEmpty()) {
+                            merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, ""))
+                        } else {
+                            for (pl in repo.store.playlists) {
+                                merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_MOVIE, pl.id))
+                            }
+                        }
+                        if (merged.isNotEmpty()) activeMovieCatalog = merged.distinctBy { it.id }
+                    }
+                    // Dernier recours : rechargement réseau si le cache est vide.
+                    if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty()) {
+                        runCatching { activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE, force = true) }
+                    }
+
+                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty())
+                        activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES)
+                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty()) {
+                        val pid = repo.store.activePlaylistId.ifBlank { "default" }
+                        activeSeriesCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pid)
+                    }
+                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty()) {
+                        val merged = ArrayList<VodItem>()
+                        if (repo.store.playlists.isEmpty()) {
+                            merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, ""))
+                        } else {
+                            for (pl in repo.store.playlists) {
+                                merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pl.id))
+                            }
+                        }
+                        if (merged.isNotEmpty()) activeSeriesCatalog = merged.distinctBy { it.id }
+                    }
+                    if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty()) {
+                        runCatching { activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES, force = true) }
+                    }
+
+                    var activeChannels = repo.allChannelsRaw()
+                    if (activeChannels.isEmpty()) activeChannels = repo.store.loadChannels()
+                    val hidden = repo.store.hiddenChannels
+                    val hideAdult = repo.store.hideAdult
+                    activeChannels = activeChannels.filterNot { ch ->
+                        hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
+                    }
+                    if (activeChannels.isEmpty() && repo.store.playlists.isNotEmpty()) {
+                        val pid = repo.store.activePlaylistId.ifBlank { repo.store.playlists.first().id }
+                        activeChannels = repo.store.loadChannelsForPlaylist(pid)
+                    }
+                    if (activeChannels.isEmpty()) {
+                        val merged = ArrayList<Channel>()
+                        if (repo.store.playlists.isEmpty()) {
+                            merged.addAll(repo.store.loadChannelsForPlaylist(""))
+                        } else {
+                            for (pl in repo.store.playlists) {
+                                merged.addAll(repo.store.loadChannelsForPlaylist(pl.id))
+                            }
+                        }
+                        if (merged.isNotEmpty()) activeChannels = merged.distinctBy { it.id }
+                    }
+                    // Dernier recours réseau pour les chaînes.
+                    if (activeChannels.isEmpty() && repo.store.hasSource) {
+                        runCatching { repo.refresh(includeEpg = false) }
+                        activeChannels = repo.allChannelsRaw().filterNot { ch ->
+                            hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
                         }
                     }
-                    if (merged.isNotEmpty()) activeMovieCatalog = merged.distinctBy { it.id }
-                }
-                if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty())
-                    activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES)
-                if ((activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty())) {
-                    val pid = repo.store.activePlaylistId.ifBlank { "default" }
-                    activeSeriesCatalog = repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pid)
-                }
-                if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty()) {
-                    val merged = ArrayList<VodItem>()
-                    if (repo.store.playlists.isEmpty()) {
-                        merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, ""))
-                    } else {
-                        for (pl in repo.store.playlists) {
-                            merged.addAll(repo.store.loadVodForPlaylist(VodItem.KIND_SERIES, pl.id))
-                        }
-                    }
-                    if (merged.isNotEmpty()) activeSeriesCatalog = merged.distinctBy { it.id }
-                }
-                repo.loadFromCache()
-                // Charge directement depuis le store si le cache en mémoire est vide.
-                // Recherche : on utilise la liste brute (sans cache stale) pour ne
-                // rien rater, puis on applique le filtre masquées/adultes.
-                var activeChannels = repo.allChannelsRaw()
-                if (activeChannels.isEmpty()) activeChannels = repo.store.loadChannels()
-                val hidden = repo.store.hiddenChannels
-                val hideAdult = repo.store.hideAdult
-                activeChannels = activeChannels.filterNot { ch ->
-                    hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
-                }
-                if (activeChannels.isEmpty() && repo.store.playlists.isNotEmpty()) {
-                    val pid = repo.store.activePlaylistId.ifBlank { repo.store.playlists.first().id }
-                    activeChannels = repo.store.loadChannelsForPlaylist(pid)
-                }
-                // Repli : regrouper les caches de toutes les playlists si l'actif est vide.
-                if (activeChannels.isEmpty()) {
-                    val merged = ArrayList<Channel>()
-                    if (repo.store.playlists.isEmpty()) {
-                        merged.addAll(repo.store.loadChannelsForPlaylist(""))
-                    } else {
-                        for (pl in repo.store.playlists) {
-                            merged.addAll(repo.store.loadChannelsForPlaylist(pl.id))
-                        }
-                    }
-                    if (merged.isNotEmpty()) activeChannels = merged.distinctBy { it.id }
-                }
-
-                TimingLog.log(
-                    "SearchActivity: startSearch q=\"$q\" channels=${activeChannels.size} " +
-                        "movies=${activeMovieCatalog?.size ?: 0} series=${activeSeriesCatalog?.size ?: 0} " +
-                        "playlists=${repo.store.playlists.size}"
-                )
-
-                val activeId = repo.store.activePlaylistId.ifBlank { "default" }
-                val activeName = repo.store.activePlaylist?.displayName() ?: "Source"
-
-                val playlists = repo.store.playlists
-                val sources = if (playlists.isEmpty()) listOf<com.novatv.player.data.PlaylistConfig?>(null) else playlists
-
-                for (pl in sources) {
-                    val isActiveSource = pl == null || pl.id == repo.store.activePlaylistId
-                    val sid = if (isActiveSource) activeId else pl!!.id
-                    val sname = if (isActiveSource) activeName else pl!!.displayName()
-
-                    val (channels, movies, series) = loadSourceCatalogs(pl, isActiveSource, activeChannels)
-
-                    val chRes = channels.filter { ch ->
-                        val name = if (isActiveSource) repo.displayName(ch) else ch.name
-                        name.lowercase().contains(q) ||
-                            normalizeName(name).contains(nq) ||
-                            normalizeName(ch.group).contains(nq)
-                    }.map { ch ->
-                        val title = if (isActiveSource) repo.displayName(ch) else ch.name
-                        ChannelRow(ch, ch.group, repo.isFavorite(ch.id), title)
-                    }
-                    val mvRes = movies.filter { it.name.lowercase().contains(q) || normalizeName(it.name).contains(nq) || normalizeName(it.category).contains(nq) }
-                    val srRes = series.filter { it.name.lowercase().contains(q) || normalizeName(it.name).contains(nq) || normalizeName(it.category).contains(nq) }
 
                     TimingLog.log(
-                        "SearchActivity: source=\"$sname\" channels=${channels.size}->${chRes.size} " +
-                            "movies=${movies.size}->${mvRes.size} series=${series.size}->${srRes.size}"
+                        "SearchActivity: startSearch q=\"$q\" channels=${activeChannels.size} " +
+                            "movies=${activeMovieCatalog?.size ?: 0} series=${activeSeriesCatalog?.size ?: 0} " +
+                            "playlists=${repo.store.playlists.size}"
                     )
 
-                    if (chRes.isNotEmpty() || mvRes.isNotEmpty() || srRes.isNotEmpty()) {
-                        sourceIds.add(sid)
-                        sourceNames[sid] = sname
-                        channelHits[sid] = ArrayList(chRes)
-                        movieHits[sid] = ArrayList(mvRes)
-                        seriesHits[sid] = ArrayList(srRes)
+                    val activeId = repo.store.activePlaylistId.ifBlank { "default" }
+                    val activeName = repo.store.activePlaylist?.displayName() ?: "Source"
+
+                    val playlists = repo.store.playlists
+                    val sources = if (playlists.isEmpty()) listOf<com.novatv.player.data.PlaylistConfig?>(null) else playlists
+
+                    for (pl in sources) {
+                        val isActiveSource = pl == null || pl.id == repo.store.activePlaylistId
+                        val sid = if (isActiveSource) activeId else pl!!.id
+                        val sname = if (isActiveSource) activeName else pl!!.displayName()
+
+                        val (channels, movies, series) = loadSourceCatalogs(pl, isActiveSource, activeChannels)
+
+                        val chRes = channels.filter { ch ->
+                            val name = if (isActiveSource) repo.displayName(ch) else ch.name
+                            val original = ch.name
+                            name.lowercase().contains(q) ||
+                                original.lowercase().contains(q) ||
+                                normalizeName(name).contains(nq) ||
+                                normalizeName(original).contains(nq) ||
+                                normalizeName(ch.group).contains(nq)
+                        }.map { ch ->
+                            val title = if (isActiveSource) repo.displayName(ch) else ch.name
+                            ChannelRow(ch, ch.group, repo.isFavorite(ch.id), title)
+                        }
+                        val mvRes = movies.filter {
+                            it.name.lowercase().contains(q) ||
+                                normalizeName(it.name).contains(nq) ||
+                                normalizeName(it.category).contains(nq)
+                        }
+                        val srRes = series.filter {
+                            it.name.lowercase().contains(q) ||
+                                normalizeName(it.name).contains(nq) ||
+                                normalizeName(it.category).contains(nq)
+                        }
+
+                        TimingLog.log(
+                            "SearchActivity: source=\"$sname\" channels=${channels.size}->${chRes.size} " +
+                                "movies=${movies.size}->${mvRes.size} series=${series.size}->${srRes.size}"
+                        )
+
+                        if (chRes.isNotEmpty() || mvRes.isNotEmpty() || srRes.isNotEmpty()) {
+                            sourceIds.add(sid)
+                            sourceNames[sid] = sname
+                            channelHits[sid] = ArrayList(chRes)
+                            movieHits[sid] = ArrayList(mvRes)
+                            seriesHits[sid] = ArrayList(srRes)
+                        }
                     }
                 }
+            } catch (t: Throwable) {
+                TimingLog.log("SearchActivity: erreur startSearch: ${t.message}")
             }
             // Historique
             loading = false
@@ -414,10 +451,10 @@ class SearchActivity : AppCompatActivity() {
         if (showEmpty) {
             binding.emptyState.text =
                 "Aucun résultat pour \"$query\"\n\n" +
-                    "Indices :\n" +
-                    "• chaînes en mémoire : ${repo.allChannelsRaw().size}\n" +
-                    "• films en cache : ${activeMovieCatalog?.size ?: 0}\n" +
-                    "• séries en cache : ${activeSeriesCatalog?.size ?: 0}\n" +
+                    "Données disponibles :\n" +
+                    "• chaînes : ${repo.allChannelsRaw().size}\n" +
+                    "• films : ${activeMovieCatalog?.size ?: 0}\n" +
+                    "• séries : ${activeSeriesCatalog?.size ?: 0}\n" +
                     "• playlists : ${repo.store.playlists.size}\n\n" +
                     "Essayez un mot plus court ou vérifiez l'orthographe."
         } else {
