@@ -307,6 +307,20 @@ class SearchActivity : AppCompatActivity() {
         }
     }
 
+    private fun deleteHistoryTerm(term: String) {
+        // Store existant
+        val list = repo.store.searchHistory.toMutableList()
+        list.remove(term)
+        repo.store.searchHistory = list
+        // SharedPreferences dédié
+        val prefs = getSharedPreferences("search_history", MODE_PRIVATE)
+        val ordered = prefs.getString("history_ordered", "") ?: ""
+        val hist = ordered.split("||").filter { it.isNotBlank() }.toMutableList()
+        hist.remove(term)
+        prefs.edit().putString("history_ordered", hist.joinToString("||")).apply()
+        renderHistory()
+    }
+
     private fun addToHistory(term: String) {
         // Store existant
         val list = repo.store.searchHistory.toMutableList()
@@ -336,14 +350,20 @@ class SearchActivity : AppCompatActivity() {
         binding.historyTitle.visibility = if (hasQuery) View.GONE else View.VISIBLE
         binding.historyGrid.visibility = if (hasQuery) View.GONE else View.VISIBLE
         binding.clearHistory.visibility = if (!hasQuery && history.isNotEmpty()) View.VISIBLE else View.GONE
-        (binding.historyGrid.adapter as? HistoryAdapter)?.submit(history) ?: run {
-            val a = HistoryAdapter { term ->
-                binding.searchInput.setText(term)
-                binding.searchInput.setSelection(term.length)
-            }
+        val existing = binding.historyGrid.adapter as? HistoryAdapter
+        if (existing == null) {
+            val a = HistoryAdapter(
+                onClick = { term ->
+                    binding.searchInput.setText(term)
+                    binding.searchInput.setSelection(term.length)
+                },
+                onDelete = { term -> deleteHistoryTerm(term) }
+            )
             binding.historyGrid.layoutManager = GridLayoutManager(this, 3)
             binding.historyGrid.adapter = a
             a.submit(history)
+        } else {
+            existing.submit(history)
         }
     }
 
@@ -545,21 +565,27 @@ class SearchActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    private class HistoryAdapter(val onClick: (String) -> Unit) : androidx.recyclerview.widget.RecyclerView.Adapter<HistoryAdapter.VH>() {
+    private class HistoryAdapter(
+        val onClick: (String) -> Unit,
+        val onDelete: (String) -> Unit
+    ) : androidx.recyclerview.widget.RecyclerView.Adapter<HistoryAdapter.VH>() {
         private val items = mutableListOf<String>()
         fun submit(list: List<String>) { items.clear(); items.addAll(list); notifyDataSetChanged() }
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH {
-            val tv = android.widget.TextView(parent.context)
-            tv.setPadding(16, 12, 16, 12)
-            tv.background = parent.context.let { androidx.core.content.ContextCompat.getDrawable(it, R.drawable.bg_chip) }
-            return VH(tv)
+            val v = android.view.LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_search_history, parent, false)
+            return VH(v)
         }
         override fun onBindViewHolder(holder: VH, position: Int) {
             val term = items[position]
-            (holder.itemView as android.widget.TextView).text = term
+            holder.term.text = term
             holder.itemView.setOnClickListener { onClick(term) }
+            holder.delete.setOnClickListener { onDelete(term) }
         }
-        class VH(v: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(v)
+        class VH(v: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(v) {
+            val term: android.widget.TextView = v.findViewById(R.id.historyTerm)
+            val delete: android.widget.TextView = v.findViewById(R.id.historyDelete)
+        }
     }
 }
