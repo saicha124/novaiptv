@@ -1,6 +1,6 @@
 {
-  "versionCode": 120,
-  "versionName": "2.13.22",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.22.apk",
-  "changelog": "2.13.22 : prefetch VOD respecte le toggle de cache (retour anticipé si vodCache désactivé)."
+  "versionCode": 121,
+  "versionName": "2.13.23",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.23.apk",
+  "changelog": "2.13.23 : correction de l'affichage tronqué en recherche « Tous » (RecyclerView pleine hauteur même imbriqué dans ScrollView)."
 }

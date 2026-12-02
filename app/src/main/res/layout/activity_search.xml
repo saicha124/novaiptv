@@ -198,7 +198,7 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <androidx.recyclerview.widget.RecyclerView
+                <com.novatv.player.ui.FullHeightRecyclerView
                     android:id="@+id/historyGrid"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -279,7 +279,7 @@
                     android:visibility="gone" />
 
                 <!-- Grilles (mode filtré) -->
-                <androidx.recyclerview.widget.RecyclerView
+                <com.novatv.player.ui.FullHeightRecyclerView
                     android:id="@+id/channelGrid"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -290,7 +290,7 @@
                     android:scrollbars="vertical"
                     android:visibility="gone" />
 
-                <androidx.recyclerview.widget.RecyclerView
+                <com.novatv.player.ui.FullHeightRecyclerView
                     android:id="@+id/movieGrid"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -301,7 +301,7 @@
                     android:scrollbars="vertical"
                     android:visibility="gone" />
 
-                <androidx.recyclerview.widget.RecyclerView
+                <com.novatv.player.ui.FullHeightRecyclerView
                     android:id="@+id/seriesGrid"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
