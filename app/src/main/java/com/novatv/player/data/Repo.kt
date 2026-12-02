@@ -49,7 +49,7 @@ class Repo(context: Context) {
      */
     private val mediaHttp = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .dns(Doh.resolver(store))
         .addInterceptor { chain ->
             val request = chain.request()

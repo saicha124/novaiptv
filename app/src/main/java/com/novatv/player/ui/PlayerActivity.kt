@@ -79,6 +79,11 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_NEXT_CMD = "next_cmd"
         const val EXTRA_NEXT_NUMBER = "next_number"
         private const val OVERLAY_TIMEOUT = 7000L
+        /** Sans nouvelle image pendant ce délai, le flux est considéré figé. */
+        private const val STALL_MS = 12_000L
+        private const val WATCH_MS = 5_000L
+        /** Sauvegarde de position VOD toutes les 15 s. */
+        private const val POSITION_SAVE_MS = 15_000L
     }
 
     private lateinit var binding: ActivityPlayerBinding
@@ -126,7 +131,66 @@ class PlayerActivity : AppCompatActivity() {
     /** Relances automatiques après coupure (réglages « Reconnexion auto »). */
     private var reconnectAttempts = 0
 
+    /** Chien de garde anti-gel (position inchangée). */
+    private var stallLastPosition = 0L
+    private var stallLastMove = 0L
+    private var stallHold = false
+
+    /** Sauvegarde périodique de la position VOD. */
+    private val savePositionRunnable = object : Runnable {
+        override fun run() {
+            saveVodPosition()
+            handler.postDelayed(this, POSITION_SAVE_MS)
+        }
+    }
+
+    /**
+     * Chien de garde anti-gel : une lecture peut se figer sans erreur (lien du
+     * portail arrivé à expiration) ; on surveille l'avancée et on relance avec un
+     * lien frais, en reprenant à la position mémorisée.
+     */
+    private val stallWatchdog = object : Runnable {
+        override fun run() {
+            val exo = player
+            if (exo == null) {
+                handler.postDelayed(this, WATCH_MS)
+                return
+            }
+            if (!exo.playWhenReady) {
+                stallLastMove = System.currentTimeMillis()
+                handler.postDelayed(this, WATCH_MS)
+                return
+            }
+            val pos = exo.currentPosition
+            val now = System.currentTimeMillis()
+            if (pos != stallLastPosition) {
+                stallLastPosition = pos
+                stallLastMove = now
+                stallHold = false
+                handler.postDelayed(this, WATCH_MS)
+                return
+            }
+            if (now - stallLastMove >= STALL_MS && !stallHold) {
+                // On mémorise la position avant de relancer, pour reprendre au
+                // même endroit (films et séries).
+                saveVodPosition()
+                pendingSeek = exo.currentPosition
+                stallHold = true
+                stallLastMove = now
+                scheduleReconnect("Image figée")
+            }
+            handler.postDelayed(this, WATCH_MS)
+        }
+    }
+
     private val reconnectNow = Runnable {
+        // Reprise à la position pour les films/séries : on mémorise avant de relancer.
+        if (directMode) {
+            saveVodPosition()
+            player?.currentPosition?.let { if (it > 5_000L) pendingSeek = it }
+        }
+        stallHold = false
+        stallLastMove = System.currentTimeMillis()
         binding.errorText.visibility = View.GONE
         binding.buffering.visibility = View.VISIBLE
         val attempt = reconnectAttempts
@@ -267,6 +331,10 @@ class PlayerActivity : AppCompatActivity() {
             tune(index, showZap = true)
         }
 
+        // Chien de garde anti-gel + sauvegarde périodique de position (films/séries).
+        handler.postDelayed(stallWatchdog, WATCH_MS)
+        if (directMode) handler.postDelayed(savePositionRunnable, POSITION_SAVE_MS)
+
         binding.root.requestFocus()
         binding.root.setOnClickListener {
             if (directMode) toggleOverlay() else toggleQuick()
@@ -282,6 +350,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(savePositionRunnable)
+        handler.removeCallbacks(stallWatchdog)
         saveVodPosition()
         // En PiP l'activité est mise en pause mais la vidéo doit continuer.
         if (!pipMode && !isInPictureInPictureMode) player?.pause()
@@ -291,6 +361,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         handler.post(ticker)
+        handler.postDelayed(stallWatchdog, WATCH_MS)
+        if (directMode) handler.postDelayed(savePositionRunnable, POSITION_SAVE_MS)
         player?.play()
         updateRecordButton()
         startWatchTimer()
@@ -329,14 +401,17 @@ class PlayerActivity : AppCompatActivity() {
             3 -> 120
             else -> 60
         }
+        // Mode heures chargées (18 h–00 h) : tampon renforcé pour absorber la charge.
+        val evening = repo.store.eveningMode || isEveningHours()
+        val effectiveBuffer = if (evening) maxOf(bufferSec, 90) else bufferSec
         // Priorité Continuité : on attend d'avoir de la réserve avant de repartir,
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
         // vite, quitte à repasser par un court temps de chargement.
         val lowLatency = repo.store.livePriority == "low"
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                if (lowLatency) bufferSec * 400 else bufferSec * 600,
-                if (lowLatency) bufferSec * 800 else bufferSec * 1000,
+                if (lowLatency) effectiveBuffer * 400 else effectiveBuffer * 600,
+                if (lowLatency) effectiveBuffer * 800 else effectiveBuffer * 1000,
                 if (lowLatency) 1200 else 4000,
                 if (lowLatency) 2500 else 6000
             )
@@ -348,9 +423,11 @@ class PlayerActivity : AppCompatActivity() {
             Store.QUALITY_480P -> 854 to 480
             else -> 0 to 0
         }
-        if (maxWidth > 0) {
+        // Heures chargées : plafond 720p si la qualité est automatique (origine).
+        val (capWidth, capHeight) = if (evening && maxWidth == 0) 1280 to 720 else maxWidth to maxHeight
+        if (capWidth > 0) {
             tracks.setParameters(
-                tracks.buildUponParameters().setMaxVideoSize(maxWidth, maxHeight).build()
+                tracks.buildUponParameters().setMaxVideoSize(capWidth, capHeight).build()
             )
         }
         builtVideoMode = modeFor(current, audio = false)
@@ -366,7 +443,7 @@ class PlayerActivity : AppCompatActivity() {
             .setLoadControl(loadControl)
             .build()
         // Mode soirée : 0,90× absorbe les micro-coupures d'un serveur chargé.
-        exo.playbackParameters = PlaybackParameters(if (repo.store.eveningMode) 0.90f else 1f)
+        exo.playbackParameters = PlaybackParameters(if (evening) 0.90f else 1f)
         exo.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -478,14 +555,18 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(reconnectHealthy)
         val store = repo.store
         if (!store.reconnectAuto || currentUrl.isBlank()) return
-        val limit = store.reconnectAttempts
+        // Mode heures chargées (18 h–00 h) : tentatives accrues (pas de plafond)
+        // et délai maximal doublé.
+        val evening = isEveningHours()
+        val limit = if (evening) 0 else store.reconnectAttempts
         if (limit > 0 && reconnectAttempts >= limit) {
             binding.errorText.text = "$reason\nRelances épuisées ($limit) · changez de chaîne"
             binding.buffering.visibility = View.GONE
             return
         }
         reconnectAttempts++
-        val delayMs = minOf(30_000L, 2_000L shl (reconnectAttempts - 1).coerceAtMost(4))
+        val maxDelay = if (isEveningHours()) 60_000L else 30_000L
+        val delayMs = minOf(maxDelay, 2_000L shl (reconnectAttempts - 1).coerceAtMost(4))
         val total = if (limit > 0) "$reconnectAttempts/$limit" else "$reconnectAttempts"
         binding.errorText.text = "$reason\nNouvelle tentative $total dans ${delayMs / 1000} s"
         binding.buffering.visibility = View.VISIBLE
@@ -1389,6 +1470,12 @@ class PlayerActivity : AppCompatActivity() {
                 repo.store.setVodPosition(vodId, 0L)
             position > 20_000L -> repo.store.setVodPosition(vodId, position)
         }
+    }
+
+    /** Heures chargées : 18 h à minuit (inclus 18, exclus 00). */
+    private fun isEveningHours(): Boolean {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return hour in 18..23
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

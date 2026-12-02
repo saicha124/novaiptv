@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.11.2 — Téléchargement</title>
+<title>NovaTV 2.12.0 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.11.2</h1>
-  <p class="lead">versionCode 91, minSdk 21, cible Android 14. Correctif de plantage : caches de préférences partagés entre fils rendus concurrents, notifications de liste plus jamais envoyées pendant un layout, calculs annulés sur un écran détruit, listes de programmes détachées oubliées. La lecture ne peut plus recevoir l'ancienne liste pendant le chargement d'un bouquet, et le guide s'ouvre sur les bouquets puis affiche les chaînes du bouquet avec leur programme.</p>
+  <h1>NovaTV 2.12.0</h1>
+  <p class="lead">versionCode 92, minSdk 21, cible Android 14. 2.12.0 : chien de garde anti-gel pour films et séries (relance avec lien frais et reprise à la position), sauvegarde de position toutes les 15 s, mode heures chargées automatique 18 h-00 h (tampon renforcé, 0,90×, plafond 720p, délai média 60 s, tentatives accrues).</p>
 
-  <a class="dl" href="/NovaTV-2.11.2.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.11.2.apk</span><span>8 994 011 octets</span></div>
+  <a class="dl" href="/NovaTV-2.12.0.apk" download>⬇ Télécharger l'APK (8,8 Mo)</a>
+  <div class="meta"><span>NovaTV-2.12.0.apk</span><span>8 995 634 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.11.2.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.12.0.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.12.0</h2>
+  <ul>
+    <li><strong>Chien de garde anti-gel.</strong> Un film ou un épisode qui se fige sans erreur (lien du portail arrivé à expiration) est détecté en 12 s et relancé avec un lien frais, en reprenant à la position où la lecture s'est arrêtée.</li>
+    <li><strong>Sauvegarde de position toutes les 15 s.</strong> La position d'un film ou d'un épisode est mémorisée en continu et avant chaque relance : « Reprendre la lecture » repart vraiment où on s'est arrêté, même après un gel ou une coupure.</li>
+    <li><strong>Mode heures chargées (18 h-00 h) automatique.</strong> Le tampon passe à 90-120 s, la lecture ralentit à 0,90× pour absorber les micro-coupures, le débit est plafonné à 720p si la qualité est automatique, le délai média passe à 60 s et les tentatives de reconnexion sont accrues (jusqu'à 60 s entre deux essais). Aucun réglage à toucher : ça s'active seul le soir.</li>
+    <li><strong>Délai média relevé.</strong> Le temps d'attente d'un segment lent passe de 30 à 60 s pour tous les flux, ce qui évite de déclarer une coupure prématurément.</li>
+  </ul>
 
   <h2>Nouveautés 2.11.2</h2>
   <ul>
