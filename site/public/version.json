@@ -1,6 +1,6 @@
 {
-  "versionCode": 113,
-  "versionName": "2.13.15",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.15.apk",
-  "changelog": "2.13.15 : amélioration de l'affichage des résultats de recherche (tri par pertinence, mise en évidence du terme recherché, compteurs par section, barre de chargement horizontale, état vide avec icône)."
+  "versionCode": 114,
+  "versionName": "2.13.16",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.16.apk",
+  "changelog": "2.13.16 : correction navigation/affichage du mode « Tous » de la recherche — zone défilante verticale avec barre de défilement, barres horizontales sur les rails Chaînes/Films/Séries, grilles défilables."
 }

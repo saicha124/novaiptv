@@ -152,151 +152,180 @@
             android:indeterminate="true"
             android:visibility="gone" />
 
-        <!-- Historique -->
-        <LinearLayout
+        <!-- Zone défilante : historique, rails (Tous) et grilles (filtré) -->
+        <ScrollView
+            android:id="@+id/resultsScroll"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="24dp"
-            android:layout_marginTop="12dp"
-            android:layout_marginRight="24dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fadeScrollbars="false"
+            android:fillViewport="true"
+            android:scrollbars="vertical">
 
-            <TextView
-                android:id="@+id/historyTitle"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Historique des recherches"
-                android:textColor="@color/text"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/clearHistory"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:padding="6dp"
-                android:text="Tout effacer"
-                android:textColor="@color/textFaint"
-                android:textSize="13sp"
-                android:visibility="gone" />
-        </LinearLayout>
+                <!-- Historique -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="24dp"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginRight="24dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/historyGrid"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingLeft="24dp"
-            android:paddingTop="8dp"
-            android:paddingRight="24dp" />
+                    <TextView
+                        android:id="@+id/historyTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Historique des recherches"
+                        android:textColor="@color/text"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
-        <!-- Rails horizontaux (mode Tous) -->
-        <TextView
-            android:id="@+id/channelRailTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="24dp"
-            android:layout_marginTop="12dp"
-            android:text="Chaînes"
-            android:textColor="@color/text"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+                    <TextView
+                        android:id="@+id/clearHistory"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:padding="6dp"
+                        android:text="Tout effacer"
+                        android:textColor="@color/textFaint"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+                </LinearLayout>
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/channelRail"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingLeft="24dp"
-            android:paddingTop="8dp"
-            android:paddingRight="24dp"
-            android:visibility="gone" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/historyGrid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false"
+                    android:paddingLeft="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="24dp"
+                    android:scrollbars="vertical" />
 
-        <TextView
-            android:id="@+id/movieRailTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="24dp"
-            android:layout_marginTop="12dp"
-            android:text="Films"
-            android:textColor="@color/text"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+                <!-- Rails horizontaux (mode Tous) -->
+                <TextView
+                    android:id="@+id/channelRailTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="24dp"
+                    android:layout_marginTop="12dp"
+                    android:text="Chaînes"
+                    android:textColor="@color/text"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/movieRail"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingLeft="24dp"
-            android:paddingTop="8dp"
-            android:paddingRight="24dp"
-            android:visibility="gone" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/channelRail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fadeScrollbars="false"
+                    android:paddingLeft="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="24dp"
+                    android:scrollbars="horizontal"
+                    android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/seriesRailTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="24dp"
-            android:layout_marginTop="12dp"
-            android:text="Séries"
-            android:textColor="@color/text"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+                <TextView
+                    android:id="@+id/movieRailTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="24dp"
+                    android:layout_marginTop="12dp"
+                    android:text="Films"
+                    android:textColor="@color/text"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/seriesRail"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingLeft="24dp"
-            android:paddingTop="8dp"
-            android:paddingRight="24dp"
-            android:visibility="gone" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/movieRail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fadeScrollbars="false"
+                    android:paddingLeft="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="24dp"
+                    android:scrollbars="horizontal"
+                    android:visibility="gone" />
 
-        <!-- Grilles (mode filtré) -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/channelGrid"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:paddingLeft="24dp"
-            android:paddingTop="8dp"
-            android:paddingRight="24dp"
-            android:visibility="gone" />
+                <TextView
+                    android:id="@+id/seriesRailTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="24dp"
+                    android:layout_marginTop="12dp"
+                    android:text="Séries"
+                    android:textColor="@color/text"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/movieGrid"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:paddingLeft="24dp"
-            android:paddingTop="8dp"
-            android:paddingRight="24dp"
-            android:visibility="gone" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/seriesRail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fadeScrollbars="false"
+                    android:paddingLeft="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="24dp"
+                    android:scrollbars="horizontal"
+                    android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/seriesGrid"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:paddingLeft="24dp"
-            android:paddingTop="8dp"
-            android:paddingRight="24dp"
-            android:visibility="gone" />
+                <!-- Grilles (mode filtré) -->
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/channelGrid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false"
+                    android:paddingLeft="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="24dp"
+                    android:scrollbars="vertical"
+                    android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/emptyState"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:drawableTop="@drawable/ic_search"
-            android:drawablePadding="12dp"
-            android:gravity="center"
-            android:text="Aucun résultat pour cette recherche"
-            android:textColor="@color/textFaint"
-            android:textSize="16sp"
-            android:visibility="gone" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/movieGrid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false"
+                    android:paddingLeft="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="24dp"
+                    android:scrollbars="vertical"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/seriesGrid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false"
+                    android:paddingLeft="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="24dp"
+                    android:scrollbars="vertical"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/emptyState"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:drawableTop="@drawable/ic_search"
+                    android:drawablePadding="12dp"
+                    android:gravity="center"
+                    android:minHeight="200dp"
+                    android:padding="24dp"
+                    android:text="Aucun résultat pour cette recherche"
+                    android:textColor="@color/textFaint"
+                    android:textSize="16sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 </FrameLayout>
