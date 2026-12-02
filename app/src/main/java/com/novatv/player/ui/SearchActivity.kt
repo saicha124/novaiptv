@@ -54,6 +54,7 @@ class SearchActivity : AppCompatActivity() {
     private var filter: Int = FILTER_ALL
     private var selectedSource: String? = null
     private var searchJob: Job? = null
+    private var loading: Boolean = false
 
     // Catalogues chargés une seule fois
     private var activeMovieCatalog: List<VodItem>? = null
@@ -126,9 +127,14 @@ class SearchActivity : AppCompatActivity() {
             debounceHandler.removeCallbacks(debounceRunnable)
             if (query.isBlank()) {
                 searchJob?.cancel()
+                loading = false
                 clearHits()
                 render()
             } else {
+                searchJob?.cancel()
+                loading = true
+                clearHits()
+                render()
                 debounceHandler.postDelayed(debounceRunnable, DEBOUNCE_MS)
             }
         }
@@ -176,9 +182,11 @@ class SearchActivity : AppCompatActivity() {
 
     private fun startSearch() {
         searchJob?.cancel()
+        loading = true
         searchJob = lifecycleScope.launch {
             val q = query.trim().lowercase()
             if (q.isBlank()) {
+                loading = false
                 clearHits()
                 render()
                 return@launch
@@ -223,6 +231,7 @@ class SearchActivity : AppCompatActivity() {
                 }
             }
             // Historique
+            loading = false
             if (query.length >= 2) addToHistory(query)
             render()
         }
@@ -307,7 +316,7 @@ class SearchActivity : AppCompatActivity() {
         if (showSeriesGrid) seriesAdapter.submit(srAll)
 
         val total = chAll.size + mvAll.size + srAll.size
-        val showEmpty = hasQuery && total == 0
+        val showEmpty = hasQuery && total == 0 && !loading
         binding.emptyState.visibility = if (showEmpty) View.VISIBLE else View.GONE
         // Masquer les rails/grilles déjà gérés ; rien de plus.
 

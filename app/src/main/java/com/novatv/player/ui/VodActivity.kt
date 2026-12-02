@@ -153,7 +153,7 @@ class VodActivity : AppCompatActivity() {
                 // ouvrir d'office : ★ Favoris ne se sélectionnait plus tout seul
                 // à l'ouverture de l'écran.
                 categories.size == 1 -> openCategory(categories.first().id)
-                else -> render()
+                else -> openCategory(categories.first().id)
             }
             loadCounts()
         }

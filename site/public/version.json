@@ -1,6 +1,6 @@
 {
-  "versionCode": 98,
-  "versionName": "2.13.0",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.0.apk",
-  "changelog": "2.13.0 : écran de recherche complété (debounce 300 ms, catalogues chargés une fois, rails horizontaux Chaînes/Films/Séries en mode Tous, onglets de sources si plusieurs playlists, puces stylisées), simplification de l'agrégation multi-sources, état vide."
+  "versionCode": 99,
+  "versionName": "2.13.1",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.1.apk",
+  "changelog": "2.13.1 : correction de l'état vide prématuré pendant le debounce/chargement de la recherche ; films et séries ouvrent la première catégorie par défaut."
 }
