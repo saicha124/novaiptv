@@ -21,6 +21,7 @@ import com.novatv.player.model.VodItem
 import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
 import com.novatv.player.ui.adapter.PosterAdapter
+import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -139,6 +140,7 @@ class SearchActivity : AppCompatActivity() {
             }
         }
 
+        repo.loadFromCache()
         binding.searchInput.requestFocus()
         renderHistory()
         render()
@@ -193,9 +195,12 @@ class SearchActivity : AppCompatActivity() {
             }
             withContext(Dispatchers.IO) {
                 clearHits()
-                // Catalogues actifs chargés une seule fois
-                if (activeMovieCatalog == null) activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE)
-                if (activeSeriesCatalog == null) activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES)
+                // Catalogues actifs chargés une seule fois (réessai si vide)
+                if (activeMovieCatalog == null || activeMovieCatalog!!.isEmpty())
+                    activeMovieCatalog = repo.loadVod(VodItem.KIND_MOVIE)
+                if (activeSeriesCatalog == null || activeSeriesCatalog!!.isEmpty())
+                    activeSeriesCatalog = repo.loadVod(VodItem.KIND_SERIES)
+                repo.loadFromCache()
                 val activeChannels = repo.visibleChannels()
 
                 val activeId = repo.store.activePlaylistId.ifBlank { "default" }
@@ -211,15 +216,18 @@ class SearchActivity : AppCompatActivity() {
 
                     val (channels, movies, series) = loadSourceCatalogs(pl, isActiveSource, activeChannels)
 
+                    val nq = normalizeName(q)
                     val chRes = channels.filter { ch ->
                         val name = if (isActiveSource) repo.displayName(ch) else ch.name
-                        name.lowercase().contains(q)
+                        name.lowercase().contains(q) ||
+                            normalizeName(name).contains(nq) ||
+                            normalizeName(ch.group).contains(nq)
                     }.map { ch ->
                         val title = if (isActiveSource) repo.displayName(ch) else ch.name
                         ChannelRow(ch, ch.group, repo.isFavorite(ch.id), title)
                     }
-                    val mvRes = movies.filter { it.name.lowercase().contains(q) }
-                    val srRes = series.filter { it.name.lowercase().contains(q) }
+                    val mvRes = movies.filter { it.name.lowercase().contains(q) || normalizeName(it.name).contains(nq) || normalizeName(it.category).contains(nq) }
+                    val srRes = series.filter { it.name.lowercase().contains(q) || normalizeName(it.name).contains(nq) || normalizeName(it.category).contains(nq) }
 
                     if (chRes.isNotEmpty() || mvRes.isNotEmpty() || srRes.isNotEmpty()) {
                         sourceIds.add(sid)

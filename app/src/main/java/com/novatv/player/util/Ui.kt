@@ -25,10 +25,21 @@ fun formatClock(ms: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
 fun normalizeName(input: String): String {
+    // Évite les regex ICU (lentes sur de longues chaînes) : on retire les
+    // marques combinantes à la main, puis on ne garde que a-z0-9.
     val noAccents = Normalizer.normalize(input, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
-    return noAccents.lowercase(Locale.ROOT)
-        .replace(Regex("[^a-z0-9]+"), "")
+    val sb = StringBuilder(noAccents.length)
+    for (ch in noAccents) {
+        if (Character.getType(ch) != Character.NON_SPACING_MARK.toInt()) {
+            sb.append(ch)
+        }
+    }
+    val lower = sb.toString().lowercase(Locale.ROOT)
+    val out = StringBuilder(lower.length)
+    for (ch in lower) {
+        if (ch in 'a'..'z' || ch in '0'..'9') out.append(ch)
+    }
+    return out.toString()
 }
 
 fun formatDuration(millis: Long): String {
