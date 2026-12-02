@@ -1,6 +1,6 @@
 {
-  "versionCode": 107,
-  "versionName": "2.13.9",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.9.apk",
-  "changelog": "2.13.9 : recherche films et séries ajoutée (scan par catégorie pour Stalker, catalogue complet pour Xtream/M3U) ; historique persistant (SharedPreferences history_ordered, ||) ; suggestions à partir des résultats ; pas d'auto-focus au démarrage (sélection manuelle avec la télécommande)."
+  "versionCode": 108,
+  "versionName": "2.13.10",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.10.apk",
+  "changelog": "2.13.10 : Stalker charge désormais TOUT le catalogue (films + séries) via le chargeur complet (toutes les catégories), mise en cache disque pour les recherches suivantes rapides."
 }

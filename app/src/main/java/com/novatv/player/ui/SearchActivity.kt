@@ -221,95 +221,43 @@ class SearchActivity : AppCompatActivity() {
                 channelHits[sid] = ArrayList(chRes)
                 movieHits[sid] = ArrayList()
                 seriesHits[sid] = ArrayList()
-                loading = false
                 render()
 
                 TimingLog.log(
                     "SearchActivity: channels q=\"$q\" ${filteredChannels.size}->${chRes.size}"
                 )
 
-                // --- Films (par catégorie pour Stalker, sinon catalogue complet) ---
+                // --- Films : chargement complet (toutes les catégories pour Stalker via repo.loadVod) ---
                 val mvRes = ArrayList<VodItem>()
-                if (repo.store.sourceMode == com.novatv.player.data.Store.MODE_STALKER) {
-                    val categories = withContext(Dispatchers.IO) {
-                        runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-                    }
-                    val cats = if (categories.isEmpty()) {
-                        listOf(com.novatv.player.model.VodCategory("*", "Tout"))
-                    } else categories
-                    for (cat in cats) {
-                        if (!isActive) return@launch
-                        val list = withContext(Dispatchers.IO) {
-                            runCatching { repo.loadVodCategory(VodItem.KIND_MOVIE, cat.id, cat.name) }.getOrDefault(emptyList())
-                        }
-                        list.forEach { item ->
-                            if (item.name.lowercase().contains(q) ||
-                                normalizeName(item.name).contains(nq) ||
-                                normalizeName(item.category).contains(nq)
-                            ) {
-                                if (mvRes.none { it.id == item.id }) mvRes.add(item)
-                            }
-                        }
-                        // mise à jour incrémentale
-                        movieHits[sid] = ArrayList(mvRes)
-                        currentMovieHits = ArrayList(mvRes)
-                        render()
-                    }
-                } else {
-                    val list = withContext(Dispatchers.IO) {
-                        runCatching { repo.loadVod(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-                    }
-                    list.forEach { item ->
-                        if (item.name.lowercase().contains(q) ||
-                            normalizeName(item.name).contains(nq) ||
-                            normalizeName(item.category).contains(nq)
-                        ) mvRes.add(item)
-                    }
-                    movieHits[sid] = ArrayList(mvRes)
-                    currentMovieHits = ArrayList(mvRes)
+                val mvList = withContext(Dispatchers.IO) {
+                    runCatching { repo.loadVod(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
                 }
-                TimingLog.log("SearchActivity: movies q=\"$q\" ->${mvRes.size}")
+                mvList.forEach { item ->
+                    if (item.name.lowercase().contains(q) ||
+                        normalizeName(item.name).contains(nq) ||
+                        normalizeName(item.category).contains(nq)
+                    ) mvRes.add(item)
+                }
+                movieHits[sid] = ArrayList(mvRes)
+                currentMovieHits = ArrayList(mvRes)
+                render()
+                TimingLog.log("SearchActivity: movies q=\"$q\" ${mvList.size}->${mvRes.size}")
 
-                // --- Séries ---
+                // --- Séries : chargement complet ---
                 val srRes = ArrayList<VodItem>()
-                if (repo.store.sourceMode == com.novatv.player.data.Store.MODE_STALKER) {
-                    val categories = withContext(Dispatchers.IO) {
-                        runCatching { repo.vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-                    }
-                    val cats = if (categories.isEmpty()) {
-                        listOf(com.novatv.player.model.VodCategory("*", "Tout"))
-                    } else categories
-                    for (cat in cats) {
-                        if (!isActive) return@launch
-                        val list = withContext(Dispatchers.IO) {
-                            runCatching { repo.loadVodCategory(VodItem.KIND_SERIES, cat.id, cat.name) }.getOrDefault(emptyList())
-                        }
-                        list.forEach { item ->
-                            if (item.name.lowercase().contains(q) ||
-                                normalizeName(item.name).contains(nq) ||
-                                normalizeName(item.category).contains(nq)
-                            ) {
-                                if (srRes.none { it.id == item.id }) srRes.add(item)
-                            }
-                        }
-                        seriesHits[sid] = ArrayList(srRes)
-                        currentSeriesHits = ArrayList(srRes)
-                        render()
-                    }
-                } else {
-                    val list = withContext(Dispatchers.IO) {
-                        runCatching { repo.loadVod(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-                    }
-                    list.forEach { item ->
-                        if (item.name.lowercase().contains(q) ||
-                            normalizeName(item.name).contains(nq) ||
-                            normalizeName(item.category).contains(nq)
-                        ) srRes.add(item)
-                    }
-                    seriesHits[sid] = ArrayList(srRes)
-                    currentSeriesHits = ArrayList(srRes)
+                val srList = withContext(Dispatchers.IO) {
+                    runCatching { repo.loadVod(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
                 }
-                TimingLog.log("SearchActivity: series q=\"$q\" ->${srRes.size}")
+                srList.forEach { item ->
+                    if (item.name.lowercase().contains(q) ||
+                        normalizeName(item.name).contains(nq) ||
+                        normalizeName(item.category).contains(nq)
+                    ) srRes.add(item)
+                }
+                seriesHits[sid] = ArrayList(srRes)
+                currentSeriesHits = ArrayList(srRes)
+                render()
+                TimingLog.log("SearchActivity: series q=\"$q\" ${srList.size}->${srRes.size}")
 
                 // Historique persistant (SharedPreferences search_history, clé history_ordered, ||)
                 if (query.length >= 2) addToHistory(query)
