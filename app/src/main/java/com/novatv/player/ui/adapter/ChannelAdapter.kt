@@ -10,6 +10,7 @@ import com.novatv.player.R
 import com.novatv.player.databinding.ItemChannelBinding
 import com.novatv.player.databinding.ItemChannelGridBinding
 import com.novatv.player.model.Channel
+import com.novatv.player.util.highlightMatch
 import com.novatv.player.util.onTvLongClick
 
 data class ChannelRow(
@@ -34,6 +35,15 @@ class ChannelAdapter(
 
     var showLogos: Boolean = true
     var bigText: Boolean = false
+
+    /** Requête courante pour mise en évidence dans les noms. */
+    var highlightQuery: String = ""
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     /** Empreinte du style courant : évite un rebind complet si rien n'a changé. */
     private var lastStyleKey: String = ""
@@ -164,7 +174,7 @@ class ChannelAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(row: ChannelRow) {
-            binding.name.text = row.title
+            binding.name.text = highlightMatch(row.title, highlightQuery)
             binding.program.text = row.info
             binding.favIcon.visibility = if (row.favorite) View.VISIBLE else View.GONE
             binding.name.textSize = if (bigText) 18f else 16f
@@ -179,7 +189,7 @@ class ChannelAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(row: ChannelRow) {
-            binding.name.text = row.title
+            binding.name.text = highlightMatch(row.title, highlightQuery)
             binding.program.text = row.info
             binding.favIcon.visibility = if (row.favorite) View.VISIBLE else View.GONE
             binding.name.textSize = if (bigText) 16f else 14f

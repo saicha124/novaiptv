@@ -1,6 +1,6 @@
 {
-  "versionCode": 112,
-  "versionName": "2.13.14",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.14.apk",
-  "changelog": "2.13.14 : amélioration de l'interface de recherche ; suppression des termes de l'historique un par un (bouton ✕ par entrée) + bouton « Tout effacer » ; chips d'historique redessinés."
+  "versionCode": 113,
+  "versionName": "2.13.15",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.15.apk",
+  "changelog": "2.13.15 : amélioration de l'affichage des résultats de recherche (tri par pertinence, mise en évidence du terme recherché, compteurs par section, barre de chargement horizontale, état vide avec icône)."
 }

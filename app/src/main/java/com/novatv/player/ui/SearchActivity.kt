@@ -23,6 +23,7 @@ import com.novatv.player.ui.adapter.PosterAdapter
 import com.novatv.player.util.TimingLog
 import com.novatv.player.util.levenshtein
 import com.novatv.player.util.normalizeName
+import com.novatv.player.util.searchScore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -247,7 +248,7 @@ class SearchActivity : AppCompatActivity() {
                             (nq.length >= 4 && (levenshtein(nnName, nq) <= 2 || levenshtein(nnRaw, nq) <= 2))
                     }.map { ch ->
                         ChannelRow(ch, ch.group, repo.isFavorite(ch.id), repo.displayName(ch))
-                    }
+                    }.sortedWith(compareBy({ searchScore(it.title, nq) }, { it.title.length }))
 
                     // --- Films/séries : uniquement les données déjà en cache ---
                     val mvCached = withContext(Dispatchers.IO) {
@@ -260,7 +261,7 @@ class SearchActivity : AppCompatActivity() {
                             nn.contains(nq) ||
                             normalizeName(item.category).contains(nq) ||
                             (nq.length >= 4 && levenshtein(nn, nq) <= 2)
-                    }
+                    }.sortedWith(compareBy({ searchScore(it.name, nq) }, { it.name.length }))
 
                     val srCached = withContext(Dispatchers.IO) {
                         runCatching { repo.store.loadCachedVod(VodItem.KIND_SERIES, pid) }.getOrDefault(emptyList())
@@ -272,7 +273,7 @@ class SearchActivity : AppCompatActivity() {
                             nn.contains(nq) ||
                             normalizeName(item.category).contains(nq) ||
                             (nq.length >= 4 && levenshtein(nn, nq) <= 2)
-                    }
+                    }.sortedWith(compareBy({ searchScore(it.name, nq) }, { it.name.length }))
 
                     // On n'affiche une source que si elle a au moins un résultat.
                     if (chRes.isEmpty() && mvRes.isEmpty() && srRes.isEmpty()) continue
@@ -369,8 +370,14 @@ class SearchActivity : AppCompatActivity() {
 
     private fun render() {
         val hasQuery = query.isNotBlank()
+        // Mise en évidence du terme recherché dans les résultats.
+        channelAdapter.highlightQuery = query
+        movieAdapter.highlightQuery = query
+        seriesAdapter.highlightQuery = query
+        channelRailAdapter.highlightQuery = query
+        movieRailAdapter.highlightQuery = query
+        seriesRailAdapter.highlightQuery = query
         renderHistory()
-        // (renderHistory gère déjà la visibilité de l'historique et du bouton d'effacement)
 
         val chAll = if (selectedSource == null) channelHits.values.flatten() else channelHits[selectedSource].orEmpty()
         val mvAll = if (selectedSource == null) movieHits.values.flatten() else movieHits[selectedSource].orEmpty()
@@ -389,10 +396,13 @@ class SearchActivity : AppCompatActivity() {
         val allMode = filter == FILTER_ALL
 
         val showRails = hasQuery && allMode
+        binding.channelRailTitle.text = "Chaînes (${chAll.size})"
         binding.channelRailTitle.visibility = if (showRails && chAll.isNotEmpty()) View.VISIBLE else View.GONE
         binding.channelRail.visibility = if (showRails && chAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.movieRailTitle.text = "Films (${mvAll.size})"
         binding.movieRailTitle.visibility = if (showRails && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
         binding.movieRail.visibility = if (showRails && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.seriesRailTitle.text = "Séries (${srAll.size})"
         binding.seriesRailTitle.visibility = if (showRails && srAll.isNotEmpty()) View.VISIBLE else View.GONE
         binding.seriesRail.visibility = if (showRails && srAll.isNotEmpty()) View.VISIBLE else View.GONE
 

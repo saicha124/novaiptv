@@ -8,12 +8,22 @@ import coil.load
 import com.novatv.player.R
 import com.novatv.player.databinding.ItemPosterBinding
 import com.novatv.player.model.VodItem
+import com.novatv.player.util.highlightMatch
 
 class PosterAdapter(
     private val onClick: (VodItem) -> Unit
 ) : RecyclerView.Adapter<PosterAdapter.Holder>() {
 
     private val items = ArrayList<VodItem>()
+
+    /** Requête courante pour mise en évidence dans les titres. */
+    var highlightQuery: String = ""
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     fun submit(list: List<VodItem>) {
         items.clear()
@@ -36,7 +46,7 @@ class PosterAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(item: VodItem) {
-            binding.title.text = item.name
+            binding.title.text = highlightMatch(item.name, highlightQuery)
             binding.poster.load(item.poster.takeIf { it.isNotBlank() }) {
                 placeholder(R.drawable.bg_logo)
                 error(R.drawable.bg_logo)

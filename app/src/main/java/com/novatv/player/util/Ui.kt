@@ -2,6 +2,11 @@ package com.novatv.player.util
 
 import android.content.Context
 import android.os.SystemClock
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
 import android.view.KeyEvent
 import android.view.View
 import java.text.Normalizer
@@ -128,5 +133,60 @@ fun View.onTvLongClick(action: () -> Unit) {
         armedUntil = 0L
         action()
         true
+    }
+}
+
+/**
+ * Met en évidence (gras + couleur accent) les occurrences de [query] dans [text].
+ * Recherche insensible à la casse et aux accents. Retourne le texte brut si la
+ * requête est vide ou introuvable.
+ */
+fun highlightMatch(text: String, query: String, color: Int = 0xFFFF3355.toInt()): CharSequence {
+    if (query.isBlank()) return text
+    val nq = normalizeName(query)
+    if (nq.isBlank()) return text
+    // Construit la correspondance index normalisé -> index original.
+    val normChars = StringBuilder()
+    val normToOrig = ArrayList<Int>()
+    for ((idx, ch) in text.withIndex()) {
+        val noAcc = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD)
+        for (c in noAcc) {
+            if (Character.getType(c) != Character.NON_SPACING_MARK.toInt()) {
+                val low = c.lowercaseChar()
+                if (low in 'a'..'z' || low in '0'..'9') {
+                    normChars.append(low)
+                    normToOrig.add(idx)
+                }
+            }
+        }
+        // Si le caractère ne contribue pas, on ne l'ajoute pas (cohérent avec normalizeName).
+    }
+    val normText = normChars.toString()
+    val spannable = SpannableString(text)
+    var searchFrom = 0
+    while (true) {
+        val pos = normText.indexOf(nq, searchFrom)
+        if (pos < 0) break
+        val startOrig = normToOrig[pos]
+        val endOrig = normToOrig[pos + nq.length - 1] + 1
+        spannable.setSpan(StyleSpan(Typeface.BOLD), startOrig, endOrig, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        spannable.setSpan(ForegroundColorSpan(color), startOrig, endOrig, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        searchFrom = pos + nq.length
+        if (searchFrom >= normText.length) break
+    }
+    return spannable
+}
+
+/**
+ * Score de pertinence d'un titre pour une requête : 0 = commence par, 1 = contient,
+ * 2 = proche (Levenshtein), 3 = autre. Plus petit = plus pertinent.
+ */
+fun searchScore(name: String, nq: String): Int {
+    val nn = normalizeName(name)
+    return when {
+        nq.isNotBlank() && nn.startsWith(nq) -> 0
+        nq.isNotBlank() && nn.contains(nq) -> 1
+        nq.length >= 4 && levenshtein(nn, nq) <= 2 -> 2
+        else -> 3
     }
 }
