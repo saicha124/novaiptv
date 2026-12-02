@@ -1,6 +1,6 @@
 {
-  "versionCode": 102,
-  "versionName": "2.13.4",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.4.apk",
-  "changelog": "2.13.4 : recherche robuste (fallback cache toutes playlists, logs TimingLog, diagnostic vide) ; catégories films/séries dérivées du cache si le portail est vide ; sélection 1re catégorie par défaut."
+  "versionCode": 103,
+  "versionName": "2.13.5",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.5.apk",
+  "changelog": "2.13.5 : correction de la recherche (utilisation de la liste brute sans cache stale, rechargement forcé si vide, diagnostics étendus) ; amélioration de l'interface de recherche (onglets stylés, EditText avec fond bg_search, état vide détaillé) ; réduction du délai de debounce à 200 ms."
 }

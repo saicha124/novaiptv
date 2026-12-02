@@ -36,7 +36,7 @@ class SearchActivity : AppCompatActivity() {
         const val FILTER_CHANNELS = 1
         const val FILTER_MOVIES = 2
         const val FILTER_SERIES = 3
-        private const val DEBOUNCE_MS = 300L
+        private const val DEBOUNCE_MS = 200L
     }
 
     private lateinit var binding: ActivitySearchBinding
@@ -141,7 +141,13 @@ class SearchActivity : AppCompatActivity() {
             }
         }
 
-        repo.loadFromCache()
+        if (!repo.loaded) repo.loadFromCache()
+        // Force le rechargement si les données sont encore vides (cache corrompu).
+        if (repo.visibleChannels().isEmpty() && repo.store.hasSource) {
+            lifecycleScope.launch {
+                runCatching { repo.refresh(includeEpg = false) }
+            }
+        }
         TimingLog.log(
             "SearchActivity: onCreate channels=${repo.visibleChannels().size} " +
                 "playlists=${repo.store.playlists.size} active=${repo.store.activePlaylistId.ifBlank { "(aucune)" }}"
@@ -243,8 +249,16 @@ class SearchActivity : AppCompatActivity() {
                     if (merged.isNotEmpty()) activeSeriesCatalog = merged.distinctBy { it.id }
                 }
                 repo.loadFromCache()
-                var activeChannels = repo.visibleChannels()
+                // Charge directement depuis le store si le cache en mémoire est vide.
+                // Recherche : on utilise la liste brute (sans cache stale) pour ne
+                // rien rater, puis on applique le filtre masquées/adultes.
+                var activeChannels = repo.allChannelsRaw()
                 if (activeChannels.isEmpty()) activeChannels = repo.store.loadChannels()
+                val hidden = repo.store.hiddenChannels
+                val hideAdult = repo.store.hideAdult
+                activeChannels = activeChannels.filterNot { ch ->
+                    hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
+                }
                 if (activeChannels.isEmpty() && repo.store.playlists.isNotEmpty()) {
                     val pid = repo.store.activePlaylistId.ifBlank { repo.store.playlists.first().id }
                     activeChannels = repo.store.loadChannelsForPlaylist(pid)
@@ -399,10 +413,13 @@ class SearchActivity : AppCompatActivity() {
         binding.emptyState.visibility = if (showEmpty) View.VISIBLE else View.GONE
         if (showEmpty) {
             binding.emptyState.text =
-                "Aucun résultat pour \"$query\"\n" +
-                    "(chaînes en mémoire : ${repo.visibleChannels().size}, " +
-                    "films : ${activeMovieCatalog?.size ?: 0}, " +
-                    "séries : ${activeSeriesCatalog?.size ?: 0})"
+                "Aucun résultat pour \"$query\"\n\n" +
+                    "Indices :\n" +
+                    "• chaînes en mémoire : ${repo.allChannelsRaw().size}\n" +
+                    "• films en cache : ${activeMovieCatalog?.size ?: 0}\n" +
+                    "• séries en cache : ${activeSeriesCatalog?.size ?: 0}\n" +
+                    "• playlists : ${repo.store.playlists.size}\n\n" +
+                    "Essayez un mot plus court ou vérifiez l'orthographe."
         } else {
             binding.emptyState.text = "Aucun résultat pour cette recherche"
         }

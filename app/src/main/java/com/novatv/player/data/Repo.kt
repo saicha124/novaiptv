@@ -1095,6 +1095,10 @@ class Repo(context: Context) {
      * chaînes (plusieurs milliers sur un gros portail). L'empreinte change dès
      * que la playlist, les chaînes masquées ou le filtre adulte changent.
      */
+    /** Expose la liste brute des chaînes (pour la recherche, sans cache). */
+    fun allChannelsRaw(): List<Channel> =
+        if (channels.isNotEmpty()) channels else store.loadChannels()
+
     fun visibleChannels(): List<Channel> {
         val hidden = store.hiddenChannels
         val hideAdult = store.hideAdult
