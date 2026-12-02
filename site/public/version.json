@@ -1,6 +1,6 @@
 {
-  "versionCode": 119,
-  "versionName": "2.13.21",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.21.apk",
-  "changelog": "2.13.21 : cache VOD étendu à 2 Go avec préchargement des premiers mégaoctets à l'ouverture d'une fiche, finition visuelle des vignettes (élévation, focus)."
+  "versionCode": 120,
+  "versionName": "2.13.22",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.22.apk",
+  "changelog": "2.13.22 : prefetch VOD respecte le toggle de cache (retour anticipé si vodCache désactivé)."
 }

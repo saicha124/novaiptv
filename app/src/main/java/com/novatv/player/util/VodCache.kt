@@ -80,6 +80,7 @@ object VodCache {
         runCatching {
             val app = context.applicationContext as? App ?: return
             val repo = app.repo
+            if (!repo.store.vodCache) return
             val cache = get(context)
             val http = OkHttpDataSource.Factory(repo.mediaClient())
             val upstream = DefaultDataSource.Factory(context.applicationContext, http)
