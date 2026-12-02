@@ -48,6 +48,7 @@ data class VodItem(
     val kind: String = KIND_MOVIE,
     val rating: String = "",
     val year: String = "",
+    val language: String = "",
     val ext: String = "mp4",
     val url: String = "",
     val cmd: String = ""

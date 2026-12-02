@@ -190,3 +190,45 @@ fun searchScore(name: String, nq: String): Int {
         else -> 3
     }
 }
+
+/**
+ * Détecte la langue d'un titre VOD à partir de son nom et de sa catégorie.
+ * Retourne un code court (VF, VOSTFR, VFF, EN, AR, FR, ES, DE, IT, PT, TR, RU)
+ * ou une chaîne vide si aucune langue n'est détectée.
+ */
+fun detectLanguage(text: String): String {
+    if (text.isBlank()) return ""
+    // Marqueurs les plus spécifiques en premier.
+    val markers = listOf(
+        "vostfr" to "VOSTFR",
+        "vff" to "VFF",
+        "vf" to "VF",
+        "vost" to "VOST",
+        "french" to "FR",
+        "français" to "FR",
+        "francais" to "FR",
+        "english" to "EN",
+        "eng" to "EN",
+        "arabic" to "AR",
+        "arabe" to "AR",
+        "spanish" to "ES",
+        "español" to "ES",
+        "espanol" to "ES",
+        "german" to "DE",
+        "deutsch" to "DE",
+        "italian" to "IT",
+        "portuguese" to "PT",
+        "turkish" to "TR",
+        "russian" to "RU"
+    )
+    for ((key, label) in markers) {
+        val regex = Regex("(?i)(?<![\\p{L}])" + Regex.escape(key) + "(?![\\p{L}])")
+        if (regex.containsMatchIn(text)) return label
+    }
+    // Codes courts isolés.
+    for (code in listOf("EN", "AR", "FR", "ES", "DE", "IT", "PT", "TR", "RU")) {
+        val regex = Regex("(?i)(?<![\\p{L}])" + code + "(?![\\p{L}])")
+        if (regex.containsMatchIn(text)) return code
+    }
+    return ""
+}

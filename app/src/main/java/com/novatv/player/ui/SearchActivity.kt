@@ -393,21 +393,16 @@ class SearchActivity : AppCompatActivity() {
         val showChannels = filter == FILTER_ALL || filter == FILTER_CHANNELS
         val showMovies = filter == FILTER_ALL || filter == FILTER_MOVIES
         val showSeries = filter == FILTER_ALL || filter == FILTER_SERIES
-        val allMode = filter == FILTER_ALL
 
-        // Le mode « Tous » affiche désormais les mêmes grilles verticales que les
-        // modes filtrés (chaînes/films/séries) : les rails horizontaux prenaient
-        // toute la largeur d'un item (match_parent) et faisaient planter l'app
-        // sur la box. Les titres de section restent cliquables pour basculer
-        // vers le filtre correspondant.
-        binding.channelRailTitle.text = "Chaînes (${chAll.size})"
-        binding.channelRailTitle.visibility = if (allMode && chAll.isNotEmpty()) View.VISIBLE else View.GONE
+        // En mode « Tous », on n'affiche plus les titres de section redondants
+        // avec les onglets du haut (Chaînes/Films/Séries) : les grilles se
+        // succèdent directement, sans doublon visuel. Les onglets du haut
+        // restent le moyen de basculer vers un filtre précis.
+        binding.channelRailTitle.visibility = View.GONE
         binding.channelRail.visibility = View.GONE
-        binding.movieRailTitle.text = "Films (${mvAll.size})"
-        binding.movieRailTitle.visibility = if (allMode && mvAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.movieRailTitle.visibility = View.GONE
         binding.movieRail.visibility = View.GONE
-        binding.seriesRailTitle.text = "Séries (${srAll.size})"
-        binding.seriesRailTitle.visibility = if (allMode && srAll.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.seriesRailTitle.visibility = View.GONE
         binding.seriesRail.visibility = View.GONE
 
         val showChannelGrid = hasQuery && showChannels && chAll.isNotEmpty()

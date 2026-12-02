@@ -1,6 +1,6 @@
 {
-  "versionCode": 115,
-  "versionName": "2.13.17",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.17.apk",
-  "changelog": "2.13.17 : mode « Tous » de la recherche affiche désormais les grilles verticales (comme Films/Séries) au lieu des rails horizontaux qui prenaient toute la largeur et causaient un plantage sur la box. Suppression des rails horizontaux dans ce mode."
+  "versionCode": 116,
+  "versionName": "2.13.18",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.18.apk",
+  "changelog": "2.13.18 : badge de langue (VF, VOSTFR, EN, AR, etc.) sur les vignettes et la fiche détaillée ; suppression de la redondance visuelle en mode « Tous » de la recherche (titres de section masqués, doublon avec les onglets)."
 }

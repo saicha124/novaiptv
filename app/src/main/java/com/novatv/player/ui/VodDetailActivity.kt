@@ -17,6 +17,7 @@ import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
 import com.novatv.player.ui.adapter.SeasonShelfAdapter
+import com.novatv.player.util.detectLanguage
 import com.novatv.player.util.openExternalPlayer
 import kotlinx.coroutines.launch
 
@@ -48,7 +49,8 @@ class VodDetailActivity : AppCompatActivity() {
         item = selected
 
         binding.title.text = selected.name
-        binding.meta.text = listOf(selected.year, selected.rating, selected.category)
+        val lang = selected.language.ifBlank { detectLanguage(selected.name + " " + selected.category) }
+        binding.meta.text = listOf(lang, selected.year, selected.rating, selected.category)
             .filter { it.isNotBlank() }
             .joinToString(" · ")
         binding.backdrop.load(selected.poster.takeIf { it.isNotBlank() }) {

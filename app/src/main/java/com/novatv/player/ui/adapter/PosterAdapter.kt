@@ -8,6 +8,7 @@ import coil.load
 import com.novatv.player.R
 import com.novatv.player.databinding.ItemPosterBinding
 import com.novatv.player.model.VodItem
+import com.novatv.player.util.detectLanguage
 import com.novatv.player.util.highlightMatch
 
 class PosterAdapter(
@@ -47,6 +48,9 @@ class PosterAdapter(
 
         fun bind(item: VodItem) {
             binding.title.text = highlightMatch(item.name, highlightQuery)
+            val lang = item.language.ifBlank { detectLanguage(item.name + " " + item.category) }
+            binding.languageBadge.text = lang
+            binding.languageBadge.visibility = if (lang.isNotBlank()) View.VISIBLE else View.GONE
             binding.poster.load(item.poster.takeIf { it.isNotBlank() }) {
                 placeholder(R.drawable.bg_logo)
                 error(R.drawable.bg_logo)
