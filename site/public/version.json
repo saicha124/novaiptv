@@ -1,6 +1,6 @@
 {
-  "versionCode": 110,
-  "versionName": "2.13.12",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.12.apk",
-  "changelog": "2.13.12 : revue de SearchActivity (simplification + correction), recherche cache-only multi-sources regroupée par playlistId, état vide explique quand aucune catégorie n'a encore été chargée."
+  "versionCode": 111,
+  "versionName": "2.13.13",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.13.apk",
+  "changelog": "2.13.13 : amélioration de l'affichage « Tous » (titres cliquables pour basculer en grille filtrée, indicateur de chargement), suggestions équilibrées par catégorie, tolérance aux fautes (Levenshtein), état vide contextualisé."
 }

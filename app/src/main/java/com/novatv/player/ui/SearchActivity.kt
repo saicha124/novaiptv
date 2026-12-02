@@ -21,6 +21,7 @@ import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
 import com.novatv.player.ui.adapter.PosterAdapter
 import com.novatv.player.util.TimingLog
+import com.novatv.player.util.levenshtein
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -113,6 +114,12 @@ class SearchActivity : AppCompatActivity() {
         binding.tabSeries.setOnClickListener { setFilter(FILTER_SERIES) }
 
         binding.clearButton.setOnClickListener { binding.searchInput.setText("") }
+
+        // Permet de passer du mode « Tous » (rails) à la grille filtrée d'un type
+        // en touchant son titre (navigation D-pad / clic).
+        binding.channelRailTitle.setOnClickListener { setFilter(FILTER_CHANNELS) }
+        binding.movieRailTitle.setOnClickListener { setFilter(FILTER_MOVIES) }
+        binding.seriesRailTitle.setOnClickListener { setFilter(FILTER_SERIES) }
 
         binding.clearHistory.setOnClickListener {
             repo.store.searchHistory = emptyList()
@@ -230,11 +237,14 @@ class SearchActivity : AppCompatActivity() {
                     }
                     val chRes = filteredChannels.filter { ch ->
                         val name = repo.displayName(ch)
+                        val nnName = normalizeName(name)
+                        val nnRaw = normalizeName(ch.name)
                         name.lowercase().contains(q) ||
                             ch.name.lowercase().contains(q) ||
-                            normalizeName(name).contains(nq) ||
-                            normalizeName(ch.name).contains(nq) ||
-                            normalizeName(ch.group).contains(nq)
+                            nnName.contains(nq) ||
+                            nnRaw.contains(nq) ||
+                            normalizeName(ch.group).contains(nq) ||
+                            (nq.length >= 4 && (levenshtein(nnName, nq) <= 2 || levenshtein(nnRaw, nq) <= 2))
                     }.map { ch ->
                         ChannelRow(ch, ch.group, repo.isFavorite(ch.id), repo.displayName(ch))
                     }
@@ -245,9 +255,11 @@ class SearchActivity : AppCompatActivity() {
                     }
                     if (mvCached.isNotEmpty()) hasCachedMovies = true
                     val mvRes = mvCached.filter { item ->
+                        val nn = normalizeName(item.name)
                         item.name.lowercase().contains(q) ||
-                            normalizeName(item.name).contains(nq) ||
-                            normalizeName(item.category).contains(nq)
+                            nn.contains(nq) ||
+                            normalizeName(item.category).contains(nq) ||
+                            (nq.length >= 4 && levenshtein(nn, nq) <= 2)
                     }
 
                     val srCached = withContext(Dispatchers.IO) {
@@ -255,9 +267,11 @@ class SearchActivity : AppCompatActivity() {
                     }
                     if (srCached.isNotEmpty()) hasCachedSeries = true
                     val srRes = srCached.filter { item ->
+                        val nn = normalizeName(item.name)
                         item.name.lowercase().contains(q) ||
-                            normalizeName(item.name).contains(nq) ||
-                            normalizeName(item.category).contains(nq)
+                            nn.contains(nq) ||
+                            normalizeName(item.category).contains(nq) ||
+                            (nq.length >= 4 && levenshtein(nn, nq) <= 2)
                     }
 
                     // On n'affiche une source que si elle a au moins un résultat.
@@ -382,6 +396,7 @@ class SearchActivity : AppCompatActivity() {
 
         val total = chAll.size + mvAll.size + srAll.size
         val showEmpty = hasQuery && total == 0 && !loading
+        binding.loadingBar.visibility = if (loading && hasQuery) View.VISIBLE else View.GONE
         binding.emptyState.visibility = if (showEmpty) View.VISIBLE else View.GONE
         if (showEmpty) {
             binding.emptyState.text = emptyStateMessage()
@@ -389,18 +404,30 @@ class SearchActivity : AppCompatActivity() {
             binding.emptyState.text = "Aucun résultat pour cette recherche"
         }
 
-        // Auto-suggestions : jusqu'à 20 meilleurs résultats par catégorie dont le
-        // titre commence par la requête normalisée, puis 6 au total.
+        // Auto-suggestions : jusqu'à 6 au total, réparties équitablement entre
+        // chaînes / films / séries, en privilégiant les titres qui commencent par
+        // la requête normalisée (puis ceux qui la contiennent), les plus courts
+        // d'abord.
         val nq = nqSafe()
-        val perCategory = 20
-        val suggestions = (
-            currentChannelHits.map { it.title }.filter { normalizeName(it).startsWith(nq) }.take(perCategory) +
-                currentMovieHits.map { it.name }.filter { normalizeName(it).startsWith(nq) }.take(perCategory) +
-                currentSeriesHits.map { it.name }.filter { normalizeName(it).startsWith(nq) }.take(perCategory)
-            )
-            .distinct()
-            .take(6)
-        renderSuggestions(suggestions)
+        fun ranked(names: List<String>): List<String> {
+            if (nq.isBlank()) return emptyList()
+            val starts = names.filter { normalizeName(it).startsWith(nq) }.sortedBy { it.length }
+            val contains = names.filter { !normalizeName(it).startsWith(nq) && normalizeName(it).contains(nq) }.sortedBy { it.length }
+            return (starts + contains).distinct().take(20)
+        }
+        val chSug = ranked(currentChannelHits.map { it.title })
+        val mvSug = ranked(currentMovieHits.map { it.name })
+        val srSug = ranked(currentSeriesHits.map { it.name })
+        // Entrelacement pour diversifier les 6 suggestions.
+        val suggestions = mutableListOf<String>()
+        val maxLen = maxOf(chSug.size, mvSug.size, srSug.size)
+        for (i in 0 until maxLen) {
+            if (i < chSug.size && suggestions.size < 6) suggestions.add(chSug[i])
+            if (i < mvSug.size && suggestions.size < 6) suggestions.add(mvSug[i])
+            if (i < srSug.size && suggestions.size < 6) suggestions.add(srSug[i])
+        }
+        val finalSuggestions = suggestions.distinct().take(6)
+        renderSuggestions(finalSuggestions)
     }
 
     private fun nqSafe(): String = if (query.isBlank()) "" else normalizeName(query)

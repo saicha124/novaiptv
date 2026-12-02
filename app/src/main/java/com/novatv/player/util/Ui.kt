@@ -9,6 +9,24 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Distance de Levenshtein (tolérance aux fautes de frappe). */
+fun levenshtein(a: String, b: String): Int {
+    if (a == b) return 0
+    if (a.isEmpty()) return b.length
+    if (b.isEmpty()) return a.length
+    val prev = IntArray(b.length + 1) { it }
+    val curr = IntArray(b.length + 1)
+    for (i in a.indices) {
+        curr[0] = i + 1
+        for (j in b.indices) {
+            val cost = if (a[i] == b[j]) 0 else 1
+            curr[j + 1] = minOf(prev[j + 1] + 1, curr[j] + 1, prev[j] + cost)
+        }
+        for (j in prev.indices) prev[j] = curr[j]
+    }
+    return prev[b.length]
+}
+
 fun Context.dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
 fun formatTime(ms: Long): String {
