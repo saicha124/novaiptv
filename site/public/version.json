@@ -1,6 +1,6 @@
 {
-  "versionCode": 106,
-  "versionName": "2.13.8",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.8.apk",
-  "changelog": "2.13.8 : recherche du menu principal réécrite en synchrone sur les données en mémoire (comme la recherche des catégories qui fonctionnait), suppression des délais/timing asynchrones qui laissaient la liste vide ; correspondance sur nom affiché et nom original."
+  "versionCode": 107,
+  "versionName": "2.13.9",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.9.apk",
+  "changelog": "2.13.9 : recherche films et séries ajoutée (scan par catégorie pour Stalker, catalogue complet pour Xtream/M3U) ; historique persistant (SharedPreferences history_ordered, ||) ; suggestions à partir des résultats ; pas d'auto-focus au démarrage (sélection manuelle avec la télécommande)."
 }
