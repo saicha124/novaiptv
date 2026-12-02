@@ -161,6 +161,14 @@ class PlayerActivity : AppCompatActivity() {
                 handler.postDelayed(this, WATCH_MS)
                 return
             }
+            // Pendant le buffering initial, la position reste à 0 : on ne doit
+            // pas déclencher de relance tant que le flux n'a pas commencé.
+            if (exo.playbackState == Player.STATE_BUFFERING) {
+                stallLastMove = System.currentTimeMillis()
+                stallLastPosition = exo.currentPosition
+                handler.postDelayed(this, WATCH_MS)
+                return
+            }
             val pos = exo.currentPosition
             val now = System.currentTimeMillis()
             if (pos != stallLastPosition) {
@@ -457,6 +465,8 @@ class PlayerActivity : AppCompatActivity() {
         binding.playerView.player = exo
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
+                // Le chien de garde ne doit pas reconnecter pendant le buffering.
+                if (state == Player.STATE_BUFFERING) stallLastMove = System.currentTimeMillis()
                 binding.buffering.visibility =
                     if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
                 if (state == Player.STATE_READY) {
@@ -977,6 +987,11 @@ class PlayerActivity : AppCompatActivity() {
     private fun playUrl(url: String) {
         currentUrl = url
         binding.errorText.visibility = View.GONE
+        // Le chien de garde ne doit pas déclencher de relance pendant le
+        // buffering initial : on réinitialise son horloge au démarrage.
+        stallLastPosition = 0L
+        stallLastMove = System.currentTimeMillis()
+        stallHold = false
         val item = MediaItem.Builder().setUri(url).build()
         player?.let { exo ->
             exo.setMediaItem(item)
