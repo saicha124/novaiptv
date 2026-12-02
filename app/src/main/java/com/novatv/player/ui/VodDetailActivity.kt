@@ -48,12 +48,12 @@ class VodDetailActivity : AppCompatActivity() {
         }
         item = selected
 
-        binding.title.text = selected.name
-        val lang = selected.language.ifBlank { detectLanguage(selected.name + " " + selected.category) }
+        binding.title.text = selected.name.orEmpty()
+        val lang = selected.language.orEmpty().ifBlank { detectLanguage(selected.name.orEmpty() + " " + selected.category.orEmpty()) }
         binding.meta.text = listOf(lang, selected.year, selected.rating, selected.category)
             .filter { it.isNotBlank() }
             .joinToString(" · ")
-        binding.backdrop.load(selected.poster.takeIf { it.isNotBlank() }) {
+        binding.backdrop.load(selected.poster.orEmpty().takeIf { it.isNotBlank() }) {
             placeholder(R.drawable.bg_poster)
             error(R.drawable.bg_poster)
         }

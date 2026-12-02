@@ -371,9 +371,9 @@ class VodActivity : AppCompatActivity() {
     }
 
     private fun sort(list: List<VodItem>): List<VodItem> = when (sortMode) {
-        1 -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
-        2 -> list.sortedByDescending { it.year.toIntOrNull() ?: 0 }
-        3 -> list.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+        1 -> list.sortedBy { it.name.orEmpty().lowercase(Locale.ROOT) }
+        2 -> list.sortedByDescending { it.year.orEmpty().toIntOrNull() ?: 0 }
+        3 -> list.sortedByDescending { it.rating.orEmpty().toDoubleOrNull() ?: 0.0 }
         else -> list
     }
 

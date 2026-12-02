@@ -121,11 +121,11 @@ class HomeAdapter(
         fun bind(film: FeaturedFilm) {
             // Note, année puis qualité : ce qui aide à choisir d'un coup d'œil.
             val meta = listOfNotNull(
-                film.item.rating.takeIf { it.isNotBlank() }?.let { "★ $it" },
-                film.item.year.takeIf { it.isNotBlank() },
-                qualityTag(film.item.name).takeIf { it.isNotBlank() }
+                film.item.rating.orEmpty().takeIf { it.isNotBlank() }?.let { "★ $it" },
+                film.item.year.orEmpty().takeIf { it.isNotBlank() },
+                qualityTag(film.item.name.orEmpty()).takeIf { it.isNotBlank() }
             ).joinToString(" · ")
-            binding.featuredTitle.text = film.item.name
+            binding.featuredTitle.text = film.item.name.orEmpty()
             binding.featuredMeta.text = meta
             binding.featuredMeta.visibility = if (meta.isBlank()) View.GONE else View.VISIBLE
             binding.featuredPlot.text = film.plot
@@ -133,7 +133,7 @@ class HomeAdapter(
             binding.featuredAction.text =
                 if (film.resume) "▶  Reprendre la lecture" else "▶  Découvrir & Regarder"
             // Affiche réduite à la taille du bandeau : pas d'image 4K décodée en RAM.
-            binding.featuredPoster.load(film.item.poster.takeIf { it.isNotBlank() }) {
+            binding.featuredPoster.load(film.item.poster.orEmpty().takeIf { it.isNotBlank() }) {
                 size(640, 360)
                 crossfade(false)
                 placeholder(R.drawable.bg_poster)

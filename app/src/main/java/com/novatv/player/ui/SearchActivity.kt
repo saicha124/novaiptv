@@ -255,25 +255,25 @@ class SearchActivity : AppCompatActivity() {
                         runCatching { repo.store.loadCachedVod(VodItem.KIND_MOVIE, pid) }.getOrDefault(emptyList())
                     }
                     if (mvCached.isNotEmpty()) hasCachedMovies = true
-                    val mvRes = mvCached.filter { item ->
-                        val nn = normalizeName(item.name)
-                        item.name.lowercase().contains(q) ||
+                                            val mvRes = mvCached.filter { item ->
+                        val nn = normalizeName(item.name.orEmpty())
+                        item.name.orEmpty().lowercase().contains(q) ||
                             nn.contains(nq) ||
-                            normalizeName(item.category).contains(nq) ||
+                            normalizeName(item.category.orEmpty()).contains(nq) ||
                             (nq.length >= 4 && levenshtein(nn, nq) <= 2)
-                    }.sortedWith(compareBy({ searchScore(it.name, nq) }, { it.name.length }))
+                    }.sortedWith(compareBy({ searchScore(it.name.orEmpty(), nq) }, { it.name.orEmpty().length }))
 
                     val srCached = withContext(Dispatchers.IO) {
                         runCatching { repo.store.loadCachedVod(VodItem.KIND_SERIES, pid) }.getOrDefault(emptyList())
                     }
                     if (srCached.isNotEmpty()) hasCachedSeries = true
-                    val srRes = srCached.filter { item ->
-                        val nn = normalizeName(item.name)
-                        item.name.lowercase().contains(q) ||
+                                            val srRes = srCached.filter { item ->
+                        val nn = normalizeName(item.name.orEmpty())
+                        item.name.orEmpty().lowercase().contains(q) ||
                             nn.contains(nq) ||
-                            normalizeName(item.category).contains(nq) ||
+                            normalizeName(item.category.orEmpty()).contains(nq) ||
                             (nq.length >= 4 && levenshtein(nn, nq) <= 2)
-                    }.sortedWith(compareBy({ searchScore(it.name, nq) }, { it.name.length }))
+                    }.sortedWith(compareBy({ searchScore(it.name.orEmpty(), nq) }, { it.name.orEmpty().length }))
 
                     // On n'affiche une source que si elle a au moins un résultat.
                     if (chRes.isEmpty() && mvRes.isEmpty() && srRes.isEmpty()) continue

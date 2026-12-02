@@ -48,15 +48,15 @@ class PosterAdapter(
 
         fun bind(item: VodItem) {
             binding.title.text = highlightMatch(item.name, highlightQuery)
-            val lang = item.language.ifBlank { detectLanguage(item.name + " " + item.category) }
+            val lang = item.language.orEmpty().ifBlank { detectLanguage((item.name.orEmpty()) + " " + (item.category.orEmpty())) }
             binding.languageBadge.text = lang
             binding.languageBadge.visibility = if (lang.isNotBlank()) View.VISIBLE else View.GONE
-            binding.poster.load(item.poster.takeIf { it.isNotBlank() }) {
+            binding.poster.load(item.poster.orEmpty().takeIf { it.isNotBlank() }) {
                 placeholder(R.drawable.bg_logo)
                 error(R.drawable.bg_logo)
                 crossfade(true)
             }
-            val meta = listOf(item.year, item.rating)
+            val meta = listOf(item.year.orEmpty(), item.rating.orEmpty())
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
             binding.meta.text = meta
