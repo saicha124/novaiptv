@@ -1,6 +1,6 @@
 {
-  "versionCode": 142,
-  "versionName": "2.13.44",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.44.apk",
-  "changelog": "2.13.44 : sélection d'une source IPTV recharge chaînes, films, séries et accueil même si l'écran était en arrière-plan ; VodActivity recharge ses catégories."
+  "versionCode": 143,
+  "versionName": "2.13.45",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.45.apk",
+  "changelog": "2.13.45 : calcul des identifiants connus de l'accueil hors du fil principal pour garder l'accueil fluide sur les gros catalogues."
 }

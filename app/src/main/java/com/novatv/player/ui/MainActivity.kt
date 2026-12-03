@@ -493,8 +493,9 @@ class MainActivity : AppCompatActivity() {
         hideSearch()
         refreshGroups()
         TimingLog.log("onglet TV: catégories+chaînes en ${System.currentTimeMillis() - tNav} ms")
-        // Ouverture repliée : plein écran pour les chaînes.
-        showLive(collapse = true)
+        // Première ouverture : menu non rétréci, bouquets et chaînes visibles.
+        // Le repli n'intervient qu'au choix d'un bouquet.
+        showLive(collapse = false)
         TimingLog.log("onglet TV: prêt en ${System.currentTimeMillis() - tNav} ms")
         // Catégories masquées : le focus va aux chaînes, sinon à ce qui reste
         // visible (jamais un composant caché).
@@ -780,7 +781,7 @@ class MainActivity : AppCompatActivity() {
             seriesRail.ensure()
         }
         // Rendu immédiat de ce que l'on connaît déjà, puis complément réseau une seule fois.
-        publishHome(homeMovies, homeSeries)
+        lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
         if (homeLoading || homeBuilt) {
             if (homeTab) focusHome()
             return
@@ -803,16 +804,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun publishHome(movies: List<VodItem>, series: List<VodItem>) {
+    private suspend fun publishHome(movies: List<VodItem>, series: List<VodItem>) {
         homeMovies = movies
         homeSeries = series
         val sections = ArrayList<HomeSection>()
         // Rails et bandeau ne proposent que des films en français.
         val films = frenchFilms(movies)
         val recent = repo.store.vodRecent
-        val recentFilmIds = frenchFilms(recent.filter { it.kind == VodItem.KIND_MOVIE })
+        // Ne garder que les titres appartenant à la source IPTV sélectionnée :
+        // un changement de source ne doit pas laisser l'ancien « Reprendre ».
+        // Calcul hors du fil principal : la lecture disque des catalogues peut
+        // être lourde sur un grand portail, et bloquerait l'accueil.
+        val knownIds = withContext(Dispatchers.IO) {
+            (repo.store.loadVod(VodItem.KIND_MOVIE) +
+                repo.store.loadVod(VodItem.KIND_SERIES)).mapTo(HashSet()) { it.id }
+        }
+        val sourceRecent = if (knownIds.isNotEmpty()) {
+            recent.filter { it.id in knownIds }
+        } else {
+            recent
+        }
+        val recentFilmIds = frenchFilms(sourceRecent.filter { it.kind == VodItem.KIND_MOVIE })
             .mapTo(HashSet()) { it.id }
-        val recents = recent.filter { it.kind != VodItem.KIND_MOVIE || it.id in recentFilmIds }
+        val recentSeriesIds = frenchFilms(sourceRecent.filter { it.kind == VodItem.KIND_SERIES })
+            .mapTo(HashSet()) { it.id }
+        val recents = sourceRecent.filter { item ->
+            when (item.kind) {
+                VodItem.KIND_MOVIE -> item.id in recentFilmIds
+                VodItem.KIND_SERIES -> item.id in recentSeriesIds
+                else -> true
+            }
+        }
         if (recents.isNotEmpty()) {
             sections.add(
                 HomeSection(
@@ -853,8 +875,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
         movieRail.section()?.let { sections.add(it) }
-        // Séries récentes : même sélection que pour les films.
-        val recentSeries = recentVod(series)
+        // Séries récentes : uniquement les séries en français, comme pour les films.
+        val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
             sections.add(
                 HomeSection(
@@ -1296,7 +1318,7 @@ class MainActivity : AppCompatActivity() {
     private fun maybeRefreshEvening() {
         if (!homeTab || eveningKey.isEmpty()) return
         if (eveningSlotKey() != eveningKey || System.currentTimeMillis() >= eveningEndsAt) {
-            publishHome(homeMovies, homeSeries)
+            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
         }
     }
 
@@ -1805,7 +1827,7 @@ class MainActivity : AppCompatActivity() {
                 onWatch = { play(channel) },
                 onChanged = {
                     refreshGroups()
-                    publishHome(homeMovies, homeSeries)
+                    lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
                 }
             )
             return
@@ -1821,13 +1843,13 @@ class MainActivity : AppCompatActivity() {
         labels.add(if (favorite) "Retirer des favoris" else "Ajouter aux favoris")
         actions.add {
             repo.store.toggleVodFavorite(item)
-            publishHome(homeMovies, homeSeries)
+            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
         }
         if (repo.store.vodRecent.any { it.id == item.id }) {
             labels.add("Retirer de Reprendre la lecture")
             actions.add {
                 repo.store.removeVodRecent(item.id)
-                publishHome(homeMovies, homeSeries)
+                lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
             }
         }
         labels.add("Fiche détaillée")
