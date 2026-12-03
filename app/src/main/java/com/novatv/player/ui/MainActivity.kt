@@ -899,6 +899,11 @@ class MainActivity : AppCompatActivity() {
     private fun frenchFilms(items: List<VodItem>): List<VodItem> =
         items.filter { isFrench(it) }.ifEmpty { items }
 
+    /** Chaînes françaises ; si aucune n'est marquée, on garde tout le catalogue. */
+    private fun frenchChannels(items: List<Channel>): List<Channel> =
+        items.filter { FRENCH_MARK.containsMatchIn(it.name) || FRENCH_MARK.containsMatchIn(it.group) }
+            .ifEmpty { items }
+
     /** Année d'un titre, qu'elle soit un millésime ou une date d'ajout du portail. */
     private fun vodYear(item: VodItem): Int =
         Regex("(?:19|20)\\d{2}")
@@ -963,7 +968,8 @@ class MainActivity : AppCompatActivity() {
                 else -> 3
             }
         }
-        val result = visible
+        val french = frenchChannels(visible)
+        val result = french
             .sortedWith(compareBy({ score(it) }, { it.number }))
             .take(MAX_RAIL_CARDS)
         liveHomeKey = key
@@ -1861,7 +1867,7 @@ class MainActivity : AppCompatActivity() {
             val scoped = if (kind == VodItem.KIND_MOVIE) {
                 frenchFilms(items.filter { it.kind == kind })
             } else {
-                items.filter { it.kind == kind }
+                frenchFilms(items.filter { it.kind == kind })
             }
             if (scoped.isEmpty()) return null
             return HomeSection(

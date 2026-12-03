@@ -119,14 +119,64 @@ class PlaylistsActivity : AppCompatActivity() {
 
     private fun edit(id: String) {
         val playlist = repo.store.playlists.firstOrNull { it.id == id } ?: return
-        val options = arrayOf("Renommer", "Supprimer")
+        val options = arrayOf(
+            "Renommer",
+            "Modifier les identifiants",
+            "Mettre à jour cette IPTV",
+            "Supprimer"
+        )
         AlertDialog.Builder(this)
             .setTitle(playlist.displayName())
             .setItems(options) { _, which ->
-                if (which == 0) rename(id) else confirmDelete(id)
+                when (which) {
+                    0 -> rename(id)
+                    1 -> editSource(id)
+                    2 -> updateOne(id)
+                    else -> confirmDelete(id)
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /** Ouvre les réglages sur cette IPTV (activation préalable). */
+    private fun editSource(id: String) {
+        if (id != repo.store.activePlaylistId) {
+            repo.store.activatePlaylist(id)
+            repo.resetMemory()
+            repo.loadFromCache()
+        }
+        startActivity(
+            Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_NEW, false)
+        )
+    }
+
+    /** Met à jour une seule IPTV (activation + refresh). */
+    private fun updateOne(id: String) {
+        lifecycleScope.launch {
+            if (id != repo.store.activePlaylistId) {
+                repo.store.activatePlaylist(id)
+                repo.resetMemory()
+                repo.loadFromCache()
+            }
+            binding.emptyText.visibility = View.VISIBLE
+            binding.emptyText.text = "Mise à jour de l'IPTV…"
+            val failed = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                runOnUiThread { binding.emptyText.text = status }
+            }.isFailure
+            if (failed) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@PlaylistsActivity,
+                        "Mise à jour impossible : ${repo.lastError ?: "erreur inconnue"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } else {
+                Toast.makeText(this@PlaylistsActivity, "IPTV mise à jour", Toast.LENGTH_SHORT).show()
+            }
+            refresh()
+        }
     }
 
     private fun rename(id: String) {

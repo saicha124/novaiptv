@@ -116,6 +116,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnLocks.setOnClickListener {
             startActivity(Intent(this, LockPickerActivity::class.java))
         }
+        binding.btnManagePlaylists.setOnClickListener {
+            startActivity(Intent(this, PlaylistsActivity::class.java))
+        }
         binding.btnRecordings.setOnClickListener {
             startActivity(Intent(this, RecordingsActivity::class.java))
         }

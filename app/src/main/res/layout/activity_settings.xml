@@ -336,6 +336,12 @@
             android:textColor="@color/textDim"
             android:textSize="13sp" />
 
+        <Button
+            android:id="@+id/btnManagePlaylists"
+            style="@style/TvButton"
+            android:layout_marginTop="18dp"
+            android:text="Gérer les IPTV (éditer / supprimer / mettre à jour)" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
