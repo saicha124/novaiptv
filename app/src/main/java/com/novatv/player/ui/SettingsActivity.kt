@@ -242,14 +242,15 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
 
-        if (creatingNew) {
-            val id = store.addPlaylistFromCurrent(
-                name.ifBlank { binding.playlistName.hint?.toString().orEmpty() }
-            )
-            if (id.isNotBlank()) repo.resetMemory()
-        } else {
-            store.syncActivePlaylist(name)
-        }
+        // Un serveur déjà enregistré est mis à jour sur place ; un serveur
+        // différent devient une nouvelle playlist, sans écraser l'ancienne.
+        val previousId = store.activePlaylistId
+        val knownIds = store.playlists.map { it.id }.toSet()
+        val saved = store.saveCurrentSource(
+            name.ifBlank { binding.playlistName.hint?.toString().orEmpty() }
+        )
+        val addedPlaylist = saved.id !in knownIds
+        if (saved.id != previousId) repo.resetMemory()
 
         busy = true
         binding.btnSave.isEnabled = false
@@ -261,6 +262,13 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnSave.isEnabled = true
             result.onSuccess { count ->
                 binding.statusText.text = "$count chaînes chargées"
+                if (addedPlaylist) {
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        "Nouvelle playlist « ${saved.displayName()} » · l'ancienne est conservée",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
                 finish()
             }.onFailure {
                 binding.statusText.text =

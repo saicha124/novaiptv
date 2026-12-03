@@ -1,6 +1,6 @@
 {
-  "versionCode": 123,
-  "versionName": "2.13.25",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.25.apk",
-  "changelog": "2.13.25 : la source IPTV choisie n'est plus remplacée en cas d'échec de mise à jour (erreur affichée, source conservée) ; les catégories Films et Séries suivent le même abonnement."
+  "versionCode": 124,
+  "versionName": "2.13.26",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.26.apk",
+  "changelog": "2.13.26 : ajouter une playlist IPTV ne fait plus disparaître la précédente, et le choix de la source est toujours accessible en haut des catégories TV."
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.21 — Téléchargement</title>
+<title>NovaTV 2.13.26 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.13.25</h1>
-  <p class="lead">versionCode 123, minSdk 21, cible Android 14. 2.13.25 : la source IPTV choisie reste active si la mise à jour échoue (l'erreur est affichée), et les catégories Films et Séries suivent le même abonnement.</p>
+  <h1>NovaTV 2.13.26</h1>
+  <p class="lead">versionCode 124, minSdk 21, cible Android 14. 2.13.26 : ajouter une playlist IPTV ne fait plus disparaître la précédente, et le bouton « Source IPTV » est toujours visible en haut des catégories TV.</p>
 
-  <a class="dl" href="/NovaTV-2.13.25.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.13.25.apk</span><span>9 036 261 octets</span></div>
+  <a class="dl" href="/NovaTV-2.13.26.apk" download>⬇ Télécharger l'APK (8,8 Mo)</a>
+  <div class="meta"><span>NovaTV-2.13.26.apk</span><span>9 197 033 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.25.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.26.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.26</h2>
+  <ul>
+    <li><strong>Ajouter un abonnement ne supprime plus le précédent.</strong> Quand on enregistrait une nouvelle source IPTV (Réglages › Playlist), l'application réécrivait la playlist active au lieu d'en créer une autre : l'ancien abonnement disparaissait de la liste et il n'était plus possible d'y revenir. Désormais un serveur différent crée une nouvelle playlist et l'ancienne reste dans la liste, avec ses chaînes, son guide et son catalogue en cache. Un simple renommage ou un changement d'adresse de guide met toujours l'abonnement à jour sur place.</li>
+    <li><strong>« Source IPTV » toujours visible dans l'onglet TV.</strong> Le bouton de choix de la source est maintenant affiché en haut de la colonne des catégories, même s'il n'y a qu'un seul abonnement. Il ouvre la liste complète des playlists (type M3U, Xtream ou Stalker, source active cochée), avec une entrée « ＋ Ajouter une playlist… » pour en créer une sans quitter le direct.</li>
+    <li><strong>Guide du bon abonnement.</strong> Le fichier de guide (EPG) téléchargé est lui aussi rangé par playlist : deux abonnements ne partagent plus la même grille de programmes.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.25</h2>
   <ul>

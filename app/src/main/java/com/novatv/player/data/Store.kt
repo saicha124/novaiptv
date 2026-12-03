@@ -372,8 +372,12 @@ class Store(context: Context) {
     private val cacheSuffix: String
         get() = activePlaylistId.takeIf { it.isNotBlank() }?.let { "_$it" } ?: ""
 
-    private fun cacheFile(name: String): String =
-        if (cacheSuffix.isEmpty()) name else name.replace(".json", "$cacheSuffix.json")
+    private fun cacheFile(name: String): String {
+        if (cacheSuffix.isEmpty()) return name
+        val dot = name.lastIndexOf('.')
+        return if (dot <= 0) "$name$cacheSuffix"
+        else name.substring(0, dot) + cacheSuffix + name.substring(dot)
+    }
 
     fun activatePlaylist(id: String) {
         val playlist = playlists.firstOrNull { it.id == id } ?: return
@@ -406,6 +410,43 @@ class Store(context: Context) {
         playlists = playlists + playlist
         activePlaylistId = id
         return id
+    }
+
+    /**
+     * Enregistre la configuration source courante dans la liste des playlists.
+     *
+     * Le serveur décrit est d'abord cherché parmi les playlists déjà
+     * enregistrées : s'il correspond à l'une d'elles, cette entrée est mise à
+     * jour (nom, adresse du guide) sans toucher aux autres. Sinon une NOUVELLE
+     * playlist est ajoutée et activée : la précédente reste dans la liste avec
+     * ses chaînes, son guide et son catalogue en cache. Avant, remplacer la
+     * source écrasait l'entrée active et l'ancien abonnement disparaissait.
+     */
+    fun saveCurrentSource(name: String? = null): PlaylistConfig {
+        val cleanName = name?.trim()?.takeIf { it.isNotBlank() }
+        val candidate = PlaylistConfig(
+            id = "",
+            name = cleanName ?: defaultPlaylistName(),
+            mode = sourceMode,
+            url = playlistUrl,
+            epgUrl = epgUrl,
+            host = xtreamHost,
+            user = xtreamUser,
+            pass = xtreamPass,
+            stalkerUrl = stalkerUrl,
+            mac = stalkerMac
+        )
+        val existing = playlists.firstOrNull { sameSource(it, candidate) }
+        if (existing != null) {
+            val updated = candidate.copy(id = existing.id, name = cleanName ?: existing.name)
+            playlists = playlists.map { if (it.id == updated.id) updated else it }
+            if (activePlaylistId != updated.id) activatePlaylist(updated.id)
+            return updated
+        }
+        val created = candidate.copy(id = UUID.randomUUID().toString().take(8))
+        playlists = playlists + created
+        activePlaylistId = created.id
+        return created
     }
 
     /** Met à jour l'entrée de playlist active avec les champs courants. */
@@ -1188,7 +1229,8 @@ class Store(context: Context) {
     private fun categoryCacheFile(kind: String, genreId: String): String =
         cacheFile("vodcat_${kind}_${genreId.replace(Regex("[^A-Za-z0-9*_-]"), "_")}.json")
 
-    fun epgFile(): File = File(dir, "epg.xml")
+    /** Guide brut téléchargé, rangé par playlist comme les autres caches. */
+    fun epgFile(): File = File(dir, cacheFile("epg.xml"))
 
     fun recordingsDir(): File = File(dir, "recordings").apply { mkdirs() }
 

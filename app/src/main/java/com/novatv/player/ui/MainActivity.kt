@@ -959,26 +959,44 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showSourcePicker() {
         val playlists = repo.store.playlists
-        if (playlists.isEmpty()) {
-            openSettings()
-            return
-        }
         val activeId = repo.store.activePlaylistId
         val labels = playlists.map { playlist ->
-            val suffix = if (playlist.id == activeId) " · active" else ""
-            "${if (playlist.id == activeId) "✓ " else ""}${playlist.displayName()}$suffix"
-        }.toTypedArray()
+            val type = when (playlist.mode) {
+                Store.MODE_XTREAM -> "Xtream"
+                Store.MODE_STALKER -> "Stalker"
+                else -> "M3U"
+            }
+            val mark = if (playlist.id == activeId) "✓ " else "   "
+            val suffix = if (playlist.id == activeId) " (active)" else ""
+            "$mark${playlist.displayName()} · $type$suffix"
+        } + "＋ Ajouter une playlist…"
         AlertDialog.Builder(this)
-            .setTitle("Choisir la source IPTV")
-            .setItems(labels) { _, which ->
-                playlists.getOrNull(which)?.let { switchPlaylist(it.id) }
+            .setTitle("Source IPTV")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val playlist = playlists.getOrNull(which)
+                if (playlist == null) openNewPlaylist() else switchPlaylist(playlist.id)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
+    /** Ajout d'une nouvelle playlist sans quitter le direct. */
+    private fun openNewPlaylist() {
+        startActivity(
+            Intent(this, SettingsActivity::class.java)
+                .putExtra(SettingsActivity.EXTRA_NEW, true)
+        )
+    }
+
     private fun switchPlaylist(id: String) {
-        if (id == repo.store.activePlaylistId) return
+        if (id == repo.store.activePlaylistId) {
+            android.widget.Toast.makeText(
+                this,
+                "Cette source est déjà active",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         repo.store.activatePlaylist(id)
         repo.resetMemory()
         // Tout ce qui était calculé pour l'ancienne source est oublié :
@@ -1412,11 +1430,11 @@ class MainActivity : AppCompatActivity() {
         applyPaneLevel()
         binding.groupCount.text =
             "${groups.count { it.key.startsWith("g:") }} catégories · ${visible.size} chaînes"
-        // Source active : un raccourci visible dès qu'il y a plusieurs abonnements.
+        // Choix de la source : toujours visible en haut des catégories, même
+        // avec un seul abonnement, sinon on ne trouve pas où changer d'IPTV.
         val activePlaylist = repo.store.activePlaylist
-        binding.sourceChip.visibility =
-            if (repo.store.playlists.size > 1) View.VISIBLE else View.GONE
-        binding.sourceChip.text = "Source · ${activePlaylist?.displayName() ?: "aucune"}"
+        binding.sourceChip.visibility = View.VISIBLE
+        binding.sourceChip.text = "Source IPTV · ${activePlaylist?.displayName() ?: "ajouter"} ▾"
         binding.listTitle.text = groups.firstOrNull { it.key == currentGroupKey }?.title
             ?.let { groupName(it) }
             ?: getString(R.string.live_title)
