@@ -1,6 +1,6 @@
 {
-  "versionCode": 124,
-  "versionName": "2.13.26",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.26.apk",
-  "changelog": "2.13.26 : ajouter une playlist IPTV ne fait plus disparaître la précédente, et le choix de la source est toujours accessible en haut des catégories TV."
+  "versionCode": 125,
+  "versionName": "2.13.27",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.27.apk",
+  "changelog": "2.13.27 : dans l'onglet TV, la fiche du programme passe à gauche et le mini-lecteur vidéo à droite, au-dessus de la liste des chaînes ; l'aperçu est un peu plus large."
 }

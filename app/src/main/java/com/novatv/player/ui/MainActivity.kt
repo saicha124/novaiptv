@@ -465,24 +465,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Onglet TV : ouvre les catégories et les chaînes, focus sur les bouquets. */
+    /**
+     * Onglet TV : s'ouvre directement sur le guide pleine largeur, colonne des
+     * catégories repliée, comme sur la capture de référence. Le retour (ou ◀)
+     * rouvre les catégories, avec le bouton « Source IPTV » en haut.
+     */
     private fun openLiveTab() {
         val tNav = System.currentTimeMillis()
         hideSearch()
         refreshGroups()
         TimingLog.log("onglet TV: catégories+chaînes en ${System.currentTimeMillis() - tNav} ms")
-        showLive()
-        // La catégorie TV est choisie dans le menu : celui-ci se rétracte
-        // pour laisser toute la largeur aux bouquets et aux chaînes.
-        setPaneLevel(1)
+        // Ouverture repliée : plein écran pour les chaînes.
+        showLive(collapse = true)
         TimingLog.log("onglet TV: prêt en ${System.currentTimeMillis() - tNav} ms")
-        // Le focus part d'abord sur les bouquets, pour qu'ils soient
-        // navigables tout de suite (pas « bloqués » le temps du chargement).
-        if (binding.groupList.adapter?.itemCount ?: 0 > 0) {
-            binding.groupList.requestFocus()
-        } else {
-            focusContent()
-        }
+        // Catégories masquées : le focus va aux chaînes, sinon à ce qui reste
+        // visible (jamais un composant caché).
+        focusContent()
     }
 
     /** Guide TV : tableau direct des chaînes, groupées par catégorie. */
@@ -497,7 +495,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (binding.channelList.adapter?.itemCount ?: 0 > 0) {
             binding.channelList.requestFocus()
-        } else if (binding.groupList.adapter?.itemCount ?: 0 > 0) {
+        } else if (binding.groupPane.visibility == View.VISIBLE &&
+            (binding.groupList.adapter?.itemCount ?: 0) > 0
+        ) {
             binding.groupList.requestFocus()
         } else {
             binding.emptyAction.requestFocus()
@@ -668,7 +668,8 @@ class MainActivity : AppCompatActivity() {
         buildHome()
     }
 
-    private fun showLive() {
+    /** [collapse] : ouvre l'onglet avec la colonne des catégories repliée. */
+    private fun showLive(collapse: Boolean = false) {
         homeTab = false
         binding.homePane.visibility = View.GONE
         binding.livePane.visibility = View.VISIBLE
@@ -678,8 +679,8 @@ class MainActivity : AppCompatActivity() {
         val fits = Screen.fitsPreview(this)
         binding.previewPane.visibility = if (fits) View.VISIBLE else View.GONE
         if (fits) applyPreviewSize()
-        // Ouverture de l'onglet : menu et catégories sont visibles.
-        setPaneLevel(0)
+        // Replié à l'ouverture de l'onglet TV, déplié pour les autres entrées.
+        setPaneLevel(if (collapse) 2 else 0)
         binding.homeStatus.visibility = View.GONE
         if (repo.visibleChannels().isNotEmpty()) binding.emptyPane.visibility = View.GONE
         preview.ensure(baseList.firstOrNull())
@@ -692,7 +693,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPreviewSize() {
         val widthDp = resources.configuration.screenWidthDp
-        val previewWidthDp = (widthDp * 0.26f).coerceIn(220f, 380f)
+        val previewWidthDp = (widthDp * 0.30f).coerceIn(240f, 420f)
         val density = resources.displayMetrics.density
         val widthPx = (previewWidthDp * density).toInt()
         val videoHeightPx = (widthPx * 9 / 16)

@@ -392,26 +392,6 @@ class Store(context: Context) {
         stalkerMac = playlist.mac
     }
 
-    /** Enregistre la configuration courante comme nouvelle playlist et l'active. */
-    fun addPlaylistFromCurrent(name: String): String {
-        val id = UUID.randomUUID().toString().take(8)
-        val playlist = PlaylistConfig(
-            id = id,
-            name = name.ifBlank { defaultPlaylistName() },
-            mode = sourceMode,
-            url = playlistUrl,
-            epgUrl = epgUrl,
-            host = xtreamHost,
-            user = xtreamUser,
-            pass = xtreamPass,
-            stalkerUrl = stalkerUrl,
-            mac = stalkerMac
-        )
-        playlists = playlists + playlist
-        activePlaylistId = id
-        return id
-    }
-
     /**
      * Enregistre la configuration source courante dans la liste des playlists.
      *
@@ -447,27 +427,6 @@ class Store(context: Context) {
         playlists = playlists + created
         activePlaylistId = created.id
         return created
-    }
-
-    /** Met à jour l'entrée de playlist active avec les champs courants. */
-    fun syncActivePlaylist(name: String? = null) {
-        val current = activePlaylist
-        if (current == null) {
-            addPlaylistFromCurrent(name ?: defaultPlaylistName())
-            return
-        }
-        val updated = current.copy(
-            name = name?.takeIf { it.isNotBlank() } ?: current.name,
-            mode = sourceMode,
-            url = playlistUrl,
-            epgUrl = epgUrl,
-            host = xtreamHost,
-            user = xtreamUser,
-            pass = xtreamPass,
-            stalkerUrl = stalkerUrl,
-            mac = stalkerMac
-        )
-        playlists = playlists.map { if (it.id == updated.id) updated else it }
     }
 
     /**
