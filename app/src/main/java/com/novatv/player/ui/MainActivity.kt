@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
+import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
@@ -1480,6 +1481,15 @@ class MainActivity : AppCompatActivity() {
             }
             binding.sourceType.text = badgeLabel
             binding.sourceType.setTextColor(getColor(badgeColor))
+            // Fond du badge à 20 % de la couleur du type (contraste Nexora).
+            val base = getColor(badgeColor)
+            val badgeBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 6f * resources.displayMetrics.density
+                setColor((0x33 shl 24) or (base and 0x00FFFFFF))
+                setStroke((1f * resources.displayMetrics.density).toInt(), base)
+            }
+            binding.sourceType.background = badgeBg
             binding.sourceChip.contentDescription =
                 "Source IPTV : ${activePlaylist.displayName()}, ${sourceTypeLabel(activePlaylist)}"
         }
