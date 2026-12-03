@@ -1025,7 +1025,6 @@ class MainActivity : AppCompatActivity() {
         }
         repo.store.activatePlaylist(id)
         repo.resetMemory()
-        repo.loadFromCache()
         // Tout ce qui était calculé pour l'ancienne source est oublié :
         // catégorie, horodatage du contenu, chaînes de l'accueil et catalogues
         // films/séries. Les onglets TV, Films et Séries lisent ainsi le même
@@ -1050,25 +1049,30 @@ class MainActivity : AppCompatActivity() {
             "Source : ${repo.store.activePlaylist?.displayName().orEmpty()}",
             android.widget.Toast.LENGTH_SHORT
         ).show()
-        // Chargement depuis le cache de la nouvelle source : la page d'accueil et
-        // les chaînes s'affichent tout de suite, sans bloquer l'écran.
-        homeMovies = repo.cachedVod(VodItem.KIND_MOVIE)
-        homeSeries = repo.cachedVod(VodItem.KIND_SERIES)
-        homeSeeded = true
-        if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
-        onDataReady()
-
-        val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
-        val needRefresh = !repo.hasChannels || repo.epg.isEmpty() || due
-        if (needRefresh) {
-            // Si aucune chaîne en cache, on bloque le temps de les récupérer ;
-            // sinon on rafraîchit l'EPG en arrière-plan sans masquer l'accueil.
-            val blocking = !repo.hasChannels
-            if (blocking) {
-                binding.loadingPane.visibility = View.VISIBLE
-                binding.loadingText.text = getString(R.string.loading)
+        // Chargement du cache de la nouvelle source hors du thread principal
+        // (lecture disque + images), puis affichage immédiat, puis rafraîchissement
+        // en arrière-plan uniquement si nécessaire (pas de chaînes / EPG vide /
+        // mise à jour due / pas de films ou séries en cache).
+        lifecycleScope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                repo.loadFromCache()
+                repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
             }
-            lifecycleScope.launch {
+            homeMovies = cached.first
+            homeSeries = cached.second
+            homeSeeded = true
+            if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
+            onDataReady()
+
+            val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
+            val needRefresh = !repo.hasChannels || repo.epg.isEmpty() || due ||
+                homeMovies.isEmpty() || homeSeries.isEmpty()
+            if (needRefresh) {
+                val blocking = !repo.hasChannels
+                if (blocking) {
+                    binding.loadingPane.visibility = View.VISIBLE
+                    binding.loadingText.text = getString(R.string.loading)
+                }
                 val failed = repo.refresh(includeEpg = true) { status ->
                     if (blocking) runOnUiThread { binding.loadingText.text = status }
                 }.isFailure
@@ -1084,8 +1088,11 @@ class MainActivity : AppCompatActivity() {
                 if (repo.store.sourceMode == Store.MODE_STALKER && repo.epg.isEmpty()) {
                     repo.loadStalkerEpg(repo.visibleChannels().take(30))
                 }
-                homeMovies = repo.cachedVod(VodItem.KIND_MOVIE)
-                homeSeries = repo.cachedVod(VodItem.KIND_SERIES)
+                val refreshed = withContext(Dispatchers.IO) {
+                    repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
+                }
+                homeMovies = refreshed.first
+                homeSeries = refreshed.second
                 homeSeeded = true
                 onDataReady()
                 if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
@@ -1321,13 +1328,23 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread { binding.loadingText.text = status }
                 }.isFailure
             } else if (repo.store.hasSource && (repo.epg.isEmpty() || due)) {
+                // Rafraîchissement en arrière-plan : l'accueil reste visible.
                 refreshFailed = repo.refresh(includeEpg = true) { status ->
                     runOnUiThread { binding.loadingText.text = status }
                 }.isFailure
             }
 
+            // Catalogues films/séries à jour après rafraîchissement.
+            val refreshed = withContext(Dispatchers.IO) {
+                repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
+            }
+            if (refreshed.first.isNotEmpty()) homeMovies = refreshed.first
+            if (refreshed.second.isNotEmpty()) homeSeries = refreshed.second
+            homeSeeded = true
+
             binding.loadingPane.visibility = View.GONE
             onDataReady()
+            if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
             // La source choisie n'est jamais remplacée en cas d'échec : on le
             // dit clairement au lieu de laisser croire à un changement d'IPTV.
             if (refreshFailed && !isFinishing && !isDestroyed) {
