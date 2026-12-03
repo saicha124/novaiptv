@@ -34,6 +34,13 @@ class App : Application() {
             ImageLoader.Builder(this)
                 .okHttpClient(repo.imageClient())
                 .crossfade(false)
+                // Mémoire limitée pour les vignettes/logos : évite la pression
+                // mémoire (OOM) sur les box à 2 Go pendant le défilement.
+                .memoryCache {
+                    coil.memory.MemoryCache.Builder(this)
+                        .maxSizePercent(0.12)
+                        .build()
+                }
                 .build()
         )
         // Les enregistrements et rappels sont replanifiés par ProfileActivity une

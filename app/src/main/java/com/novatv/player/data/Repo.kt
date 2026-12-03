@@ -1421,7 +1421,15 @@ class Repo(context: Context) {
 
     fun resetMemory() {
         channels = emptyList()
+        visibleCache = null
+        visibleCacheKey = ""
+        channelsForCache.clear()
         replaceEpg(emptyMap())
+        epgAliases = emptyMap()
+        aliasIndex = emptyMap()
+        aliasNorm = emptyList()
+        programsCache.clear()
+        programsCacheVersion = -1
         loaded = false
         stalkerSession = null
         lastError = null

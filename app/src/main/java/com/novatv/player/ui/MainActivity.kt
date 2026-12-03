@@ -528,7 +528,7 @@ class MainActivity : AppCompatActivity() {
         // Aucune animation de liste : sur une box, chaque animation ajoute des
         // frames perdues pendant le défilement des bouquets et des chaînes.
         binding.groupList.itemAnimator = null
-        binding.groupList.setItemViewCacheSize(32)
+        binding.groupList.setItemViewCacheSize(16)
 
         channelAdapter = ChannelAdapter(
             onClick = { row -> showChannelMenu(row.channel) },
@@ -537,7 +537,7 @@ class MainActivity : AppCompatActivity() {
         channelAdapter.onRowFocused = { row -> preview.hover(row.channel) }
         binding.channelList.adapter = channelAdapter
         binding.channelList.itemAnimator = null
-        binding.channelList.setItemViewCacheSize(24)
+        binding.channelList.setItemViewCacheSize(12)
         binding.channelList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 listScrolling = newState != RecyclerView.SCROLL_STATE_IDLE
@@ -1036,6 +1036,8 @@ class MainActivity : AppCompatActivity() {
         // films/séries. Les onglets TV, Films et Séries lisent ainsi le même
         // IPTV, celui qui vient d'être choisi.
         currentGroupKey = "all"
+        baseList = emptyList()
+        baseListKey = "all"
         lastStamp = ""
         liveHomeKey = ""
         liveHomeCache = emptyList()
