@@ -1,6 +1,6 @@
 {
-  "versionCode": 126,
-  "versionName": "2.13.28",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.28.apk",
-  "changelog": "2.13.28 : mini-lecteur de l'onglet TV plus prudent en largeur (24 % de l'écran, 180-380 dp) pour que la fiche du programme garde assez de place sur un téléphone en paysage."
+  "versionCode": 127,
+  "versionName": "2.13.29",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.29.apk",
+  "changelog": "2.13.29 : mini-lecteur à gauche et fiche à droite dans l'onglet TV, largeur 28 % (220-460 dp, 16:9), et nom de l'IPTV affiché en tête des catégories et de la liste des sources."
 }

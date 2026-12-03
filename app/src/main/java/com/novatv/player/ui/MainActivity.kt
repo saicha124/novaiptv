@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityMainBinding
@@ -693,9 +694,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPreviewSize() {
         val widthDp = resources.configuration.screenWidthDp
-        // Largeur prudente : la fiche doit garder la majorité de la place,
-        // surtout sur un téléphone tenu en paysage (~800 dp de large).
-        val previewWidthDp = (widthDp * 0.24f).coerceIn(180f, 380f)
+        // Mini-lecteur à gauche, fiche à droite : la vidéo prend environ un
+        // tiers de l'écran, la fiche garde le reste même en paysage serré.
+        val previewWidthDp = (widthDp * 0.28f).coerceIn(220f, 460f)
         val density = resources.displayMetrics.density
         val widthPx = (previewWidthDp * density).toInt()
         val videoHeightPx = (widthPx * 9 / 16)
@@ -960,18 +961,21 @@ class MainActivity : AppCompatActivity() {
      * change, son cache est relu, puis le menu TV et l'accueil se reconstruisent
      * sur son contenu : plus besoin de passer par Réglages › Playlists.
      */
+    /** Type de source abrégé, affiché à côté du nom de l'IPTV (« STK », « XT »…). */
+    private fun sourceTypeLabel(playlist: PlaylistConfig): String = when (playlist.mode) {
+        Store.MODE_XTREAM -> "XTREAM"
+        Store.MODE_STALKER -> "STALKER"
+        else -> "M3U"
+    }
+
     private fun showSourcePicker() {
         val playlists = repo.store.playlists
         val activeId = repo.store.activePlaylistId
+        // Le nom de l'IPTV en tête de ligne, le type de source ensuite.
         val labels = playlists.map { playlist ->
-            val type = when (playlist.mode) {
-                Store.MODE_XTREAM -> "Xtream"
-                Store.MODE_STALKER -> "Stalker"
-                else -> "M3U"
-            }
             val mark = if (playlist.id == activeId) "✓ " else "   "
-            val suffix = if (playlist.id == activeId) " (active)" else ""
-            "$mark${playlist.displayName()} · $type$suffix"
+            val suffix = if (playlist.id == activeId) "  (active)" else ""
+            "$mark${playlist.displayName()}  ·  ${sourceTypeLabel(playlist)}$suffix"
         } + "＋ Ajouter une playlist…"
         AlertDialog.Builder(this)
             .setTitle("Source IPTV")
@@ -1437,7 +1441,13 @@ class MainActivity : AppCompatActivity() {
         // avec un seul abonnement, sinon on ne trouve pas où changer d'IPTV.
         val activePlaylist = repo.store.activePlaylist
         binding.sourceChip.visibility = View.VISIBLE
-        binding.sourceChip.text = "Source IPTV · ${activePlaylist?.displayName() ?: "ajouter"} ▾"
+        // Le nom de l'IPTV reste lisible en haut des catégories : on affiche le
+        // nom en premier, puis le type de source, comme le badge « STK ».
+        binding.sourceChip.text = if (activePlaylist == null) {
+            "＋ Ajouter une source IPTV ▾"
+        } else {
+            "● ${activePlaylist.displayName()} · ${sourceTypeLabel(activePlaylist)} ▾"
+        }
         binding.listTitle.text = groups.firstOrNull { it.key == currentGroupKey }?.title
             ?.let { groupName(it) }
             ?: getString(R.string.live_title)
