@@ -129,9 +129,14 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.modeGroup.setOnCheckedChangeListener { _, _ -> updateModeVisibility() }
         binding.btnSave.setOnClickListener { saveAndLoad() }
+        binding.btnCancel.setOnClickListener {
+            if (busy) return@setOnClickListener
+            finish()
+        }
         binding.btnClear.setOnClickListener {
             repo.clearCache()
             binding.statusText.text = getString(R.string.cache_cleared)
+            Toast.makeText(this, getString(R.string.cache_cleared), Toast.LENGTH_SHORT).show()
         }
         binding.btnLocks.setOnClickListener {
             startActivity(Intent(this, LockPickerActivity::class.java))
@@ -154,7 +159,19 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.statusText.text =
             if (repo.hasChannels) "${repo.channelCount} chaînes en cache" else ""
-        if (creatingNew) binding.playlistName.requestFocus() else binding.modeM3u.requestFocus()
+        if (creatingNew) {
+            binding.activeSourceText.text = "Nouvelle source IPTV"
+            binding.activeSourceText.visibility = View.VISIBLE
+            binding.playlistName.requestFocus()
+        } else {
+            val playlist = repo.store.playlists.firstOrNull { it.id == editingId }
+            val label = playlist?.displayName().orEmpty().ifBlank { repo.store.activePlaylist?.displayName().orEmpty() }
+            if (label.isNotBlank()) {
+                binding.activeSourceText.text = "Modification de « $label »"
+                binding.activeSourceText.visibility = View.VISIBLE
+            }
+            binding.modeM3u.requestFocus()
+        }
     }
 
     /**
@@ -219,12 +236,94 @@ class SettingsActivity : AppCompatActivity() {
         binding.stalkerGroup.visibility = if (stalker) View.VISIBLE else View.GONE
     }
 
+    private fun setBusy(busy: Boolean) {
+        this.busy = busy
+        binding.btnSave.isEnabled = !busy
+        binding.btnCancel.isEnabled = !busy
+        binding.btnClear.isEnabled = !busy
+        binding.progress.visibility = if (busy) View.VISIBLE else View.GONE
+        binding.playlistName.isEnabled = !busy
+        binding.modeGroup.isEnabled = !busy
+        binding.modeM3u.isEnabled = !busy
+        binding.modeXtream.isEnabled = !busy
+        binding.modeStalker.isEnabled = !busy
+        binding.playlistUrl.isEnabled = !busy
+        binding.epgUrl.isEnabled = !busy
+        binding.xtreamHost.isEnabled = !busy
+        binding.xtreamUser.isEnabled = !busy
+        binding.xtreamPass.isEnabled = !busy
+        binding.xtreamEpgUrl.isEnabled = !busy
+        binding.stalkerUrl.isEnabled = !busy
+        binding.stalkerMac.isEnabled = !busy
+        binding.parentalEnabled.isEnabled = !busy
+        binding.parentalPin.isEnabled = !busy
+        binding.lockAdult.isEnabled = !busy
+        binding.hideAdult.isEnabled = !busy
+        binding.tvMiniPlayer.isEnabled = !busy
+    }
+
+    private fun validateInputs(xtream: Boolean, stalker: Boolean): Boolean {
+        binding.playlistUrl.error = null
+        binding.xtreamHost.error = null
+        binding.xtreamUser.error = null
+        binding.xtreamPass.error = null
+        binding.stalkerUrl.error = null
+        var ok = true
+        if (xtream) {
+            if (binding.xtreamHost.text.toString().trim().isBlank()) {
+                binding.xtreamHost.error = "Serveur requis"
+                binding.xtreamHost.requestFocus()
+                ok = false
+            }
+            if (binding.xtreamUser.text.toString().trim().isBlank()) {
+                binding.xtreamUser.error = "Utilisateur requis"
+                if (ok) binding.xtreamUser.requestFocus()
+                ok = false
+            }
+            if (binding.xtreamPass.text.toString().isBlank()) {
+                binding.xtreamPass.error = "Mot de passe requis"
+                if (ok) binding.xtreamPass.requestFocus()
+                ok = false
+            }
+        } else if (stalker) {
+            if (binding.stalkerUrl.text.toString().trim().isBlank()) {
+                binding.stalkerUrl.error = "Adresse du portail requise"
+                binding.stalkerUrl.requestFocus()
+                ok = false
+            }
+        } else {
+            if (binding.playlistUrl.text.toString().trim().isBlank()) {
+                binding.playlistUrl.error = "URL de la playlist requise"
+                binding.playlistUrl.requestFocus()
+                ok = false
+            }
+        }
+        val pin = binding.parentalPin.text.toString().trim()
+        if (binding.parentalEnabled.isChecked && pin.length < 4) {
+            binding.parentalPin.error = getString(R.string.parental_pin_error)
+            binding.parentalPin.requestFocus()
+            ok = false
+        }
+        if (pin.isNotBlank() && (pin.length < 4 || pin.any { !it.isDigit() })) {
+            binding.parentalPin.error = getString(R.string.parental_pin_error)
+            if (ok) binding.parentalPin.requestFocus()
+            ok = false
+        }
+        if (!ok) {
+            binding.statusText.text = getString(R.string.source_incomplete)
+            binding.statusText.setTextColor(getColor(android.R.color.holo_red_light))
+        }
+        return ok
+    }
+
     private fun saveAndLoad() {
         if (busy) return
         val store = repo.store
         val xtream = binding.modeXtream.isChecked
         val stalker = binding.modeStalker.isChecked
         val name = binding.playlistName.text.toString().trim()
+
+        if (!validateInputs(xtream, stalker)) return
 
         store.sourceMode = when {
             xtream -> Store.MODE_XTREAM
@@ -247,14 +346,6 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         val pin = binding.parentalPin.text.toString().trim()
-        if (binding.parentalEnabled.isChecked && pin.length < 4) {
-            binding.statusText.text = getString(R.string.parental_pin_error)
-            return
-        }
-        if (pin.isNotBlank() && (pin.length < 4 || pin.any { !it.isDigit() })) {
-            binding.statusText.text = getString(R.string.parental_pin_error)
-            return
-        }
         store.parentalEnabled = binding.parentalEnabled.isChecked
         store.parentalPin = pin
         store.lockAdult = binding.lockAdult.isChecked
@@ -262,6 +353,7 @@ class SettingsActivity : AppCompatActivity() {
 
         if (!store.hasSource) {
             binding.statusText.text = getString(R.string.source_incomplete)
+            binding.statusText.setTextColor(getColor(android.R.color.holo_red_light))
             return
         }
 
@@ -303,16 +395,21 @@ class SettingsActivity : AppCompatActivity() {
             repo.resetMemory()
         }
 
-        busy = true
-        binding.btnSave.isEnabled = false
+        setBusy(true)
+        binding.statusText.text = "Enregistrement…"
+        binding.statusText.setTextColor(getColor(R.color.textDim))
         lifecycleScope.launch {
             val result = repo.refresh(includeEpg = true) { status ->
                 runOnUiThread { binding.statusText.text = status }
             }
-            busy = false
-            binding.btnSave.isEnabled = true
+            setBusy(false)
             result.onSuccess { count ->
                 binding.statusText.text = "$count chaînes chargées"
+                Toast.makeText(
+                    this@SettingsActivity,
+                    "Réglages enregistrés",
+                    Toast.LENGTH_SHORT
+                ).show()
                 if (addedPlaylist) {
                     Toast.makeText(
                         this@SettingsActivity,
@@ -324,6 +421,12 @@ class SettingsActivity : AppCompatActivity() {
             }.onFailure {
                 binding.statusText.text =
                     "Erreur : ${repo.lastError ?: "chargement impossible"}"
+                binding.statusText.setTextColor(getColor(android.R.color.holo_red_light))
+                Toast.makeText(
+                    this@SettingsActivity,
+                    "Échec de l'enregistrement",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

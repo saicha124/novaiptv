@@ -1,6 +1,6 @@
 {
-  "versionCode": 140,
-  "versionName": "2.13.42",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.42.apk",
-  "changelog": "2.13.42 : sélection d'une source IPTV recharge chaînes/films/séries/accueil ; cache mémoire vidé au changement ; réduction mémoire (OOM) ; amélioration Paramètres."
+  "versionCode": 141,
+  "versionName": "2.13.43",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.43.apk",
+  "changelog": "2.13.43 : interface Réglages regroupée en cartes (source, contrôle parental, TV, outils) + retour visuel à l'enregistrement (progression, validation, toasts)."
 }
