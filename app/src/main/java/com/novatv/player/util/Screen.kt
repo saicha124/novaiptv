@@ -25,14 +25,15 @@ object Screen {
     }
 
     /**
-     * Assez de largeur pour le panneau d'aperçu à droite de la liste : la TV,
-     * et un téléphone tenu en paysage (Galaxy S23 Ultra, ~915 dp de large).
-     * Le seuil porte sur la largeur courante, pas sur la plus petite largeur :
-     * un téléphone garde toujours ~410 dp en plus petit côté, même en paysage.
+     * Le panneau d'aperçu a sa place sur la TV et sur un téléphone, dans les
+     * deux orientations : en portrait (Galaxy S23 Ultra, ~410 dp) le mini-lecteur
+     * devient dominant et la fiche prend la largeur restante, en paysage la
+     * répartition revient à un tiers de vidéo. Seuls les petits écrans (moins
+     * de 360 dp de large) s'en passent.
      */
     fun fitsPreview(context: Context): Boolean {
         if (isTelevision(context)) return true
-        return context.resources.configuration.screenWidthDp >= 700
+        return context.resources.configuration.screenWidthDp >= 360
     }
 
     /** Plein écran immersif : barres masquées, un balayage les fait réapparaître. */

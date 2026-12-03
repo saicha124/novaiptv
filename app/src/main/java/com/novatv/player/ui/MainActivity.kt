@@ -694,9 +694,16 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPreviewSize() {
         val widthDp = resources.configuration.screenWidthDp
-        // Mini-lecteur à gauche, fiche à droite : la vidéo prend un peu plus
-        // d'un tiers de l'écran, comme sur les captures de référence.
-        val previewWidthDp = (widthDp * 0.34f).coerceIn(260f, 540f)
+        // TV et téléphone en paysage : la vidéo prend un tiers de la largeur et
+        // la fiche garde la place de lire le résumé, comme sur la capture.
+        // Téléphone tenu en portrait (Galaxy S23 Ultra, ~410 dp) : à ce tiers
+        // la fiche tomberait sous 270 dp et le résumé serait illisible. Le
+        // mini-lecteur y devient donc dominant et la description se contente
+        // de la largeur restante.
+        val narrow = widthDp < 700
+        val previewWidthDp =
+            if (narrow) (widthDp * 0.58f).coerceIn(200f, 430f)
+            else (widthDp * 0.34f).coerceIn(260f, 540f)
         val density = resources.displayMetrics.density
         val widthPx = (previewWidthDp * density).toInt()
         val videoHeightPx = (widthPx * 9 / 16)
@@ -704,6 +711,13 @@ class MainActivity : AppCompatActivity() {
             width = widthPx
             height = videoHeightPx
         }
+        // Écart vidéo / fiche réduit quand la place est comptée.
+        binding.previewInfo.setPadding(
+            dp(if (narrow) 10f else 14f).toInt(),
+            binding.previewInfo.paddingTop,
+            binding.previewInfo.paddingRight,
+            binding.previewInfo.paddingBottom
+        )
     }
 
     /**
@@ -1445,12 +1459,21 @@ class MainActivity : AppCompatActivity() {
         // avec un seul abonnement, sinon on ne trouve pas où changer d'IPTV.
         val activePlaylist = repo.store.activePlaylist
         binding.sourceChip.visibility = View.VISIBLE
-        // Le nom de l'IPTV reste lisible en haut des catégories : on affiche le
-        // nom en premier, puis le type de source, comme le badge « STK ».
-        binding.sourceChip.text = if (activePlaylist == null) {
-            "＋ Ajouter une source IPTV ▾"
+        // Le sélecteur reprend la disposition de la capture : pastille verte,
+        // nom de l'IPTV, badge du type de source et chevron. Le nom garde la
+        // place restante et se coupe en fin de ligne si besoin.
+        if (activePlaylist == null) {
+            binding.sourceDot.visibility = View.GONE
+            binding.sourceType.visibility = View.GONE
+            binding.sourceName.text = "＋ Ajouter une source IPTV"
+            binding.sourceChip.contentDescription = "Ajouter une source IPTV"
         } else {
-            "● ${activePlaylist.displayName()} · ${sourceTypeLabel(activePlaylist)} ▾"
+            binding.sourceDot.visibility = View.VISIBLE
+            binding.sourceType.visibility = View.VISIBLE
+            binding.sourceName.text = activePlaylist.displayName()
+            binding.sourceType.text = sourceTypeLabel(activePlaylist)
+            binding.sourceChip.contentDescription =
+                "Source IPTV : ${activePlaylist.displayName()}, ${sourceTypeLabel(activePlaylist)}"
         }
         binding.listTitle.text = groups.firstOrNull { it.key == currentGroupKey }?.title
             ?.let { groupName(it) }

@@ -328,10 +328,10 @@
                         android:textColor="@color/textFaint"
                         android:textSize="12sp" />
 
-                    <!-- Source active : choix direct de la playlist depuis l'onglet TV -->
-                    <TextView
+                    <!-- Source active : pastille verte, nom de l'IPTV, badge du
+                         type de source et chevron, comme sur la capture. -->
+                    <LinearLayout
                         android:id="@+id/sourceChip"
-                        style="@style/CountBadge"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginLeft="10dp"
@@ -339,18 +339,60 @@
                         android:layout_marginBottom="10dp"
                         android:background="@drawable/bg_chip"
                         android:clickable="true"
-                        android:ellipsize="end"
                         android:focusable="true"
                         android:focusableInTouchMode="true"
-                        android:gravity="center_vertical|start"
-                        android:maxLines="1"
-                        android:paddingLeft="14dp"
-                        android:paddingRight="14dp"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
-                        android:text="Source IPTV ▾"
-                        android:textColor="@color/text"
-                        android:textSize="13sp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingLeft="12dp"
+                        android:paddingTop="9dp"
+                        android:paddingRight="12dp"
+                        android:paddingBottom="9dp">
+
+                        <View
+                            android:id="@+id/sourceDot"
+                            android:layout_width="8dp"
+                            android:layout_height="8dp"
+                            android:background="@drawable/bg_live_dot" />
+
+                        <TextView
+                            android:id="@+id/sourceName"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="8dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="Source IPTV"
+                            android:textColor="@color/text"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/sourceType"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="8dp"
+                            android:background="@drawable/bg_source_type"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:paddingLeft="7dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="7dp"
+                            android:paddingBottom="2dp"
+                            android:text="STALKER"
+                            android:textColor="@color/accent"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/sourceChevron"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
+                            android:text="▾"
+                            android:textColor="@color/textDim"
+                            android:textSize="13sp" />
+                    </LinearLayout>
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/groupList"
@@ -513,6 +555,7 @@
 
                     <!-- Fiche du programme (à droite) -->
                     <LinearLayout
+                        android:id="@+id/previewInfo"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"

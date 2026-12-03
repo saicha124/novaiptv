@@ -8,6 +8,8 @@
     <color name="accent2">#FF7A45</color>
     <color name="accentSoft">#3A1220</color>
     <color name="accent_dim">#7A1830</color>
+    <!-- Pastille d'une source active : vert du « en direct ». -->
+    <color name="live">#31D07B</color>
     <color name="text">#FFFFFF</color>
     <color name="textDim">#A6ACBA</color>
     <!-- Texte secondaire du bandeau : plus clair, car il passe sur l'affiche. -->
