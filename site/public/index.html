@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.34 — Téléchargement</title>
+<title>NovaTV 2.13.35 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-  <h1>NovaTV 2.13.34</h1>
-  <p class="lead">versionCode 132, minSdk 21, cible Android 14. 2.13.34 : sélection d'une IPTV recharge réellement ses chaînes, films et séries (refresh forcé) et affiche l'erreur en cas d'échec.</p>
+  <h1>NovaTV 2.13.35</h1>
+  <p class="lead">versionCode 133, minSdk 21, cible Android 14. 2.13.35 : sélection d'IPTV conserve les replis de démarrage (EPG internet, guide de secours, EPG court) via loadData() forcée.</p>
 
-  <a class="dl" href="/NovaTV-2.13.34.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.13.34.apk</span><span>9 041 611 octets</span></div>
+  <a class="dl" href="/NovaTV-2.13.35.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
+  <div class="meta"><span>NovaTV-2.13.35.apk</span><span>9 040 598 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,15 +75,15 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.34.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.35.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
 
-  <h2>Nouveautés 2.13.34</h2>
+  <h2>Nouveautés 2.13.35</h2>
   <ul>
-    <li><strong>Chargement réel après changement de source.</strong> Choisir une IPTV dans l'onglet TV (ou dans Playlists) déclenche désormais un rechargement forcé de ses chaînes, guide, films et séries, au lieu de réutiliser le cache de l'ancienne source.</li>
-    <li><strong>Erreur visible.</strong> Si la mise à jour échoue, un message explicite s'affiche (toast + panneau vide) au lieu d'un écran sans chaînes silencieux.</li>
-    <li><strong>Style Nexora/Vionix conservé.</strong> Palette sombre, accent cyan, vert pour le direct, badges de type colorés.</li>
+    <li><strong>Replis de démarrage conservés.</strong> La sélection d'IPTV passe désormais par loadData() forcée, qui garde l'EPG internet, le guide de secours et l'EPG court Stalker, au lieu d'un refresh nu.</li>
+    <li><strong>Chargement réel.</strong> Chaînes, films et séries de la source choisie sont rechargés (plus de cache stale), avec toast d'erreur en cas d'échec.</li>
+    <li><strong>Style Nexora/Vionix.</strong> Palette sombre, accent cyan, vert pour le direct, badges de type colorés.</li>
   </ul>
 
   <h2>Nouveautés 2.13.30</h2>

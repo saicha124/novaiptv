@@ -1,6 +1,6 @@
 {
-  "versionCode": 132,
-  "versionName": "2.13.34",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.34.apk",
-  "changelog": "2.13.34 : sélection d'une IPTV recharge désormais réellement ses chaînes, films et séries (refresh forcé, plus de cache stale) ; erreurs affichées si la mise à jour échoue."
+  "versionCode": 133,
+  "versionName": "2.13.35",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.35.apk",
+  "changelog": "2.13.35 : sélection d'IPTV conserve les replis de démarrage (EPG internet, guide de secours, EPG court) via loadData() forcée."
 }
