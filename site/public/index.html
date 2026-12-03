@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.13.24</h1>
-  <p class="lead">versionCode 122, minSdk 21, cible Android 14. 2.13.24 : fin du plantage du guide (alias XMLTV vide) et choix de la source IPTV directement dans l'onglet TV.</p>
+  <h1>NovaTV 2.13.25</h1>
+  <p class="lead">versionCode 123, minSdk 21, cible Android 14. 2.13.25 : la source IPTV choisie reste active si la mise à jour échoue (l'erreur est affichée), et les catégories Films et Séries suivent le même abonnement.</p>
 
-  <a class="dl" href="/NovaTV-2.13.24.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.13.24.apk</span><span>9 035 927 octets</span></div>
+  <a class="dl" href="/NovaTV-2.13.25.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
+  <div class="meta"><span>NovaTV-2.13.25.apk</span><span>9 036 261 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.24.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.25.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.25</h2>
+  <ul>
+    <li><strong>Ta source IPTV reste la tienne.</strong> Quand la mise à jour d'un abonnement échoue (serveur lent, portail muet, identifiants refusés), l'application ne basculait pas avant sur un autre abonnement enregistré. Désormais elle garde l'IPTV choisi, conserve son guide et son catalogue en cache, et affiche le message « Source conservée · nom : erreur ». Plus de changement de source surprise, ni dans l'onglet TV, ni ailleurs.</li>
+    <li><strong>Films et Séries sur le même IPTV.</strong> Les catégories Films et Séries, ainsi que les rangées « Films par catégorie » et « Séries par catégorie » de l'accueil, utilisent maintenant l'abonnement sélectionné dans l'onglet TV. Après un changement de source, leurs anciens titres et catégories sont oubliés au lieu de rester affichés.</li>
+    <li><strong>Catalogue préservé en cas d'échec.</strong> Les films et séries déjà en cache ne sont vidés qu'une fois la nouvelle liste de chaînes bien reçue : un échec de mise à jour ne laisse plus les onglets Films et Séries vides.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.24</h2>
   <ul>

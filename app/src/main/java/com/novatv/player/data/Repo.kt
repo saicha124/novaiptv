@@ -620,59 +620,48 @@ class Repo(context: Context) {
         try {
             lastError = null
             stalkerSession = null
-            store.clearVodCache()
             onStatus("Téléchargement de la playlist…")
 
-            // Repli multi-portail : si la playlist active échoue ou ne renvoie
-            // aucune chaîne, on essaie les autres playlists configurées avant
-            // d'abandonner. La première qui réussit devient la playlist active.
-            val candidates = if (store.playlists.isNotEmpty()) {
-                val active = store.activePlaylistId
-                store.playlists.sortedBy { if (it.id == active) 0 else 1 }
-            } else {
-                listOf(PlaylistConfig())
+            // Une seule source est interrogée : la playlist active. Aucun repli
+            // automatique sur un autre abonnement enregistré : si la mise à jour
+            // échoue, l'IPTV choisi reste actif et l'erreur est remontée.
+            if (store.playlists.isNotEmpty() && store.activePlaylistId.isBlank()) {
+                // Configuration héritée : des abonnements sont enregistrés mais
+                // aucun n'est actif. On active le premier, une seule fois.
+                store.playlists.firstOrNull()?.let { first ->
+                    runCatching { store.activatePlaylist(first.id) }
+                }
             }
-            var list: List<Channel> = emptyList()
-            var lastThrowable: Throwable? = null
-            for (pl in candidates) {
-                if (pl.id.isNotBlank()) runCatching { store.activatePlaylist(pl.id) }
-                stalkerSession = null
-                val loaded = runCatching {
-                    when (store.sourceMode) {
-                        Store.MODE_STALKER -> Stalker.channels(http, ensureStalker()) { loaded, total ->
-                            onStatus(
-                                if (total > 0) "Chaînes… $loaded / $total" else "Chaînes… $loaded"
-                            )
-                        }
-                        Store.MODE_XTREAM -> Xtream.channels(
-                            http,
-                            store.xtreamHost,
-                            store.xtreamUser,
-                            store.xtreamPass
+            stalkerSession = null
+            val list = runCatching {
+                when (store.sourceMode) {
+                    Store.MODE_STALKER -> Stalker.channels(http, ensureStalker()) { count, total ->
+                        onStatus(
+                            if (total > 0) "Chaînes… $count / $total" else "Chaînes… $count"
                         )
-                        else -> {
-                            val url = store.playlistUrl.trim()
-                            if (url.isEmpty()) error("Aucune URL de playlist configurée")
-                            M3u.parse(M3u.read(appContext, http, url), url)
-                        }
+                    }
+                    Store.MODE_XTREAM -> Xtream.channels(
+                        http,
+                        store.xtreamHost,
+                        store.xtreamUser,
+                        store.xtreamPass
+                    )
+                    else -> {
+                        val url = store.playlistUrl.trim()
+                        if (url.isEmpty()) error("Aucune URL de playlist configurée")
+                        M3u.parse(M3u.read(appContext, http, url), url)
                     }
                 }
-                if (loaded.isSuccess) {
-                    val v = loaded.getOrNull().orEmpty()
-                    if (v.isNotEmpty()) {
-                        list = v
-                        break
-                    }
-                } else {
-                    lastThrowable = loaded.exceptionOrNull()
-                }
-            }
-            if (list.isEmpty() && lastThrowable != null) throw lastThrowable!!
+            }.getOrThrow()
             if (list.isEmpty()) error("La playlist ne contient aucune chaîne")
 
             channels = list
             store.saveChannels(list)
             store.lastRefresh = System.currentTimeMillis()
+            // Le catalogue films/séries n'est vidé qu'une fois la nouvelle liste
+            // de chaînes obtenue : une mise à jour en échec ne doit pas effacer
+            // les catalogues de la source conservée.
+            store.clearVodCache()
 
             if (includeEpg) {
                 val url = when {

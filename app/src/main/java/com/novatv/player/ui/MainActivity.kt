@@ -982,11 +982,24 @@ class MainActivity : AppCompatActivity() {
         repo.store.activatePlaylist(id)
         repo.resetMemory()
         // Tout ce qui était calculé pour l'ancienne source est oublié :
-        // catégorie, horodatage du contenu et chaînes de l'accueil.
+        // catégorie, horodatage du contenu, chaînes de l'accueil et catalogues
+        // films/séries. Les onglets TV, Films et Séries lisent ainsi le même
+        // IPTV, celui qui vient d'être choisi.
         currentGroupKey = "all"
         lastStamp = ""
         liveHomeKey = ""
         liveHomeCache = emptyList()
+        homeMovies = emptyList()
+        homeSeries = emptyList()
+        homeBuilt = false
+        homeSeeded = false
+        featuredFilm = null
+        featuredPlot = ""
+        movieRail.invalidate()
+        seriesRail.invalidate()
+        eveningKey = ""
+        eveningEntries = emptyList()
+        eveningEndsAt = Long.MAX_VALUE
         android.widget.Toast.makeText(
             this,
             "Source : ${repo.store.activePlaylist?.displayName().orEmpty()}",
@@ -1215,20 +1228,31 @@ class MainActivity : AppCompatActivity() {
             }
 
             val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
+            var refreshFailed = false
             if (!repo.hasChannels && repo.store.hasSource) {
                 binding.loadingPane.visibility = View.VISIBLE
                 binding.loadingText.text = getString(R.string.loading)
-                repo.refresh(includeEpg = true) { status ->
+                refreshFailed = repo.refresh(includeEpg = true) { status ->
                     runOnUiThread { binding.loadingText.text = status }
-                }
+                }.isFailure
             } else if (repo.store.hasSource && (repo.epg.isEmpty() || due)) {
-                repo.refresh(includeEpg = true) { status ->
+                refreshFailed = repo.refresh(includeEpg = true) { status ->
                     runOnUiThread { binding.loadingText.text = status }
-                }
+                }.isFailure
             }
 
             binding.loadingPane.visibility = View.GONE
             onDataReady()
+            // La source choisie n'est jamais remplacée en cas d'échec : on le
+            // dit clairement au lieu de laisser croire à un changement d'IPTV.
+            if (refreshFailed && !isFinishing && !isDestroyed) {
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    "Source conservée · ${repo.store.activePlaylist?.displayName().orEmpty()} : " +
+                        (repo.lastError ?: "mise à jour impossible"),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
 
             if (repo.store.sourceMode == Store.MODE_STALKER && repo.epg.isEmpty()) {
                 repo.loadStalkerEpg(repo.visibleChannels().take(30))
@@ -1672,6 +1696,26 @@ class MainActivity : AppCompatActivity() {
         private var reload = false
         private var lastFailure = 0L
 
+        /** Incrémenté à chaque changement de source : ignore les chargements périmés. */
+        private var generation = 0
+
+        /**
+         * Changement de source IPTV : les catégories et les titres de l'ancien
+         * abonnement sont oubliés, et un chargement encore en cours ne peut plus
+         * réinjecter ses résultats dans le rail.
+         */
+        fun invalidate() {
+            generation++
+            categories = emptyList()
+            category = null
+            items = emptyList()
+            seed = 0L
+            slot = 0L
+            loading = false
+            reload = false
+            lastFailure = 0L
+        }
+
         /** Section d'accueil, ou null tant qu'aucun titre n'est disponible. */
         fun section(): HomeSection? {
             val current = category ?: return null
@@ -1704,6 +1748,7 @@ class MainActivity : AppCompatActivity() {
             // Portail muet : nouvelle tentative à la minute suivante, pas à chaque image.
             if (!reset && now - lastFailure < RAIL_RETRY_MS) return
             loading = true
+            val gen = generation
             lifecycleScope.launch {
                 var known = categories
                 if (known.isEmpty()) {
@@ -1711,6 +1756,10 @@ class MainActivity : AppCompatActivity() {
                         if (kind == VodItem.KIND_SERIES) repo.seriesCategoriesForRail()
                         else repo.movieCategoriesForRail()
                     }.getOrDefault(emptyList())
+                }
+                if (gen != generation) {
+                    loading = false
+                    return@launch
                 }
                 var chosen: VodCategory? = null
                 var loaded: List<VodItem> = emptyList()
@@ -1750,6 +1799,10 @@ class MainActivity : AppCompatActivity() {
                             break
                         }
                     }
+                }
+                if (gen != generation) {
+                    loading = false
+                    return@launch
                 }
                 val found = chosen
                 if (found != null && loaded.isNotEmpty()) {

@@ -1,6 +1,6 @@
 {
-  "versionCode": 122,
-  "versionName": "2.13.24",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.24.apk",
-  "changelog": "2.13.24 : correction du plantage du guide (alias XMLTV vide) et choix de la source IPTV directement dans l'onglet TV."
+  "versionCode": 123,
+  "versionName": "2.13.25",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.25.apk",
+  "changelog": "2.13.25 : la source IPTV choisie n'est plus remplacée en cas d'échec de mise à jour (erreur affichée, source conservée) ; les catégories Films et Séries suivent le même abonnement."
 }
