@@ -1,6 +1,6 @@
 {
-  "versionCode": 131,
-  "versionName": "2.13.33",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.33.apk",
-  "changelog": "2.13.33 : finalisation du style Nexora/Vionix sur les layouts (catégories TV, mini-lecteur, guide, films/séries) et correction du contraste des badges (fond teinté à 20 % + contour coloré par type)."
+  "versionCode": 132,
+  "versionName": "2.13.34",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.34.apk",
+  "changelog": "2.13.34 : sélection d'une IPTV recharge désormais réellement ses chaînes, films et séries (refresh forcé, plus de cache stale) ; erreurs affichées si la mise à jour échoue."
 }

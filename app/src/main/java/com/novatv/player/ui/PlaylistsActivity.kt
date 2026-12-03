@@ -101,8 +101,17 @@ class PlaylistsActivity : AppCompatActivity() {
         refresh()
         Toast.makeText(this, "Playlist activée", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+            val failed = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
                 runOnUiThread { binding.emptyText.text = status }
+            }.isFailure
+            if (failed) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@PlaylistsActivity,
+                        "Mise à jour impossible : ${repo.lastError ?: "erreur inconnue"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
             refresh()
         }

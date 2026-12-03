@@ -1025,6 +1025,7 @@ class MainActivity : AppCompatActivity() {
         }
         repo.store.activatePlaylist(id)
         repo.resetMemory()
+        repo.loadFromCache()
         // Tout ce qui était calculé pour l'ancienne source est oublié :
         // catégorie, horodatage du contenu, chaînes de l'accueil et catalogues
         // films/séries. Les onglets TV, Films et Séries lisent ainsi le même
@@ -1049,7 +1050,31 @@ class MainActivity : AppCompatActivity() {
             "Source : ${repo.store.activePlaylist?.displayName().orEmpty()}",
             android.widget.Toast.LENGTH_SHORT
         ).show()
-        loadData()
+        binding.loadingPane.visibility = View.VISIBLE
+        binding.loadingText.text = getString(R.string.loading)
+        lifecycleScope.launch {
+            val failed = repo.refresh(includeEpg = true) { status ->
+                runOnUiThread { binding.loadingText.text = status }
+            }.isFailure
+            binding.loadingPane.visibility = View.GONE
+            if (failed && !isFinishing && !isDestroyed) {
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    "Source conservée · ${repo.store.activePlaylist?.displayName().orEmpty()} : " +
+                        (repo.lastError ?: "mise à jour impossible"),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+            // Guide de secours si besoin.
+            if (repo.store.sourceMode == Store.MODE_STALKER && repo.epg.isEmpty()) {
+                repo.loadStalkerEpg(repo.visibleChannels().take(30))
+            }
+            homeMovies = repo.cachedVod(VodItem.KIND_MOVIE)
+            homeSeries = repo.cachedVod(VodItem.KIND_SERIES)
+            homeSeeded = true
+            onDataReady()
+            if (homeTab) publishHome(homeMovies, homeSeries)
+        }
     }
 
     /** Ouvre la liste des chaînes : action commune des rangées « chaînes » de l'accueil. */
