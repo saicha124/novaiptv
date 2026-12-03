@@ -234,6 +234,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.emptyAction.setOnClickListener { openSettings() }
+        // Choix de la source (playlist) directement dans l'onglet TV : avec
+        // plusieurs abonnements, on reste sur la catégorie choisie.
+        binding.sourceChip.setOnClickListener { showSourcePicker() }
         val clock = formatClock(System.currentTimeMillis())
         binding.clock.text = clock
         binding.homeClock.text = clock
@@ -902,10 +905,32 @@ class MainActivity : AppCompatActivity() {
             .take(20)
     }
 
+    /** Classement des chaînes de l'accueil, mémorisé une minute (voir plus bas). */
+    private var liveHomeKey = ""
+    private var liveHomeCache: List<Channel> = emptyList()
+
     private fun liveHomeChannels(): List<Channel> {
-        val all = repo.visibleChannels()
-        if (all.isEmpty()) return emptyList()
         val hidden = repo.store.hiddenChannels
+        // publishHome est rappelé à chaque retour d'écran et à chaque guide
+        // installé : le classement parcourt toutes les chaînes du guide et
+        // refaisait donc 7 000 recherches EPG sur le fil principal, ce qui
+        // figeait l'application plusieurs secondes. Le résultat est gardé
+        // une minute (les programmes changent au plus toutes les minutes).
+        val key = buildString {
+            append(repo.channelCount).append('|')
+            append(repo.epgVersion).append('|')
+            append(hidden.hashCode()).append('|')
+            append(repo.store.favorites.hashCode()).append('|')
+            append(repo.store.recents.hashCode()).append('|')
+            append(System.currentTimeMillis() / 60_000L)
+        }
+        if (key == liveHomeKey) return liveHomeCache
+        val all = repo.visibleChannels()
+        if (all.isEmpty()) {
+            liveHomeKey = key
+            liveHomeCache = emptyList()
+            return emptyList()
+        }
         val visible = all.filterNot { hidden.contains(it.id) }
         // Pertinence : chaînes en diffusion d'un programme d'abord, puis
         // favorites, puis récentes, puis le reste par numéro. On garde 24
@@ -919,9 +944,55 @@ class MainActivity : AppCompatActivity() {
                 else -> 3
             }
         }
-        return visible
+        val result = visible
             .sortedWith(compareBy({ score(it) }, { it.number }))
             .take(MAX_RAIL_CARDS)
+        liveHomeKey = key
+        liveHomeCache = result
+        return result
+    }
+
+    /**
+     * Choix de la source (playlist) depuis la catégorie TV. La playlist active
+     * change, son cache est relu, puis le menu TV et l'accueil se reconstruisent
+     * sur son contenu : plus besoin de passer par Réglages › Playlists.
+     */
+    private fun showSourcePicker() {
+        val playlists = repo.store.playlists
+        if (playlists.isEmpty()) {
+            openSettings()
+            return
+        }
+        val activeId = repo.store.activePlaylistId
+        val labels = playlists.map { playlist ->
+            val suffix = if (playlist.id == activeId) " · active" else ""
+            "${if (playlist.id == activeId) "✓ " else ""}${playlist.displayName()}$suffix"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Choisir la source IPTV")
+            .setItems(labels) { _, which ->
+                playlists.getOrNull(which)?.let { switchPlaylist(it.id) }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun switchPlaylist(id: String) {
+        if (id == repo.store.activePlaylistId) return
+        repo.store.activatePlaylist(id)
+        repo.resetMemory()
+        // Tout ce qui était calculé pour l'ancienne source est oublié :
+        // catégorie, horodatage du contenu et chaînes de l'accueil.
+        currentGroupKey = "all"
+        lastStamp = ""
+        liveHomeKey = ""
+        liveHomeCache = emptyList()
+        android.widget.Toast.makeText(
+            this,
+            "Source : ${repo.store.activePlaylist?.displayName().orEmpty()}",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        loadData()
     }
 
     /** Ouvre la liste des chaînes : action commune des rangées « chaînes » de l'accueil. */
@@ -1317,6 +1388,11 @@ class MainActivity : AppCompatActivity() {
         applyPaneLevel()
         binding.groupCount.text =
             "${groups.count { it.key.startsWith("g:") }} catégories · ${visible.size} chaînes"
+        // Source active : un raccourci visible dès qu'il y a plusieurs abonnements.
+        val activePlaylist = repo.store.activePlaylist
+        binding.sourceChip.visibility =
+            if (repo.store.playlists.size > 1) View.VISIBLE else View.GONE
+        binding.sourceChip.text = "Source · ${activePlaylist?.displayName() ?: "aucune"}"
         binding.listTitle.text = groups.firstOrNull { it.key == currentGroupKey }?.title
             ?.let { groupName(it) }
             ?: getString(R.string.live_title)

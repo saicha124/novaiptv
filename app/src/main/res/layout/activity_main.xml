@@ -328,6 +328,26 @@
                         android:textColor="@color/textFaint"
                         android:textSize="12sp" />
 
+                    <!-- Source active : choix direct de la playlist depuis l'onglet TV -->
+                    <TextView
+                        android:id="@+id/sourceChip"
+                        style="@style/CountBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="10dp"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_chip"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:paddingLeft="14dp"
+                        android:paddingRight="14dp"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
+                        android:text="Source"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/groupList"
                         android:layout_width="match_parent"

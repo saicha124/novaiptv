@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone en paysage</span>
-  <h1>NovaTV 2.13.21</h1>
-  <p class="lead">versionCode 101, minSdk 21, cible Android 14. 2.13.0 : correction du chien de garde pour ne reprendre à la position (seek) que pour les films et séries ; en direct, aucune reprise de position. Sur la base de la 2.12.0.</p>
+  <h1>NovaTV 2.13.24</h1>
+  <p class="lead">versionCode 122, minSdk 21, cible Android 14. 2.13.24 : fin du plantage du guide (alias XMLTV vide) et choix de la source IPTV directement dans l'onglet TV.</p>
 
-  <a class="dl" href="/NovaTV-2.13.21.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.13.21.apk</span><span>9 033 438 octets</span></div>
+  <a class="dl" href="/NovaTV-2.13.24.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
+  <div class="meta"><span>NovaTV-2.13.24.apk</span><span>9 035 927 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.21.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.24.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.24</h2>
+  <ul>
+    <li><strong>Plantage corrigé.</strong> Un nom d'alias XMLTV vide dans le guide faisait planter l'application au retour sur l'accueil (« gel » de plusieurs secondes puis fermeture). Le nom est maintenant traité comme absent, sans exception.</li>
+    <li><strong>Plus de gel à l'accueil.</strong> Le classement des chaînes de l'accueil parcourait tout le guide à chaque retour d'écran et refaisait le calcul pour les milliers de chaînes sans programme. Il est mémorisé une minute, et les alias du guide sont préparés une seule fois : l'accueil revient en quelques dizaines de millisecondes au lieu de 1 à 2 secondes.</li>
+    <li><strong>Choix de la source IPTV dans l'onglet TV.</strong> Avec plusieurs abonnements, un bouton « Source · nom » apparaît sous le titre des catégories : il ouvre la liste des playlists (la source active est cochée) et bascule directement sur celle que l'on veut regarder. Le menu des catégories, la liste des chaînes, le guide et l'accueil se rechargent aussitôt sur cette source, sans passer par Réglages › Playlists.</li>
+  </ul>
 
   <h2>Nouveautés 2.12.0</h2>
   <ul>

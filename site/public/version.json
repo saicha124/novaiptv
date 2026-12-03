@@ -1,6 +1,6 @@
 {
-  "versionCode": 121,
-  "versionName": "2.13.23",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.23.apk",
-  "changelog": "2.13.23 : correction de l'affichage tronqué en recherche « Tous » (RecyclerView pleine hauteur même imbriqué dans ScrollView)."
+  "versionCode": 122,
+  "versionName": "2.13.24",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.24.apk",
+  "changelog": "2.13.24 : correction du plantage du guide (alias XMLTV vide) et choix de la source IPTV directement dans l'onglet TV."
 }

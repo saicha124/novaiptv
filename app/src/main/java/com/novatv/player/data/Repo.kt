@@ -177,6 +177,15 @@ class Repo(context: Context) {
     private var aliasIndex: Map<String, String> = emptyMap()
 
     /**
+     * Alias XMLTV déjà normalisés (nom normalisé -> clé EPG). Le repli
+     * « contient » parcourt cette liste au lieu de re-normaliser des milliers
+     * de noms à chaque chaîne sans guide : c'était le gel de plusieurs secondes
+     * sur les portails qui exposent beaucoup d'alias.
+     */
+    @Volatile
+    private var aliasNorm: List<Pair<String, String>> = emptyList()
+
+    /**
      * Incrémenté à chaque guide installé, même si le nombre de chaînes et la
      * taille du guide ne changent pas. Les écrans s'en servent pour invalider
      * leurs cache sans comparer tout le contenu.
@@ -197,6 +206,7 @@ class Repo(context: Context) {
             }
         }
         aliasIndex = index
+        aliasNorm = index.entries.map { it.key to it.value }
         epgVersionCounter.incrementAndGet()
     }
 
@@ -1339,18 +1349,24 @@ class Repo(context: Context) {
             val channelName = normalizeName(channel.name)
             val channelGroup = normalizeName(channel.group)
             var aliasKey: String? = aliasIndex[channelName]
-            if (aliasKey == null) {
-                aliasKey = epgAliases.entries.firstOrNull { (_, names) ->
-                    names.any { alias ->
-                        val n = normalizeName(alias)
-                        n == channelName || n.contains(channelName) || channelName.contains(n) ||
-                            (channelGroup.isNotBlank() && n.contains(channelGroup))
+            if (aliasKey == null && channelName.isNotEmpty()) {
+                for ((alias, key) in aliasNorm) {
+                    if (alias.isEmpty()) continue
+                    if (alias == channelName || alias.contains(channelName) ||
+                        channelName.contains(alias) ||
+                        (channelGroup.isNotBlank() && alias.contains(channelGroup))
+                    ) {
+                        aliasKey = key
+                        break
                     }
-                }?.key
+                }
             }
             if (aliasKey != null) programs = map[aliasKey] ?: map[aliasKey.lowercase(Locale.ROOT)]
         }
-        val list = programs ?: return emptyList()
+        // Un résultat vide est mémorisé lui aussi : sans cela, chaque passage
+        // refaisait tout le parcours des alias pour les milliers de chaînes
+        // sans guide, à chaque rafraîchissement de l'accueil.
+        val list = programs ?: emptyList()
         programsCache[cacheKey] = list
 
         val offset = store.groupPref(channel.group).epgOffset
