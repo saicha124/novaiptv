@@ -147,7 +147,9 @@ class PlaylistsActivity : AppCompatActivity() {
             repo.loadFromCache()
         }
         startActivity(
-            Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_NEW, false)
+            Intent(this, SettingsActivity::class.java)
+                .putExtra(SettingsActivity.EXTRA_NEW, false)
+                .putExtra(SettingsActivity.EXTRA_PLAYLIST_ID, id)
         )
     }
 

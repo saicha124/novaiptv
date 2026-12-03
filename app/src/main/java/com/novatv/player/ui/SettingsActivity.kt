@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivitySettingsBinding
@@ -25,12 +26,14 @@ class SettingsActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_NEW = "new_playlist"
+        const val EXTRA_PLAYLIST_ID = "playlist_id"
     }
 
     private lateinit var binding: ActivitySettingsBinding
     private val repo: Repo by lazy { (application as App).repo }
     private var busy = false
     private var creatingNew = false
+    private var editingId: String = ""
 
     private val pickPlaylist = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -69,6 +72,8 @@ class SettingsActivity : AppCompatActivity() {
 
         creatingNew = intent.getBooleanExtra(EXTRA_NEW, false)
         val store = repo.store
+        editingId = if (creatingNew) "" else intent.getStringExtra(EXTRA_PLAYLIST_ID).orEmpty()
+            .ifBlank { store.activePlaylistId }
 
         if (creatingNew) {
             binding.playlistName.setText("")
@@ -82,18 +87,33 @@ class SettingsActivity : AppCompatActivity() {
             binding.stalkerMac.setText(store.suggestedMac)
             binding.modeM3u.isChecked = true
         } else {
-            binding.playlistName.setText(store.activePlaylist?.name.orEmpty())
-            binding.playlistUrl.setText(store.playlistUrl)
-            binding.epgUrl.setText(store.epgUrl)
-            binding.xtreamHost.setText(store.xtreamHost)
-            binding.xtreamUser.setText(store.xtreamUser)
-            binding.xtreamPass.setText(store.xtreamPass)
-            binding.xtreamEpgUrl.setText(store.epgUrl)
-            binding.stalkerUrl.setText(store.stalkerUrl)
-            binding.stalkerMac.setText(store.stalkerMac.ifBlank { store.effectiveMac })
-            binding.modeXtream.isChecked = store.sourceMode == Store.MODE_XTREAM
-            binding.modeStalker.isChecked = store.sourceMode == Store.MODE_STALKER
-            binding.modeM3u.isChecked = store.sourceMode == Store.MODE_M3U
+            val playlist = store.playlists.firstOrNull { it.id == editingId } ?: store.activePlaylist
+            binding.playlistName.setText(playlist?.name.orEmpty())
+            if (playlist != null) {
+                binding.playlistUrl.setText(playlist.url)
+                binding.epgUrl.setText(playlist.epgUrl)
+                binding.xtreamHost.setText(playlist.host)
+                binding.xtreamUser.setText(playlist.user)
+                binding.xtreamPass.setText(playlist.pass)
+                binding.xtreamEpgUrl.setText(playlist.epgUrl)
+                binding.stalkerUrl.setText(playlist.stalkerUrl)
+                binding.stalkerMac.setText(playlist.mac.ifBlank { store.suggestedMac })
+                binding.modeXtream.isChecked = playlist.mode == Store.MODE_XTREAM
+                binding.modeStalker.isChecked = playlist.mode == Store.MODE_STALKER
+                binding.modeM3u.isChecked = playlist.mode == Store.MODE_M3U
+            } else {
+                binding.playlistUrl.setText(store.playlistUrl)
+                binding.epgUrl.setText(store.epgUrl)
+                binding.xtreamHost.setText(store.xtreamHost)
+                binding.xtreamUser.setText(store.xtreamUser)
+                binding.xtreamPass.setText(store.xtreamPass)
+                binding.xtreamEpgUrl.setText(store.epgUrl)
+                binding.stalkerUrl.setText(store.stalkerUrl)
+                binding.stalkerMac.setText(store.stalkerMac.ifBlank { store.effectiveMac })
+                binding.modeXtream.isChecked = store.sourceMode == Store.MODE_XTREAM
+                binding.modeStalker.isChecked = store.sourceMode == Store.MODE_STALKER
+                binding.modeM3u.isChecked = store.sourceMode == Store.MODE_M3U
+            }
         }
         binding.stalkerMac.hint = store.suggestedMac
         updateModeVisibility()
@@ -245,15 +265,43 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
 
-        // Un serveur déjà enregistré est mis à jour sur place ; un serveur
-        // différent devient une nouvelle playlist, sans écraser l'ancienne.
-        val previousId = store.activePlaylistId
-        val knownIds = store.playlists.map { it.id }.toSet()
-        val saved = store.saveCurrentSource(
-            name.ifBlank { binding.playlistName.hint?.toString().orEmpty() }
-        )
-        val addedPlaylist = saved.id !in knownIds
-        if (saved.id != previousId) repo.resetMemory()
+        val saved: PlaylistConfig
+        val addedPlaylist: Boolean
+        if (creatingNew || editingId.isBlank()) {
+            // Un serveur déjà enregistré est mis à jour sur place ; un serveur
+            // différent devient une nouvelle playlist, sans écraser l'ancienne.
+            val previousId = store.activePlaylistId
+            val knownIds = store.playlists.map { it.id }.toSet()
+            saved = store.saveCurrentSource(
+                name.ifBlank { binding.playlistName.hint?.toString().orEmpty() }
+            )
+            addedPlaylist = saved.id !in knownIds
+            if (saved.id != previousId) repo.resetMemory()
+        } else {
+            // Édition d'une IPTV existante : on met à jour ses identifiants
+            // (URL, hôte, utilisateur, mot de passe, MAC, guide) sans créer
+            // de doublon, puis on l'active pour la recharger.
+            val updatedName = name.ifBlank {
+                store.playlists.firstOrNull { it.id == editingId }?.name ?: "Playlist"
+            }
+            val updated = PlaylistConfig(
+                id = editingId,
+                name = updatedName,
+                mode = store.sourceMode,
+                url = store.playlistUrl,
+                epgUrl = store.epgUrl,
+                host = store.xtreamHost,
+                user = store.xtreamUser,
+                pass = store.xtreamPass,
+                stalkerUrl = store.stalkerUrl,
+                mac = store.stalkerMac
+            )
+            store.playlists = store.playlists.map { if (it.id == editingId) updated else it }
+            store.activatePlaylist(editingId)
+            saved = updated
+            addedPlaylist = false
+            repo.resetMemory()
+        }
 
         busy = true
         binding.btnSave.isEnabled = false

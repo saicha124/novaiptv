@@ -1,6 +1,6 @@
 {
-  "versionCode": 138,
-  "versionName": "2.13.40",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.40.apk",
-  "changelog": "2.13.40 : rails filtrés sur le français (chaînes/films/séries), gestion IPTV dans Paramètres (éditer/supprimer/mettre à jour)."
+  "versionCode": 139,
+  "versionName": "2.13.41",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.41.apk",
+  "changelog": "2.13.41 : édition réelle d'une IPTV (URL, hôte, user, pass, MAC, guide) sans créer de doublon, puis rechargement."
 }
