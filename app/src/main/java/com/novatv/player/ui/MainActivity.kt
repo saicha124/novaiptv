@@ -159,9 +159,6 @@ class MainActivity : AppCompatActivity() {
      *  de processus tourner en arrière-plan. */
     private var dataLoadJob: Job? = null
 
-    /** Force un rechargement complet de la source lors du prochain loadData(). */
-    private var forceSourceRefresh: Boolean = false
-
     /** Une seule demande de fermeture à la fois (télécommande + geste de retour). */
     private var exitPrompt = false
 
@@ -1053,11 +1050,47 @@ class MainActivity : AppCompatActivity() {
             "Source : ${repo.store.activePlaylist?.displayName().orEmpty()}",
             android.widget.Toast.LENGTH_SHORT
         ).show()
-        // Force le rechargement complet de la nouvelle source (chaînes, guide,
-        // films, séries) en passant par loadData() pour garder tous les replis
-        // de démarrage (EPG internet, guide de secours, EPG court Stalker).
-        forceSourceRefresh = true
-        loadData()
+        // Chargement depuis le cache de la nouvelle source : la page d'accueil et
+        // les chaînes s'affichent tout de suite, sans bloquer l'écran.
+        homeMovies = repo.cachedVod(VodItem.KIND_MOVIE)
+        homeSeries = repo.cachedVod(VodItem.KIND_SERIES)
+        homeSeeded = true
+        if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
+        onDataReady()
+
+        val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
+        val needRefresh = !repo.hasChannels || repo.epg.isEmpty() || due
+        if (needRefresh) {
+            // Si aucune chaîne en cache, on bloque le temps de les récupérer ;
+            // sinon on rafraîchit l'EPG en arrière-plan sans masquer l'accueil.
+            val blocking = !repo.hasChannels
+            if (blocking) {
+                binding.loadingPane.visibility = View.VISIBLE
+                binding.loadingText.text = getString(R.string.loading)
+            }
+            lifecycleScope.launch {
+                val failed = repo.refresh(includeEpg = true) { status ->
+                    if (blocking) runOnUiThread { binding.loadingText.text = status }
+                }.isFailure
+                if (blocking) binding.loadingPane.visibility = View.GONE
+                if (failed && !isFinishing && !isDestroyed) {
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "Source conservée · ${repo.store.activePlaylist?.displayName().orEmpty()} : " +
+                            (repo.lastError ?: "mise à jour impossible"),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+                if (repo.store.sourceMode == Store.MODE_STALKER && repo.epg.isEmpty()) {
+                    repo.loadStalkerEpg(repo.visibleChannels().take(30))
+                }
+                homeMovies = repo.cachedVod(VodItem.KIND_MOVIE)
+                homeSeries = repo.cachedVod(VodItem.KIND_SERIES)
+                homeSeeded = true
+                onDataReady()
+                if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
+            }
+        }
     }
 
     /** Ouvre la liste des chaînes : action commune des rangées « chaînes » de l'accueil. */
@@ -1280,12 +1313,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
-            val force = forceSourceRefresh
-            forceSourceRefresh = false
             var refreshFailed = false
-            if (repo.store.hasSource && (force || !repo.hasChannels || repo.epg.isEmpty() || due)) {
+            if (!repo.hasChannels && repo.store.hasSource) {
                 binding.loadingPane.visibility = View.VISIBLE
                 binding.loadingText.text = getString(R.string.loading)
+                refreshFailed = repo.refresh(includeEpg = true) { status ->
+                    runOnUiThread { binding.loadingText.text = status }
+                }.isFailure
+            } else if (repo.store.hasSource && (repo.epg.isEmpty() || due)) {
                 refreshFailed = repo.refresh(includeEpg = true) { status ->
                     runOnUiThread { binding.loadingText.text = status }
                 }.isFailure
