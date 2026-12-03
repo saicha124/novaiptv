@@ -27,17 +27,38 @@ data class PlaylistConfig(
     val mac: String = ""
 ) {
     fun subtitle(): String = when (mode) {
-        Store.MODE_XTREAM -> "Xtream · $host"
-        Store.MODE_STALKER -> "Stalker · $stalkerUrl"
+        Store.MODE_XTREAM -> "Xtream · ${hostLabel()}"
+        Store.MODE_STALKER -> "Stalker · ${hostLabel()}"
         else -> url.substringBefore('?').takeLast(42)
     }
 
-    fun displayName(): String = when {
-        name.isNotBlank() -> name
-        host.isNotBlank() -> host
-        stalkerUrl.isNotBlank() -> stalkerUrl
-        url.isNotBlank() -> url.substringBefore('?').substringAfterLast('/').ifBlank { "Playlist" }
-        else -> "Playlist"
+    /**
+     * Nom lisible de l'IPTV : le nom saisi par l'utilisateur, sinon l'adresse
+     * du serveur. Les libellés génériques (« Portail Stalker », « Xtream »…)
+     * créés quand aucun nom n'était saisi sont remplacés par cette adresse,
+     * pour qu'on reconnaisse toujours l'IPTV affiché.
+     */
+    fun displayName(): String {
+        val custom = name.trim()
+        val generic = when (custom.lowercase()) {
+            "", "portail stalker", "stalker", "xtream", "playlist", "playlist m3u", "iptv" -> true
+            else -> false
+        }
+        if (!generic) return custom
+        return hostLabel()
+    }
+
+    /** Adresse du serveur, réduite à son hôte (« 44.vb4444.com »). */
+    fun hostLabel(): String {
+        val raw = when {
+            stalkerUrl.isNotBlank() -> stalkerUrl
+            host.isNotBlank() -> host
+            url.isNotBlank() -> url
+            else -> ""
+        }.trim().trimEnd('/')
+        val withoutScheme = raw.removePrefix("https://").removePrefix("http://")
+        val hote = withoutScheme.substringBefore('/').substringBefore('?')
+        return hote.ifBlank { "IPTV" }
     }
 }
 

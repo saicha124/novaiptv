@@ -694,9 +694,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPreviewSize() {
         val widthDp = resources.configuration.screenWidthDp
-        // Mini-lecteur à gauche, fiche à droite : la vidéo prend environ un
-        // tiers de l'écran, la fiche garde le reste même en paysage serré.
-        val previewWidthDp = (widthDp * 0.28f).coerceIn(220f, 460f)
+        // Mini-lecteur à gauche, fiche à droite : la vidéo prend un peu plus
+        // d'un tiers de l'écran, comme sur les captures de référence.
+        val previewWidthDp = (widthDp * 0.34f).coerceIn(260f, 540f)
         val density = resources.displayMetrics.density
         val widthPx = (previewWidthDp * density).toInt()
         val videoHeightPx = (widthPx * 9 / 16)
@@ -971,11 +971,15 @@ class MainActivity : AppCompatActivity() {
     private fun showSourcePicker() {
         val playlists = repo.store.playlists
         val activeId = repo.store.activePlaylistId
-        // Le nom de l'IPTV en tête de ligne, le type de source ensuite.
+        // Le nom de l'IPTV en tête de ligne, puis son serveur et son type.
         val labels = playlists.map { playlist ->
             val mark = if (playlist.id == activeId) "✓ " else "   "
             val suffix = if (playlist.id == activeId) "  (active)" else ""
-            "$mark${playlist.displayName()}  ·  ${sourceTypeLabel(playlist)}$suffix"
+            val nom = playlist.displayName()
+            val adresse = playlist.hostLabel()
+            val detail = if (adresse == nom) sourceTypeLabel(playlist)
+            else "$adresse · ${sourceTypeLabel(playlist)}"
+            "$mark$nom  ·  $detail$suffix"
         } + "＋ Ajouter une playlist…"
         AlertDialog.Builder(this)
             .setTitle("Source IPTV")
