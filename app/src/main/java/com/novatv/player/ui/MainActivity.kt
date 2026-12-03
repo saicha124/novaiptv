@@ -1471,7 +1471,15 @@ class MainActivity : AppCompatActivity() {
             binding.sourceDot.visibility = View.VISIBLE
             binding.sourceType.visibility = View.VISIBLE
             binding.sourceName.text = activePlaylist.displayName()
-            binding.sourceType.text = sourceTypeLabel(activePlaylist)
+            // Badge du type de source : abréviation + couleur selon le type
+            // (STK = or, XTR = vert, M3U = bleu), façon Nexora.
+            val (badgeLabel, badgeColor) = when (activePlaylist.mode) {
+                Store.MODE_STALKER -> "STK" to R.color.source_stalker
+                Store.MODE_XTREAM -> "XTR" to R.color.source_xtream
+                else -> "M3U" to R.color.source_m3u
+            }
+            binding.sourceType.text = badgeLabel
+            binding.sourceType.setTextColor(getColor(badgeColor))
             binding.sourceChip.contentDescription =
                 "Source IPTV : ${activePlaylist.displayName()}, ${sourceTypeLabel(activePlaylist)}"
         }

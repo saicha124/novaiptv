@@ -1,6 +1,6 @@
 {
-  "versionCode": 129,
-  "versionName": "2.13.31",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.31.apk",
-  "changelog": "2.13.31 : le sélecteur de source de l'onglet TV devient une pastille verte avec le nom de l'IPTV, le badge du type et un chevron, et le mini-lecteur devient dominant sur téléphone en portrait."
+  "versionCode": 130,
+  "versionName": "2.13.32",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.32.apk",
+  "changelog": "2.13.32 : adoption du style Nexora/Vionix sur toute l'application (palette sombre #0A0A0F, accent cyan #00BFFF, vert #10B981) ; badges de type de source colorés (STK or, XTR vert, M3U bleu) ; rail_text corrigé."
 }
