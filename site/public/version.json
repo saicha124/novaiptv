@@ -1,6 +1,6 @@
 {
-  "versionCode": 135,
-  "versionName": "2.13.37",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.37.apk",
-  "changelog": "2.13.37 : sélection d'IPTV charge le cache hors du thread principal (rails rapides), affiche chaînes/films/séries de la source choisie, et met à jour l'accueil après rafraîchissement."
+  "versionCode": 136,
+  "versionName": "2.13.38",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.38.apk",
+  "changelog": "2.13.38 : onDataReady() appelé avant le refresh dans loadData (chaînes en cache affichées immédiatement)."
 }

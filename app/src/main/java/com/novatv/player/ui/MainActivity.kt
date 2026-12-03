@@ -1318,6 +1318,9 @@ class MainActivity : AppCompatActivity() {
                 publishHome(homeMovies, homeSeries)
                 TimingLog.log("accueil: publishHome en ${System.currentTimeMillis() - tHome} ms")
             }
+            // Affiche tout de suite les chaînes et les rails déjà en cache,
+            // sans attendre le rafraîchissement réseau.
+            onDataReady()
 
             val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
             var refreshFailed = false
