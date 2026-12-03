@@ -693,7 +693,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPreviewSize() {
         val widthDp = resources.configuration.screenWidthDp
-        val previewWidthDp = (widthDp * 0.30f).coerceIn(240f, 420f)
+        // Largeur prudente : la fiche doit garder la majorité de la place,
+        // surtout sur un téléphone tenu en paysage (~800 dp de large).
+        val previewWidthDp = (widthDp * 0.24f).coerceIn(180f, 380f)
         val density = resources.displayMetrics.density
         val widthPx = (previewWidthDp * density).toInt()
         val videoHeightPx = (widthPx * 9 / 16)

@@ -1,6 +1,6 @@
 {
-  "versionCode": 125,
-  "versionName": "2.13.27",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.27.apk",
-  "changelog": "2.13.27 : dans l'onglet TV, la fiche du programme passe à gauche et le mini-lecteur vidéo à droite, au-dessus de la liste des chaînes ; l'aperçu est un peu plus large."
+  "versionCode": 126,
+  "versionName": "2.13.28",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.28.apk",
+  "changelog": "2.13.28 : mini-lecteur de l'onglet TV plus prudent en largeur (24 % de l'écran, 180-380 dp) pour que la fiche du programme garde assez de place sur un téléphone en paysage."
 }
