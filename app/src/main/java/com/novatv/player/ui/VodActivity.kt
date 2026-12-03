@@ -48,6 +48,9 @@ class VodActivity : AppCompatActivity() {
     private var query = ""
     private var sortMode = 0
     private var loadJob: Job? = null
+
+    /** IPTV dont les catégories sont actuellement affichées. */
+    private var loadedPlaylistId: String = ""
     private var searchJob: Job? = null
     private var searchResults: List<VodItem> = emptyList()
     private var searchScanned = 0
@@ -102,11 +105,24 @@ class VodActivity : AppCompatActivity() {
         }
         binding.vodSort.setOnClickListener { chooseSort() }
 
+        loadedPlaylistId = repo.store.activePlaylistId
         loadCategories()
     }
 
     override fun onResume() {
         super.onResume()
+        // Source IPTV changée pendant que l'écran était en arrière-plan :
+        // on recharge les catégories (bouquets) de la nouvelle source.
+        val activeId = repo.store.activePlaylistId
+        if (activeId != loadedPlaylistId) {
+            loadedPlaylistId = activeId
+            categories = emptyList()
+            items = emptyList()
+            currentCategory = ""
+            counts.clear()
+            loadCategories()
+            return
+        }
         // Un favori retiré depuis la fiche disparaît de la liste au retour.
         if (currentCategory != FAVORITES) return
         items = favoriteItems()

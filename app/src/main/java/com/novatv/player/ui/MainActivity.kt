@@ -127,6 +127,9 @@ class MainActivity : AppCompatActivity() {
     private var homeTab = true
     private var homeBuilt = false
     private var homeLoading = false
+
+    /** IPTV dont les données sont actuellement chargées à l'écran. */
+    private var loadedPlaylistId: String = ""
     private var homeMovies: List<VodItem> = emptyList()
     private var homeSeries: List<VodItem> = emptyList()
 
@@ -265,7 +268,19 @@ class MainActivity : AppCompatActivity() {
      * ni les catégories, ni les rangées de chaînes, ni l'accueil.
      */
     private fun refreshAfterReturn() {
-        if (isFinishing || isDestroyed || !repo.loaded) return
+        if (isFinishing || isDestroyed) return
+        // Un changement de source IPTV (depuis les Playlists ou les Réglages)
+        // doit recharger chaînes, guide, films, séries et rails, même si
+        // MainActivity était restée en arrière-plan.
+        val activeId = repo.store.activePlaylistId
+        if (activeId != loadedPlaylistId) {
+            loadedPlaylistId = activeId
+            repo.resetMemory()
+            resetSourceState()
+            loadData()
+            return
+        }
+        if (!repo.loaded) return
         val t0 = System.currentTimeMillis()
         val stamp = contentStamp()
         if (stamp != lastStamp) {
@@ -284,6 +299,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun contentStamp(): String = listOf(
+        repo.store.activePlaylistId,
         repo.channelCount,
         repo.epg.size,
         repo.epgVersion,
@@ -1020,21 +1036,12 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun switchPlaylist(id: String) {
-        if (id == repo.store.activePlaylistId) {
-            android.widget.Toast.makeText(
-                this,
-                "Cette source est déjà active",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-        repo.store.activatePlaylist(id)
-        repo.resetMemory()
-        // Tout ce qui était calculé pour l'ancienne source est oublié :
-        // catégorie, horodatage du contenu, chaînes de l'accueil et catalogues
-        // films/séries. Les onglets TV, Films et Séries lisent ainsi le même
-        // IPTV, celui qui vient d'être choisi.
+    /**
+     * Oublie tout ce qui a été calculé pour la source précédente (chaînes,
+     * guide, accueil, rails) afin que TV, Films, Séries et accueil ne gardent
+     * que le contenu de l'IPTV nouvellement sélectionné.
+     */
+    private fun resetSourceState() {
         currentGroupKey = "all"
         baseList = emptyList()
         baseListKey = "all"
@@ -1052,6 +1059,21 @@ class MainActivity : AppCompatActivity() {
         eveningKey = ""
         eveningEntries = emptyList()
         eveningEndsAt = Long.MAX_VALUE
+    }
+
+    private fun switchPlaylist(id: String) {
+        if (id == repo.store.activePlaylistId) {
+            android.widget.Toast.makeText(
+                this,
+                "Cette source est déjà active",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        repo.store.activatePlaylist(id)
+        repo.resetMemory()
+        resetSourceState()
+        loadedPlaylistId = id
         android.widget.Toast.makeText(
             this,
             "Source : ${repo.store.activePlaylist?.displayName().orEmpty()}",
@@ -1308,6 +1330,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadData() {
+        loadedPlaylistId = repo.store.activePlaylistId
         dataLoadJob?.cancel()
         dataLoadJob = lifecycleScope.launch {
             // Chaînes, guide et catalogues : lecture disque et analyse JSON hors du
