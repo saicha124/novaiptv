@@ -1045,33 +1045,46 @@ class Repo(context: Context) {
      * à défaut, les genres déjà connus du catalogue en cache.
      */
     suspend fun movieCategoriesForRail(): List<VodCategory> = withContext(Dispatchers.IO) {
-        val portal = runCatching { vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
-        if (named.isNotEmpty()) return@withContext named
-        store.loadVod(VodItem.KIND_MOVIE)
+        // Priorité au cache : les films sont déjà là, pas besoin d'attendre le
+        // réseau pour afficher un rail.
+        val cachedGenres = store.loadVod(VodItem.KIND_MOVIE)
             .map { it.category.orEmpty() }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
             .map { VodCategory(it, it) }
+        if (cachedGenres.isNotEmpty()) return@withContext cachedGenres
+        val portal = runCatching { vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
+        if (named.isNotEmpty()) return@withContext named
+        emptyList()
     }
 
     /** Catégories de séries du rail de l'accueil, même logique que pour les films. */
     suspend fun seriesCategoriesForRail(): List<VodCategory> = withContext(Dispatchers.IO) {
-        val portal = runCatching { vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
-        if (named.isNotEmpty()) return@withContext named
-        store.loadVod(VodItem.KIND_SERIES)
+        val cachedGenres = store.loadVod(VodItem.KIND_SERIES)
             .map { it.category.orEmpty() }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
             .map { VodCategory(it, it) }
+        if (cachedGenres.isNotEmpty()) return@withContext cachedGenres
+        val portal = runCatching { vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
+        if (named.isNotEmpty()) return@withContext named
+        emptyList()
     }
 
     /** Séries d'une catégorie pour le rail de l'accueil. */
     suspend fun seriesOfCategory(category: VodCategory): List<VodItem> =
         withContext(Dispatchers.IO) {
+            // Priorité au cache : affichage instantané si les séries sont déjà là.
+            val cached = store.loadVod(VodItem.KIND_SERIES).filter {
+                it.kind == VodItem.KIND_SERIES &&
+                    (it.category.orEmpty().equals(category.name, true) ||
+                        it.category.orEmpty().equals(category.id, true))
+            }
+            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
             if (store.sourceMode == Store.MODE_STALKER) {
                 return@withContext loadVodCategory(
                     VodItem.KIND_SERIES,
@@ -1095,6 +1108,13 @@ class Repo(context: Context) {
      */
     suspend fun moviesOfCategory(category: VodCategory): List<VodItem> =
         withContext(Dispatchers.IO) {
+            // Priorité au cache : affichage instantané si les films sont déjà là.
+            val cached = store.loadVod(VodItem.KIND_MOVIE).filter {
+                it.kind == VodItem.KIND_MOVIE &&
+                    (it.category.orEmpty().equals(category.name, true) ||
+                        it.category.orEmpty().equals(category.id, true))
+            }
+            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
             if (store.sourceMode == Store.MODE_STALKER) {
                 return@withContext loadVodCategory(
                     VodItem.KIND_MOVIE,

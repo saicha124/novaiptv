@@ -1,6 +1,6 @@
 {
-  "versionCode": 136,
-  "versionName": "2.13.38",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.38.apk",
-  "changelog": "2.13.38 : onDataReady() appelé avant le refresh dans loadData (chaînes en cache affichées immédiatement)."
+  "versionCode": 137,
+  "versionName": "2.13.39",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.39.apk",
+  "changelog": "2.13.39 : rails par catégorie affichés depuis le cache VOD (catégories + titres) sans réseau quand les films/séries sont déjà en cache."
 }

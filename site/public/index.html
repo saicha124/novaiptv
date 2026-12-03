@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.38 — Téléchargement</title>
+<title>NovaTV 2.13.39 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-  <h1>NovaTV 2.13.38</h1>
-  <p class="lead">versionCode 136, minSdk 21, cible Android 14. 2.13.38 : onDataReady() avant le refresh dans loadData (chaînes en cache affichées immédiatement).</p>
+  <h1>NovaTV 2.13.39</h1>
+  <p class="lead">versionCode 137, minSdk 21, cible Android 14. 2.13.39 : rails par catégorie affichés depuis le cache VOD (catégories + titres) sans réseau quand les films/séries sont déjà en cache.</p>
 
-  <a class="dl" href="/NovaTV-2.13.38.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
-  <div class="meta"><span>NovaTV-2.13.38.apk</span><span>9 043 010 octets</span></div>
+  <a class="dl" href="/NovaTV-2.13.39.apk" download>⬇ Télécharger l'APK (8,6 Mo)</a>
+  <div class="meta"><span>NovaTV-2.13.39.apk</span><span>9 043 480 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,14 +75,14 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.38.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.39.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
 
-  <h2>Nouveautés 2.13.38</h2>
+  <h2>Nouveautés 2.13.39</h2>
   <ul>
-    <li><strong>Chaînes en cache immédiates.</strong> onDataReady() est appelé avant le refresh dans loadData : les chaînes et les rails déjà en cache s'affichent tout de suite.</li>
-    <li><strong>Rails catégories.</strong> Ils dépendent du réseau (catégories + titres) ; seuls les rails « récents » et « en direct » sont instantanés car issus du cache.</li>
+    <li><strong>Rails depuis le cache.</strong> Quand les films/séries sont déjà en cache, les rails par catégorie (catégories + titres) s'affichent sans attendre le réseau.</li>
+    <li><strong>Chaînes immédiates.</strong> onDataReady() est appelé avant le refresh dans loadData.</li>
     <li><strong>Erreur visible.</strong> Toast explicite si la mise à jour échoue ; la source choisie est conservée.</li>
   </ul>
 
