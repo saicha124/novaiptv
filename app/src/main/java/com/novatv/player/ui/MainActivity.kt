@@ -171,6 +171,9 @@ class MainActivity : AppCompatActivity() {
     /** Faux tant que les catalogues du disque n'ont pas été relus. */
     private var homeSeeded = false
 
+    /** Dernière tentative de chargement de l'aperçu VOD pour l'accueil (réessai si vide). */
+    private var homeVodAttemptAt = 0L
+
     private val clockTick = object : Runnable {
         override fun run() {
             val clock = formatClock(System.currentTimeMillis())
@@ -783,13 +786,28 @@ class MainActivity : AppCompatActivity() {
             movieRail.ensure()
             seriesRail.ensure()
         }
-        // Rendu immédiat de ce que l'on connaît déjà, puis complément réseau une seule fois.
+        // Rendu immédiat de ce que l'on connaît déjà, puis complément réseau.
         lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
-        if (homeLoading || homeBuilt) {
+        if (homeLoading) {
+            if (homeTab) focusHome()
+            return
+        }
+        // Les rails « récents » ne tiennent que sur un aperçu VOD non vide :
+        // un cache vide ou un aperçu échoué ne doit pas condamner l'accueil.
+        // On retente l'aperçu après RAIL_RETRY_MS au lieu de s'arrêter pour
+        // toujours ; si les données sont déjà là, l'accueil est considéré chargé
+        // (statut « chargement » masqué) et aucun appel réseau n'est fait.
+        if (homeMovies.isNotEmpty() && homeSeries.isNotEmpty()) {
+            homeBuilt = true
+            if (homeTab) focusHome()
+            return
+        }
+        if (System.currentTimeMillis() - homeVodAttemptAt < RAIL_RETRY_MS) {
             if (homeTab) focusHome()
             return
         }
         homeLoading = true
+        homeVodAttemptAt = System.currentTimeMillis()
         lifecycleScope.launch {
             if (homeMovies.isEmpty()) {
                 homeMovies = runCatching { repo.vodPreview(VodItem.KIND_MOVIE, HOME_VOD_LIMIT) }
@@ -1077,6 +1095,7 @@ class MainActivity : AppCompatActivity() {
         homeSeries = emptyList()
         homeBuilt = false
         homeSeeded = false
+        homeVodAttemptAt = 0L
         featuredFilm = null
         featuredPlot = ""
         movieRail.invalidate()
