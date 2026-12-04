@@ -1,6 +1,7 @@
 {
-  "versionCode": 148,
-  "versionName": "2.13.50",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.50.apk",
-  "changelog": "2.13.50 : favoris, « Reprendre la lecture », favoris de chaînes, récents, noms de chaînes, chaînes masquées, guide manuel, catégories masquées (et leur tri) et date de mise à jour sont maintenant propres à l'IPTV sélectionnée ; la recherche ne porte plus que sur l'IPTV active ; les catégories en cache d'une autre IPTV ne sont plus relues pour une source héritée."
+  "versionCode": 149,
+  "versionName": "2.13.51",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.51.apk",
+  "changelog": "2.13.51 : la répartition des anciennes données attribue les favoris, noms de chaînes et réglages de catégories à l'IPTV qui possède réellement chaque chaîne, film ou série au lieu de tout donner à l'IPTV active, et rien n'est effacé ; le filtrage des anciens titres VOD ne lit plus le catalogue sur le fil principal ; la recherche du menu principal repasse en multi-sources avec une puce par IPTV, les compteurs et les sections Chaînes TV / Films / Séries TV.",
+  "sha256": "a46d7f7d5a8e39f5d882b6a326340e917464043667c3c07ecd566710ccda20f9"
 }

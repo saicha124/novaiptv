@@ -9,8 +9,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
 import com.novatv.player.data.Repo
@@ -45,9 +43,6 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var channelAdapter: ChannelAdapter
     private lateinit var movieAdapter: PosterAdapter
     private lateinit var seriesAdapter: PosterAdapter
-    private lateinit var channelRailAdapter: ChannelAdapter
-    private lateinit var movieRailAdapter: PosterAdapter
-    private lateinit var seriesRailAdapter: PosterAdapter
 
     private var query: String = ""
     private var filter: Int = FILTER_ALL
@@ -74,6 +69,16 @@ class SearchActivity : AppCompatActivity() {
     private val debounceHandler = Handler(Looper.getMainLooper())
     private val debounceRunnable = Runnable { startSearch() }
 
+    /** Résultats d'une IPTV, calculés hors du fil principal. */
+    private class SourceHits(
+        val channels: List<ChannelRow>,
+        val movies: List<VodItem>,
+        val series: List<VodItem>,
+        val hasChannels: Boolean,
+        val hasMovies: Boolean,
+        val hasSeries: Boolean
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySearchBinding.inflate(layoutInflater)
@@ -94,21 +99,6 @@ class SearchActivity : AppCompatActivity() {
         binding.seriesGrid.layoutManager = GridLayoutManager(this, 5)
         binding.seriesGrid.adapter = seriesAdapter
 
-        channelRailAdapter = ChannelAdapter(
-            onClick = { row -> openChannel(row.channel) },
-            onLongClick = { }
-        ).apply { grid = true }
-        binding.channelRail.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
-        binding.channelRail.adapter = channelRailAdapter
-
-        movieRailAdapter = PosterAdapter { item -> openVod(item) }
-        binding.movieRail.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
-        binding.movieRail.adapter = movieRailAdapter
-
-        seriesRailAdapter = PosterAdapter { item -> openVod(item) }
-        binding.seriesRail.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
-        binding.seriesRail.adapter = seriesRailAdapter
-
         binding.tabAll.setOnClickListener { setFilter(FILTER_ALL) }
         binding.tabChannels.setOnClickListener { setFilter(FILTER_CHANNELS) }
         binding.tabMovies.setOnClickListener { setFilter(FILTER_MOVIES) }
@@ -116,11 +106,10 @@ class SearchActivity : AppCompatActivity() {
 
         binding.clearButton.setOnClickListener { binding.searchInput.setText("") }
 
-        // Permet de passer du mode « Tous » (rails) à la grille filtrée d'un type
-        // en touchant son titre (navigation D-pad / clic).
-        binding.channelRailTitle.setOnClickListener { setFilter(FILTER_CHANNELS) }
-        binding.movieRailTitle.setOnClickListener { setFilter(FILTER_MOVIES) }
-        binding.seriesRailTitle.setOnClickListener { setFilter(FILTER_SERIES) }
+        // Passer du mode « Tous » à la grille d'un type en touchant son titre.
+        binding.channelTitleRow.setOnClickListener { setFilter(FILTER_CHANNELS) }
+        binding.movieTitleRow.setOnClickListener { setFilter(FILTER_MOVIES) }
+        binding.seriesTitleRow.setOnClickListener { setFilter(FILTER_SERIES) }
 
         binding.clearHistory.setOnClickListener {
             repo.store.searchHistory = emptyList()
@@ -204,17 +193,18 @@ class SearchActivity : AppCompatActivity() {
             try {
                 if (!repo.loaded) repo.loadFromCache()
 
-                val hidden = repo.store.hiddenChannels
                 val hideAdult = repo.store.hideAdult
-
-                // Recherche limitée à l'IPTV sélectionnée : les chaînes, films
-                // et séries d'un autre abonnement ne se mélangent plus aux
-                // résultats, même s'ils sont en cache.
                 val activeId = repo.store.activePlaylistId
-                val active = repo.store.activePlaylist
-                val sources: List<Pair<String, String>> = listOf(
-                    activeId to (active?.displayName() ?: "IPTV active")
-                )
+
+                // Recherche multi-sources : chaque IPTV enregistrée est
+                // interrogée depuis son propre cache, avec ses propres favoris,
+                // noms de chaînes et chaînes masquées.
+                val playlists = repo.store.playlists
+                val sources: List<Pair<String, String>> = if (playlists.isEmpty()) {
+                    listOf(activeId to "IPTV active")
+                } else {
+                    playlists.map { it.id to it.displayName() }
+                }
 
                 val allChannelHits = ArrayList<ChannelRow>()
                 val allMovieHits = ArrayList<VodItem>()
@@ -225,68 +215,87 @@ class SearchActivity : AppCompatActivity() {
                 hasCachedSeries = false
 
                 for ((pid, pname) in sources) {
-                    // --- Canaux (cache disque de la playlist, aucune requête réseau) ---
-                    val rawChannels = runCatching {
-                        val cached = repo.store.loadChannelsForPlaylist(pid)
-                        if (cached.isNotEmpty()) cached
-                        else if (pid == repo.store.activePlaylistId || pid.isBlank()) repo.allChannelsRaw()
-                        else emptyList()
-                    }.getOrDefault(emptyList())
-                    if (rawChannels.isNotEmpty()) hasCachedChannels = true
-                    val filteredChannels = rawChannels.filterNot { ch ->
-                        hidden.contains(ch.id) || (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
-                    }
-                    val chRes = filteredChannels.filter { ch ->
-                        val name = repo.displayName(ch)
-                        val nnName = normalizeName(name)
-                        val nnRaw = normalizeName(ch.name)
-                        name.lowercase().contains(q) ||
-                            ch.name.lowercase().contains(q) ||
-                            nnName.contains(nq) ||
-                            nnRaw.contains(nq) ||
-                            normalizeName(ch.group).contains(nq) ||
-                            (nq.length >= 4 && (levenshtein(nnName, nq) <= 2 || levenshtein(nnRaw, nq) <= 2))
-                    }.map { ch ->
-                        ChannelRow(ch, ch.group, repo.isFavorite(ch.id), repo.displayName(ch))
-                    }.sortedWith(compareBy({ searchScore(it.title, nq) }, { it.title.length }))
+                    val hits = withContext(Dispatchers.IO) {
+                        val hidden = repo.store.hiddenChannelsFor(pid)
+                        val names = repo.store.channelNamesFor(pid)
+                        val favorites = repo.store.favoritesFor(pid)
 
-                    // --- Films/séries : uniquement les données déjà en cache ---
-                    val mvCached = withContext(Dispatchers.IO) {
-                        runCatching { repo.store.loadCachedVod(VodItem.KIND_MOVIE, pid) }.getOrDefault(emptyList())
-                    }
-                    if (mvCached.isNotEmpty()) hasCachedMovies = true
-                                            val mvRes = mvCached.filter { item ->
-                        val nn = normalizeName(item.name.orEmpty())
-                        item.name.orEmpty().lowercase().contains(q) ||
-                            nn.contains(nq) ||
-                            normalizeName(item.category.orEmpty()).contains(nq) ||
-                            (nq.length >= 4 && levenshtein(nn, nq) <= 2)
-                    }.sortedWith(compareBy({ searchScore(it.name.orEmpty(), nq) }, { it.name.orEmpty().length }))
+                        // --- Chaînes (cache disque de la playlist, sans réseau) ---
+                        val rawChannels = runCatching {
+                            val cached = repo.store.loadChannelsForPlaylist(pid)
+                            if (cached.isNotEmpty()) cached
+                            else if (pid == activeId && repo.loadedForActivePlaylist()) repo.allChannelsRaw()
+                            else emptyList()
+                        }.getOrDefault(emptyList())
+                        val filteredChannels = rawChannels.filterNot { ch ->
+                            hidden.contains(ch.id) ||
+                                (hideAdult && com.novatv.player.util.Adult.matches(ch.name, ch.group))
+                        }
+                        val chRes = filteredChannels.filter { ch ->
+                            val name = names[ch.id]?.takeIf { it.isNotBlank() } ?: ch.name
+                            val nnName = normalizeName(name)
+                            val nnRaw = normalizeName(ch.name)
+                            name.lowercase().contains(q) ||
+                                ch.name.lowercase().contains(q) ||
+                                nnName.contains(nq) ||
+                                nnRaw.contains(nq) ||
+                                normalizeName(ch.group).contains(nq) ||
+                                (nq.length >= 4 && (levenshtein(nnName, nq) <= 2 || levenshtein(nnRaw, nq) <= 2))
+                        }.map { ch ->
+                            val name = names[ch.id]?.takeIf { it.isNotBlank() } ?: ch.name
+                            ChannelRow(ch, ch.group, favorites.contains(ch.id), name)
+                        }.sortedWith(compareBy({ searchScore(it.title, nq) }, { it.title.length }))
 
-                    val srCached = withContext(Dispatchers.IO) {
-                        runCatching { repo.store.loadCachedVod(VodItem.KIND_SERIES, pid) }.getOrDefault(emptyList())
+                        // --- Films/séries : uniquement les données déjà en cache ---
+                        val mvCached = runCatching {
+                            repo.store.loadCachedVod(VodItem.KIND_MOVIE, pid)
+                        }.getOrDefault(emptyList())
+                        val mvRes = mvCached.filter { item ->
+                            val nn = normalizeName(item.name.orEmpty())
+                            item.name.orEmpty().lowercase().contains(q) ||
+                                nn.contains(nq) ||
+                                normalizeName(item.category.orEmpty()).contains(nq) ||
+                                (nq.length >= 4 && levenshtein(nn, nq) <= 2)
+                        }.sortedWith(compareBy({ searchScore(it.name.orEmpty(), nq) }, { it.name.orEmpty().length }))
+
+                        val srCached = runCatching {
+                            repo.store.loadCachedVod(VodItem.KIND_SERIES, pid)
+                        }.getOrDefault(emptyList())
+                        val srRes = srCached.filter { item ->
+                            val nn = normalizeName(item.name.orEmpty())
+                            item.name.orEmpty().lowercase().contains(q) ||
+                                nn.contains(nq) ||
+                                normalizeName(item.category.orEmpty()).contains(nq) ||
+                                (nq.length >= 4 && levenshtein(nn, nq) <= 2)
+                        }.sortedWith(compareBy({ searchScore(it.name.orEmpty(), nq) }, { it.name.orEmpty().length }))
+
+                        SourceHits(
+                            chRes,
+                            mvRes,
+                            srRes,
+                            rawChannels.isNotEmpty(),
+                            mvCached.isNotEmpty(),
+                            srCached.isNotEmpty()
+                        )
                     }
-                    if (srCached.isNotEmpty()) hasCachedSeries = true
-                                            val srRes = srCached.filter { item ->
-                        val nn = normalizeName(item.name.orEmpty())
-                        item.name.orEmpty().lowercase().contains(q) ||
-                            nn.contains(nq) ||
-                            normalizeName(item.category.orEmpty()).contains(nq) ||
-                            (nq.length >= 4 && levenshtein(nn, nq) <= 2)
-                    }.sortedWith(compareBy({ searchScore(it.name.orEmpty(), nq) }, { it.name.orEmpty().length }))
+
+                    if (hits.hasChannels) hasCachedChannels = true
+                    if (hits.hasMovies) hasCachedMovies = true
+                    if (hits.hasSeries) hasCachedSeries = true
 
                     // On n'affiche une source que si elle a au moins un résultat.
-                    if (chRes.isEmpty() && mvRes.isEmpty() && srRes.isEmpty()) continue
+                    if (hits.channels.isEmpty() && hits.movies.isEmpty() && hits.series.isEmpty()) continue
 
-                    sourceIds.add(pid.ifBlank { "default" })
-                    sourceNames[pid.ifBlank { "default" }] = pname
-                    channelHits[pid.ifBlank { "default" }] = ArrayList(chRes)
-                    movieHits[pid.ifBlank { "default" }] = ArrayList(mvRes)
-                    seriesHits[pid.ifBlank { "default" }] = ArrayList(srRes)
+                    val sid = pid.ifBlank { "default" }
+                    sourceIds.add(sid)
+                    sourceNames[sid] = pname
+                    channelHits[sid] = ArrayList(hits.channels)
+                    movieHits[sid] = ArrayList(hits.movies)
+                    seriesHits[sid] = ArrayList(hits.series)
 
-                    allChannelHits.addAll(chRes)
-                    allMovieHits.addAll(mvRes)
-                    allSeriesHits.addAll(srRes)
+                    allChannelHits.addAll(hits.channels)
+                    allMovieHits.addAll(hits.movies)
+                    allSeriesHits.addAll(hits.series)
                 }
 
                 currentChannelHits = allChannelHits
@@ -374,9 +383,6 @@ class SearchActivity : AppCompatActivity() {
         channelAdapter.highlightQuery = query
         movieAdapter.highlightQuery = query
         seriesAdapter.highlightQuery = query
-        channelRailAdapter.highlightQuery = query
-        movieRailAdapter.highlightQuery = query
-        seriesRailAdapter.highlightQuery = query
         renderHistory()
 
         val chAll = if (selectedSource == null) channelHits.values.flatten() else channelHits[selectedSource].orEmpty()
@@ -387,6 +393,7 @@ class SearchActivity : AppCompatActivity() {
         binding.tabChannels.text = "Chaînes (${chAll.size})"
         binding.tabMovies.text = "Films (${mvAll.size})"
         binding.tabSeries.text = "Séries (${srAll.size})"
+        styleTabs()
 
         renderSourceTabs()
 
@@ -394,20 +401,16 @@ class SearchActivity : AppCompatActivity() {
         val showMovies = filter == FILTER_ALL || filter == FILTER_MOVIES
         val showSeries = filter == FILTER_ALL || filter == FILTER_SERIES
 
-        // En mode « Tous », on n'affiche plus les titres de section redondants
-        // avec les onglets du haut (Chaînes/Films/Séries) : les grilles se
-        // succèdent directement, sans doublon visuel. Les onglets du haut
-        // restent le moyen de basculer vers un filtre précis.
-        binding.channelRailTitle.visibility = View.GONE
-        binding.channelRail.visibility = View.GONE
-        binding.movieRailTitle.visibility = View.GONE
-        binding.movieRail.visibility = View.GONE
-        binding.seriesRailTitle.visibility = View.GONE
-        binding.seriesRail.visibility = View.GONE
-
         val showChannelGrid = hasQuery && showChannels && chAll.isNotEmpty()
         val showMovieGrid = hasQuery && showMovies && mvAll.isNotEmpty()
         val showSeriesGrid = hasQuery && showSeries && srAll.isNotEmpty()
+
+        binding.channelTitleRow.visibility = if (showChannelGrid) View.VISIBLE else View.GONE
+        binding.movieTitleRow.visibility = if (showMovieGrid) View.VISIBLE else View.GONE
+        binding.seriesTitleRow.visibility = if (showSeriesGrid) View.VISIBLE else View.GONE
+        binding.channelGridCount.text = chAll.size.toString()
+        binding.movieGridCount.text = mvAll.size.toString()
+        binding.seriesGridCount.text = srAll.size.toString()
 
         binding.channelGrid.visibility = if (showChannelGrid) View.VISIBLE else View.GONE
         binding.movieGrid.visibility = if (showMovieGrid) View.VISIBLE else View.GONE
@@ -451,6 +454,26 @@ class SearchActivity : AppCompatActivity() {
         }
         val finalSuggestions = suggestions.distinct().take(6)
         renderSuggestions(finalSuggestions)
+    }
+
+    /** Onglet de type sélectionné : pastille pleine, comme sur la maquette. */
+    private fun styleTabs() {
+        val tabs = listOf(
+            binding.tabAll to FILTER_ALL,
+            binding.tabChannels to FILTER_CHANNELS,
+            binding.tabMovies to FILTER_MOVIES,
+            binding.tabSeries to FILTER_SERIES
+        )
+        tabs.forEach { (tab, value) ->
+            val active = filter == value
+            tab.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip)
+            tab.setTextColor(
+                androidx.core.content.ContextCompat.getColor(
+                    this,
+                    if (active) R.color.bg else R.color.text
+                )
+            )
+        }
     }
 
     private fun nqSafe(): String = if (query.isBlank()) "" else normalizeName(query)
@@ -516,8 +539,10 @@ class SearchActivity : AppCompatActivity() {
         chip.layoutParams = lp
         chip.textSize = 13f
         chip.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text))
-        val selected = selectedSource == sid
-        chip.alpha = if (selected) 1f else 0.6f
+        chip.isSelected = selectedSource == sid
+        chip.alpha = if (selectedSource == sid) 1f else 0.65f
+        chip.isFocusable = true
+        chip.isFocusableInTouchMode = true
         chip.setOnClickListener {
             selectedSource = sid
             render()
@@ -547,6 +572,8 @@ class SearchActivity : AppCompatActivity() {
             chip.layoutParams = lp
             chip.textSize = 13f
             chip.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text))
+            chip.isFocusable = true
+            chip.isFocusableInTouchMode = true
             chip.setOnClickListener {
                 binding.searchInput.setText(s)
                 binding.searchInput.setSelection(s.length)
