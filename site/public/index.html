@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.46 — Téléchargement</title>
+<title>NovaTV 2.13.47 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-  <h1>NovaTV 2.13.46</h1>
-  <p class="lead">versionCode 144, minSdk 21, cible Android 14. 2.13.46 : la mise à jour d'une IPTV remet en place la source qui était active, gestion complète des IPTV dans les Réglages et import/export au format TiviMateK.</p>
+  <h1>NovaTV 2.13.47</h1>
+  <p class="lead">versionCode 145, minSdk 21, cible Android 14. 2.13.47 : TV, Films et Séries n'affichent que l'IPTV sélectionnée — un chargement terminé après un changement de source n'écrit plus son catalogue dans le cache d'une autre IPTV.</p>
 
-  <a class="dl" href="/NovaTV-2.13.46.apk" download>⬇ Télécharger l'APK (6,8 Mo)</a>
-  <div class="meta"><span>NovaTV-2.13.46.apk</span><span>7 085 692 octets</span></div>
+  <a class="dl" href="/NovaTV-2.13.47.apk" download>⬇ Télécharger l'APK (6,8 Mo)</a>
+  <div class="meta"><span>NovaTV-2.13.47.apk</span><span>7 087 328 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.46.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.47.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.47</h2>
+  <ul>
+    <li><strong>Chaque IPTV garde son propre catalogue.</strong> Avec plusieurs abonnements, les onglets TV, Films et Séries n'affichent que les chaînes, films et séries de l'IPTV sélectionnée ; une autre IPTV ne montre son catalogue qu'une fois choisie.</li>
+    <li><strong>Plus de mélange après un changement de source.</strong> Un téléchargement lancé pour une IPTV et terminé après la sélection d'une autre est désormais ignoré : il n'écrit ni ses chaînes, ni ses films, ni ses séries dans le cache de la nouvelle source.</li>
+    <li><strong>Films/Séries recharge l'IPTV affichée.</strong> Si les catégories d'une ancienne IPTV arrivent pendant le changement, l'écran les jette et relit celles de la source active.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.46</h2>
   <ul>
@@ -537,7 +544,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 90afa708a97634cfd0dd62c22edc7112896c06edc9f0adffc081d5e723479bd8<br>
+    APK — SHA-256 : 258cad08376b197567b5cffad4829a2aa3b756858b8dff5dc66194f7f3bb0cac<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.

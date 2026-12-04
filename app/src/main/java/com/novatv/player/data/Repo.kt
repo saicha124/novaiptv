@@ -599,6 +599,19 @@ class Repo(context: Context) {
         }
     }.getOrDefault(false)
 
+    /**
+     * Identité de la source au moment où un chargement démarre (profil, playlist
+     * et empreinte du portail). Les résultats sont rangés dans le cache de cette
+     * playlist et jamais dans celui de la source qui aurait remplacé l'ancienne
+     * entre-temps : sans cela, un chargement terminé après un changement d'IPTV
+     * mélangeait les films, les séries et les chaînes des deux abonnements.
+     */
+    private fun sourceSnapshot(): String =
+        store.activePlaylistId + "|" + store.activeSourceFingerprint()
+
+    /** La source dont le chargement est parti est-elle toujours celle affichée ? */
+    private fun sourceUnchanged(snapshot: String): Boolean = snapshot == sourceSnapshot()
+
     fun loadFromCache() {
         if (loaded) return
         channels = completeChannelImages(store.loadChannels())
@@ -633,6 +646,10 @@ class Repo(context: Context) {
                 }
             }
             stalkerSession = null
+            // Chaînes, catalogue et guide sont rangés pour cette playlist précise,
+            // même si l'utilisateur change de source pendant le téléchargement.
+            val snapshot = sourceSnapshot()
+            val playlistId = store.activePlaylistId
             val list = runCatching {
                 when (store.sourceMode) {
                     Store.MODE_STALKER -> Stalker.channels(http, ensureStalker()) { count, total ->
@@ -655,13 +672,20 @@ class Repo(context: Context) {
             }.getOrThrow()
             if (list.isEmpty()) error("La playlist ne contient aucune chaîne")
 
+            // Les chaînes vont dans le cache de l'IPTV qui les a fournies.
+            store.saveChannelsForPlaylist(list, playlistId)
+            store.clearVodCache(playlistId)
+            // La source a changé en cours de route : ces chaînes ne remplacent
+            // pas celles de la source affichée (l'écran rechargera la bonne).
+            if (!sourceUnchanged(snapshot)) return@withContext Result.success(list.size)
             channels = list
-            store.saveChannels(list)
+            visibleCache = null
+            visibleCacheKey = ""
+            channelsForCache.clear()
             store.lastRefresh = System.currentTimeMillis()
             // Le catalogue films/séries n'est vidé qu'une fois la nouvelle liste
             // de chaînes obtenue : une mise à jour en échec ne doit pas effacer
             // les catalogues de la source conservée.
-            store.clearVodCache()
 
             if (includeEpg) {
                 val url = when {
@@ -673,7 +697,7 @@ class Repo(context: Context) {
                 if (url.isNotBlank()) {
                     onStatus("Téléchargement du guide…")
                     runCatching {
-                        val file = store.epgFile()
+                        val file = store.epgFile(playlistId)
                         M3u.readTo(appContext, http, url, file)
                         onStatus("Analyse du guide…")
                         val result = Xmltv.parse(file)
@@ -689,7 +713,7 @@ class Repo(context: Context) {
             // l'affichage de l'accueil. Les écrans le demandent en tâche de fond
             // (voir [needsFallbackEpg]).
             loaded = true
-            Result.success(channels.size)
+            Result.success(list.size)
         } catch (error: Throwable) {
             lastError = error.message ?: "Erreur inconnue"
             Result.failure(error)
@@ -833,6 +857,8 @@ class Repo(context: Context) {
         force: Boolean = false,
         onStatus: (String) -> Unit = {}
     ): List<VodItem> = withContext(Dispatchers.IO) {
+        val snapshot = sourceSnapshot()
+        val playlistId = store.activePlaylistId
         if (!force) {
             val cached = store.loadVod(kind)
             if (cached.isNotEmpty()) return@withContext visibleVod(cached)
@@ -852,7 +878,10 @@ class Repo(context: Context) {
             lastError = error.message
             emptyList()
         }
-        if (list.isNotEmpty()) store.saveVod(kind, list)
+        // Résultat arrivé après un changement de source : jamais affiché ni
+        // enregistré, il ne décrit plus l'IPTV sélectionnée.
+        if (!sourceUnchanged(snapshot)) return@withContext emptyList()
+        if (list.isNotEmpty()) store.saveVodForPlaylist(kind, list, playlistId)
         visibleVod(list)
     }
 
@@ -861,6 +890,7 @@ class Repo(context: Context) {
         kind: String,
         onStatus: (String) -> Unit = {}
     ): List<VodCategory> = withContext(Dispatchers.IO) {
+        val snapshot = sourceSnapshot()
         val list = when (store.sourceMode) {
             Store.MODE_STALKER -> {
                 onStatus("Chargement des catégories…")
@@ -872,6 +902,7 @@ class Repo(context: Context) {
             }
             else -> listOf(VodCategory("*", "Tout le catalogue"))
         }
+        if (!sourceUnchanged(snapshot)) return@withContext emptyList()
         val visible = if (store.hideAdult) list.filterNot { Adult.matches(it.name) } else list
         CategoryOrder.sort(visible) { it.name }
     }
@@ -906,6 +937,8 @@ class Repo(context: Context) {
         if (store.sourceMode != Store.MODE_STALKER) {
             return@withContext loadVod(kind, onStatus = onStatus)
         }
+        val snapshot = sourceSnapshot()
+        val playlistId = store.activePlaylistId
         if (genreId != "*") {
             // Comme en 2.10.4 : une catégorie déjà en cache s'ouvre tout de suite,
             // sans repaginer quoi que ce soit.
@@ -944,9 +977,10 @@ class Repo(context: Context) {
         // Une pagination interrompue n'est jamais écrite dans le cache : sa liste
         // partielle serait ensuite servie comme une catégorie entière. Le cache
         // n'est donc rempli qu'une fois la lecture allée au bout.
+        if (!sourceUnchanged(snapshot)) return@withContext emptyList()
         if (list.isNotEmpty() && complete) {
-            if (genreId == "*") store.saveVod(kind, list)
-            else store.saveVodCategory(kind, genreId, list)
+            if (genreId == "*") store.saveVodForPlaylist(kind, list, playlistId)
+            else store.saveVodCategoryForPlaylist(kind, genreId, list, playlistId)
         }
         visibleVod(list)
     }
@@ -959,12 +993,14 @@ class Repo(context: Context) {
         withContext(Dispatchers.IO) {
             val cached = store.loadVod(kind)
             if (cached.isNotEmpty()) return@withContext visibleVod(cached).take(limit)
+            val snapshot = sourceSnapshot()
             if (store.sourceMode == Store.MODE_STALKER) {
                 val session = runCatching { ensureStalker() }.getOrNull()
                     ?: return@withContext emptyList()
                 val preview = runCatching {
                     Stalker.vodPreview(http, session, kind, limit)
                 }.getOrDefault(emptyList())
+                if (!sourceUnchanged(snapshot)) return@withContext emptyList()
                 return@withContext visibleVod(preview)
             }
             loadVod(kind).take(limit)

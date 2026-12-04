@@ -150,6 +150,7 @@ class VodActivity : AppCompatActivity() {
      * catalogue complet.
      */
     private fun loadCategories() {
+        val playlistId = repo.store.activePlaylistId
         lifecycleScope.launch {
             binding.loadingPane.visibility = View.VISIBLE
             binding.loadingText.text = getString(R.string.loading)
@@ -159,6 +160,14 @@ class VodActivity : AppCompatActivity() {
             TimingLog.log(
                 "VodActivity: loadCategories kind=$kind categories=${categories.size} sourceMode=${repo.store.sourceMode}"
             )
+            // Catégories d'une autre IPTV arrivées après un changement de source :
+            // on ne les affiche pas et on recharge celles de la source active.
+            if (repo.store.activePlaylistId != playlistId) {
+                binding.loadingPane.visibility = View.GONE
+                categories = emptyList()
+                loadCategories()
+                return@launch
+            }
             // Repli : si le portail ne renvoie aucune catégorie, on dérive les
             // catégories du catalogue déjà en cache pour ne pas laisser l'écran vide.
             if (categories.isEmpty()) {
@@ -269,6 +278,7 @@ class VodActivity : AppCompatActivity() {
             focusGridIfReady()
             return
         }
+        val playlistId = repo.store.activePlaylistId
         loadJob = lifecycleScope.launch {
             binding.loadingPane.visibility = View.VISIBLE
             binding.loadingText.text = getString(R.string.loading)
@@ -279,9 +289,11 @@ class VodActivity : AppCompatActivity() {
                 kind,
                 id,
                 name,
-                onPartial = { partial ->
-                    runOnUiThread {
-                        if (currentCategory != id || items.isNotEmpty() || partial.isEmpty()) return@runOnUiThread
+                                    onPartial = { partial ->
+                        runOnUiThread {
+                            if (currentCategory != id || items.isNotEmpty() || partial.isEmpty() ||
+                                repo.store.activePlaylistId != playlistId
+                            ) return@runOnUiThread
                         items = partial
                         counts[id] = partial.size
                         binding.loadingPane.visibility = View.GONE
@@ -292,7 +304,7 @@ class VodActivity : AppCompatActivity() {
             ) { status ->
                 runOnUiThread { binding.loadingText.text = status }
             }
-            if (currentCategory != id) return@launch
+            if (currentCategory != id || repo.store.activePlaylistId != playlistId) return@launch
             binding.loadingPane.visibility = View.GONE
             // Un portail qui abandonne en fin de pagination ne doit pas vider la
             // grille déjà remplie par la première page.

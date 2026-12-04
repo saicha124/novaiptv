@@ -273,6 +273,9 @@ class Store(context: Context) {
      * changement de portail ou de MAC dans la playlist, la réponse est non et
      * l'état est effacé : les tables repartent vides pour la nouvelle source.
      */
+    /** Empreinte de la source active : change dès que le portail ou le compte change. */
+    fun activeSourceFingerprint(): String = sourceFingerprint()
+
     private fun hostStateReadable(): Boolean {
         val current = runCatching { str(hostStateKey("source")) == sourceFingerprint() }
             .getOrDefault(false)
@@ -393,11 +396,19 @@ class Store(context: Context) {
     private val cacheSuffix: String
         get() = activePlaylistId.takeIf { it.isNotBlank() }?.let { "_$it" } ?: ""
 
-    private fun cacheFile(name: String): String {
-        if (cacheSuffix.isEmpty()) return name
+    private fun cacheFile(name: String): String = cacheFile(name, activePlaylistId)
+
+    /**
+     * Nom de fichier du cache d'une playlist précise. Le nom est explicite pour
+     * qu'un chargement terminé après un changement de source écrive dans le
+     * cache de l'IPTV qui l'a fourni, jamais dans celui de la nouvelle.
+     */
+    private fun cacheFile(name: String, playlistId: String): String {
+        val suffix = playlistId.takeIf { it.isNotBlank() }?.let { "_$it" } ?: ""
+        if (suffix.isEmpty()) return name
         val dot = name.lastIndexOf('.')
-        return if (dot <= 0) "$name$cacheSuffix"
-        else name.substring(0, dot) + cacheSuffix + name.substring(dot)
+        return if (dot <= 0) "$name$suffix"
+        else name.substring(0, dot) + suffix + name.substring(dot)
     }
 
     fun activatePlaylist(id: String) {
@@ -1094,7 +1105,11 @@ class Store(context: Context) {
         }.getOrDefault(fallback)
     }
 
-    fun saveChannels(list: List<Channel>) = writeJson(cacheFile("channels2.json"), list)
+    fun saveChannels(list: List<Channel>) = saveChannelsForPlaylist(list, activePlaylistId)
+
+    /** Chaînes enregistrées dans le cache de la playlist qui les a fournies. */
+    fun saveChannelsForPlaylist(list: List<Channel>, playlistId: String) =
+        writeJson(cacheFile("channels2.json", playlistId), list)
 
     fun loadChannels(): List<Channel> = readJson(
         cacheFile("channels2.json"),
@@ -1171,8 +1186,11 @@ class Store(context: Context) {
         emptyMap()
     )
 
-    fun saveVod(kind: String, list: List<VodItem>) =
-        writeJson(cacheFile("vod_$kind.json"), list)
+    fun saveVod(kind: String, list: List<VodItem>) = saveVodForPlaylist(kind, list, activePlaylistId)
+
+    /** Catalogue films/séries enregistré dans le cache de la playlist d'origine. */
+    fun saveVodForPlaylist(kind: String, list: List<VodItem>, playlistId: String) =
+        writeJson(cacheFile("vod_$kind.json", playlistId), list)
 
     fun loadVod(kind: String): List<VodItem> = readJson<List<VodItem>>(
         cacheFile("vod_$kind.json"),
@@ -1182,7 +1200,15 @@ class Store(context: Context) {
 
     /** Cache d'une catégorie Stalker, pour ne pas re-télécharger les pages. */
     fun saveVodCategory(kind: String, genreId: String, list: List<VodItem>) =
-        writeJson(categoryCacheFile(kind, genreId), list)
+        saveVodCategoryForPlaylist(kind, genreId, list, activePlaylistId)
+
+    /** Catégorie enregistrée dans le cache de la playlist qui l'a fournie. */
+    fun saveVodCategoryForPlaylist(
+        kind: String,
+        genreId: String,
+        list: List<VodItem>,
+        playlistId: String
+    ) = writeJson(categoryCacheFile(kind, genreId, playlistId), list)
 
     fun loadVodCategory(kind: String, genreId: String): List<VodItem> = readJson<List<VodItem>>(
         categoryCacheFile(kind, genreId),
@@ -1207,10 +1233,17 @@ class Store(context: Context) {
         if (!hideAdult) this else filterNot { Adult.matches(it.name.orEmpty(), it.category.orEmpty()) }
 
     private fun categoryCacheFile(kind: String, genreId: String): String =
-        cacheFile("vodcat_${kind}_${genreId.replace(Regex("[^A-Za-z0-9*_-]"), "_")}.json")
+        categoryCacheFile(kind, genreId, activePlaylistId)
+
+    private fun categoryCacheFile(kind: String, genreId: String, playlistId: String): String =
+        cacheFile(
+            "vodcat_${kind}_${genreId.replace(Regex("[^A-Za-z0-9*_-]"), "_")}.json",
+            playlistId
+        )
 
     /** Guide brut téléchargé, rangé par playlist comme les autres caches. */
-    fun epgFile(): File = File(dir, cacheFile("epg.xml"))
+    fun epgFile(playlistId: String = activePlaylistId): File =
+        File(dir, cacheFile("epg.xml", playlistId))
 
     fun recordingsDir(): File = File(dir, "recordings").apply { mkdirs() }
 
@@ -1232,14 +1265,14 @@ class Store(context: Context) {
     fun deleteRecording(recording: Recording): Boolean =
         runCatching { File(recording.path).delete() }.getOrDefault(false)
 
-    fun clearVodCache() {
+    fun clearVodCache(playlistId: String = activePlaylistId) {
         listOf("vod_movie.json", "vod_series.json")
-            .forEach { name -> runCatching { File(dir, cacheFile(name)).delete() } }
-        deleteVodCategories()
+            .forEach { name -> runCatching { File(dir, cacheFile(name, playlistId)).delete() } }
+        deleteVodCategories(playlistId)
     }
 
-    private fun deleteVodCategories() {
-        val suffix = cacheSuffix
+    private fun deleteVodCategories(playlistId: String = activePlaylistId) {
+        val suffix = playlistId.takeIf { it.isNotBlank() }?.let { "_$it" } ?: ""
         dir.listFiles()?.forEach { file ->
             if (!file.name.startsWith("vodcat_")) return@forEach
             if (suffix.isEmpty() || file.name.endsWith("$suffix.json") ||
