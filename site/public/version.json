@@ -1,7 +1,7 @@
 {
-  "versionCode": 152,
-  "versionName": "2.13.54",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.54.apk",
-  "changelog": "2.13.54 : les chaînes, le guide et le catalogue d'une IPTV déjà chargée se rechargent depuis le cache même si son fichier porte un autre nom ; le filtrage VOD est null-safe.",
-  "sha256": "e1e0300e7545ba3d1ce361351d2b9321df5e3c254b5d07c62686bf41c4ae0cdd"
+  "versionCode": 153,
+  "versionName": "2.13.55",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.55.apk",
+  "changelog": "2.13.55 : le repli du cache ne lit plus le cache d'une autre IPTV (pas de mélange) ; l'identifiant de l'IPTV active et la liste des fichiers cache sont ajoutés au rapport d'erreur pour diagnostic.",
+  "sha256": "e8b55a7953b1360bf56c687a386f914e878e7998d412c5040663d6d657b4e91b"
 }

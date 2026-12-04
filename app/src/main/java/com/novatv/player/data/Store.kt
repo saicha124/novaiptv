@@ -1400,24 +1400,11 @@ class Store(context: Context) {
             emptyList<Channel>()
         )
         if (primary.isNotEmpty()) return primary
-        // Fallback : un cache de chaînes existe sous un autre nom (ancienne
-        // version ou identifiant perdu). On le relit au lieu de forcer un
-        // nouveau téléchargement, puis on le range sous l'IPTV active.
+        // Repli sûr : seul le cache global sans suffixe (ancienne version) est
+        // relu. On n'emprunte jamais le cache d'une autre IPTV, pour ne pas
+        // mélanger les chaînes entre abonnements. Le fichier est ensuite rangé
+        // sous l'IPTV active.
         val target = File(dir, cacheFile("channels2.json"))
-        val candidates = dir.listFiles()?.filter { file ->
-            file.isFile && file.name.startsWith("channels2") && file.name.endsWith(".json") &&
-                file.absolutePath != target.absolutePath
-        }?.sortedByDescending { it.lastModified() } ?: emptyList()
-        for (file in candidates) {
-            val list = runCatching {
-                gson.fromJson<List<Channel>>(file.readText(), object : TypeToken<List<Channel>>() {}.type)
-            }.getOrNull().orEmpty()
-            if (list.isNotEmpty()) {
-                runCatching { file.copyTo(target, overwrite = false) }
-                return list
-            }
-        }
-        // Dernier repli : fichier global sans suffixe.
         val global = File(dir, "channels2.json")
         if (global.exists() && global.absolutePath != target.absolutePath) {
             val list = runCatching {
@@ -1509,20 +1496,19 @@ class Store(context: Context) {
             emptyMap<String, List<Program>>()
         )
         if (primary.isNotEmpty()) return primary
+        // Repli sûr : seul le guide global sans suffixe est relu, jamais celui
+        // d'une autre IPTV.
         val target = File(dir, cacheFile("epg2.json"))
-        val candidates = dir.listFiles()?.filter { file ->
-            file.isFile && file.name.startsWith("epg2") && file.name.endsWith(".json") &&
-                file.absolutePath != target.absolutePath
-        }?.sortedByDescending { it.lastModified() } ?: emptyList()
-        for (file in candidates) {
+        val global = File(dir, "epg2.json")
+        if (global.exists() && global.absolutePath != target.absolutePath) {
             val map = runCatching {
                 gson.fromJson<Map<String, List<Program>>>(
-                    file.readText(),
+                    global.readText(),
                     object : TypeToken<Map<String, List<Program>>>() {}.type
                 )
             }.getOrNull().orEmpty()
             if (map.isNotEmpty()) {
-                runCatching { file.copyTo(target, overwrite = false) }
+                runCatching { global.copyTo(target, overwrite = false) }
                 return map
             }
         }
@@ -1544,16 +1530,14 @@ class Store(context: Context) {
             emptyList()
         )
         if (primary.isNotEmpty()) return primary.filterVisibleVod()
-        val candidates = dir.listFiles()?.filter { file ->
-            file.isFile && file.name.startsWith("vod_$kind") && file.name.endsWith(".json") &&
-                file.absolutePath != target.absolutePath
-        }?.sortedByDescending { it.lastModified() } ?: emptyList()
-        for (file in candidates) {
+        // Repli sûr : seul le catalogue global sans suffixe est relu.
+        val global = File(dir, "vod_$kind.json")
+        if (global.exists() && global.absolutePath != target.absolutePath) {
             val list = runCatching {
-                gson.fromJson<List<VodItem>>(file.readText(), object : TypeToken<List<VodItem>>() {}.type)
+                gson.fromJson<List<VodItem>>(global.readText(), object : TypeToken<List<VodItem>>() {}.type)
             }.getOrNull().orEmpty()
             if (list.isNotEmpty()) {
-                runCatching { file.copyTo(target, overwrite = false) }
+                runCatching { global.copyTo(target, overwrite = false) }
                 return list.filterVisibleVod()
             }
         }

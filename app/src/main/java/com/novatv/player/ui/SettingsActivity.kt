@@ -198,6 +198,8 @@ class SettingsActivity : AppCompatActivity() {
                 append("sourceMode=${repo.store.sourceMode}\n")
                 append("activePlaylist=${repo.store.activePlaylistId.ifBlank { "(aucune)" }}\n")
                 append("playlists=${repo.store.playlists.size}\n")
+                append("cacheDir=${Store.profileDir(this@SettingsActivity, Store.currentProfile).absolutePath}\n")
+                append("cacheFiles=${Store.profileDir(this@SettingsActivity, Store.currentProfile).listFiles()?.map { it.name }?.sorted()?.joinToString(", ").orEmpty().ifBlank { "(aucun)" }}\n")
                 append("lastError=${repo.lastError ?: "(aucune)"}\n")
                 append("hasChannels=${repo.hasChannels} channelCount=${repo.channelCount}\n")
                 append("hideAdult=${repo.store.hideAdult} lockAdult=${repo.store.lockAdult}\n")

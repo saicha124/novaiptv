@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
+import com.novatv.player.data.Store
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -98,6 +99,14 @@ object CrashLog {
             append("appareil: ").append(deviceLabel()).append('\n')
             append("fil     : ").append(thread.name)
             append(" (id ").append(thread.id).append(")\n")
+            // Repères de diagnostic du cache : IPTV active et fichiers présents.
+            val store = runCatching { Store(context) }.getOrNull()
+            append("playlist active : ").append(store?.activePlaylistId?.ifBlank { "(aucune)" } ?: "(inconnue)").append('\n')
+            val cacheDir = Store.profileDir(context, Store.currentProfile)
+            append("dossier cache : ").append(cacheDir.absolutePath).append('\n')
+            append("fichiers cache : ").append(
+                cacheDir.listFiles()?.map { it.name }?.sorted()?.joinToString(", ").orEmpty().ifBlank { "(aucun)" }
+            ).append('\n')
             if (error != null) {
                 append("\n--- exception ---\n")
                 append(Log.getStackTraceString(error))
