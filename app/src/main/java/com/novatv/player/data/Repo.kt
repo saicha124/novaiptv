@@ -144,12 +144,20 @@ class Repo(context: Context) {
     @Volatile
     private var channels: List<Channel> = emptyList()
 
+    /**
+     * Playlist à laquelle appartiennent [channels] et [epg]. Tant que cette
+     * valeur ne correspond pas à l'IPTV active, aucune chaîne de l'ancienne
+     * source n'est servie à l'interface.
+     */
+    @Volatile
+    private var memoryPlaylistId: String = ""
+
     /** Mémoire de [visibleChannels], avec l'empreinte des données qui la composent. */
     private var visibleCache: List<Channel>? = null
     private var visibleCacheKey: String = ""
 
     /** Une playlist est chargée en mémoire (même si tout est masqué). */
-    val hasChannels: Boolean get() = channels.isNotEmpty()
+    val hasChannels: Boolean get() = loadedForActivePlaylist() && channels.isNotEmpty()
 
     /** Nombre de chaînes réellement visibles, pour les compteurs de l'interface. */
     val channelCount: Int get() = visibleChannels().size
@@ -613,11 +621,23 @@ class Repo(context: Context) {
     private fun sourceUnchanged(snapshot: String): Boolean = snapshot == sourceSnapshot()
 
     fun loadFromCache() {
-        if (loaded) return
+        val playlistId = store.activePlaylistId
+        // Le cache relu est celui de l'IPTV active : si la source a changé
+        // depuis le dernier chargement, on relit, même si [loaded] est vrai.
+        if (loaded && memoryPlaylistId == playlistId) return
         channels = completeChannelImages(store.loadChannels())
         replaceEpg(store.loadEpg())
+        memoryPlaylistId = playlistId
         loaded = channels.isNotEmpty()
     }
+
+    /**
+     * Les chaînes et le guide en mémoire appartiennent-ils à l'IPTV active ?
+     * Faux dès qu'une autre playlist a été sélectionnée, même si l'écran n'a
+     * pas encore rechargé : l'ancienne source ne peut plus être affichée.
+     */
+    fun loadedForActivePlaylist(): Boolean =
+        loaded && memoryPlaylistId == store.activePlaylistId
 
     private fun ensureStalker(): Stalker.Session {
         stalkerSession?.let { return it }
@@ -679,6 +699,7 @@ class Repo(context: Context) {
             // pas celles de la source affichée (l'écran rechargera la bonne).
             if (!sourceUnchanged(snapshot)) return@withContext Result.success(list.size)
             channels = list
+            memoryPlaylistId = playlistId
             visibleCache = null
             visibleCacheKey = ""
             channelsForCache.clear()
@@ -701,8 +722,16 @@ class Repo(context: Context) {
                         M3u.readTo(appContext, http, url, file)
                         onStatus("Analyse du guide…")
                         val result = Xmltv.parse(file)
+                        // Guide arrivé après un changement de source : il n'est
+                        // ni installé à l'écran ni écrit dans un autre cache.
+                        if (!sourceUnchanged(snapshot)) {
+                            runCatching { file.delete() }
+                            return@withContext Result.success(list.size)
+                        }
                         replaceEpg(pruneEpg(result.programs), result.aliases)
-                        store.saveEpg(epg)
+                        // Guide rangé sous l'IPTV qui l'a fourni, jamais sous
+                        // celle qui aurait été activée entre-temps.
+                        store.saveEpgForPlaylist(epg, playlistId)
                     }.onFailure { error ->
                         lastError = "EPG : ${error.message}"
                     }
@@ -772,6 +801,8 @@ class Repo(context: Context) {
         val now = System.currentTimeMillis()
         if (!force && now - store.lastFallbackEpg < 12 * 60 * 60 * 1000L) return@withContext false
         store.lastFallbackEpg = now
+        val snapshot = sourceSnapshot()
+        val playlistId = store.activePlaylistId
         val file = java.io.File(appContext.cacheDir, "epg_fallback.xml")
         for (url in fallbackEpgUrls) {
             val result = runCatching {
@@ -806,8 +837,12 @@ class Repo(context: Context) {
                     }
                 }
             }
+            if (!sourceUnchanged(snapshot)) {
+                runCatching { file.delete() }
+                return@withContext false
+            }
             replaceEpg(merged, result.aliases)
-            store.saveEpg(merged)
+            store.saveEpgForPlaylist(merged, playlistId)
             runCatching { file.delete() }
             return@withContext true
         }
@@ -818,6 +853,7 @@ class Repo(context: Context) {
     /** Changement de profil : tout ce qui était chargé en mémoire est oublié. */
     fun resetForProfile() {
         channels = emptyList()
+        memoryPlaylistId = ""
         channelsForCache.clear()
         replaceEpg(emptyMap())
         loaded = false
@@ -833,6 +869,8 @@ class Repo(context: Context) {
     /** Complète le guide des chaînes Stalker (short EPG), par lots. */
     suspend fun loadStalkerEpg(targets: List<Channel>, limit: Int = 40) = withContext(Dispatchers.IO) {
         if (store.sourceMode != Store.MODE_STALKER) return@withContext
+        val snapshot = sourceSnapshot()
+        val playlistId = store.activePlaylistId
         val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext
         val map = HashMap(epg)
         var count = 0
@@ -846,9 +884,12 @@ class Repo(context: Context) {
                 count++
             }
         }
+        // Source changée pendant la lecture du guide court : ces programmes
+        // appartiennent à l'ancienne IPTV et ne sont ni affichés ni enregistrés.
+        if (!sourceUnchanged(snapshot)) return@withContext
         if (count > 0) {
             replaceEpg(map)
-            store.saveEpg(map)
+            store.saveEpgForPlaylist(map, playlistId)
         }
     }
 
@@ -1179,9 +1220,12 @@ class Repo(context: Context) {
      */
     /** Expose la liste brute des chaînes (pour la recherche, sans cache). */
     fun allChannelsRaw(): List<Channel> =
-        if (channels.isNotEmpty()) channels else store.loadChannels()
+        if (loadedForActivePlaylist() && channels.isNotEmpty()) channels else store.loadChannels()
 
     fun visibleChannels(): List<Channel> {
+        // Jamais les chaînes d'une autre IPTV : tant que la source active n'est
+        // pas chargée, la liste est vide plutôt que celle de l'ancien abonnement.
+        if (!loadedForActivePlaylist()) return emptyList()
         val hidden = store.hiddenChannels
         val hideAdult = store.hideAdult
         val key = "${System.identityHashCode(channels)}|${channels.size}|" +
@@ -1457,6 +1501,7 @@ class Repo(context: Context) {
 
     fun resetMemory() {
         channels = emptyList()
+        memoryPlaylistId = ""
         visibleCache = null
         visibleCacheKey = ""
         channelsForCache.clear()

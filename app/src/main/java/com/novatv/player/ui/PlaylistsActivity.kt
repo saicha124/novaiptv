@@ -97,10 +97,14 @@ class PlaylistsActivity : AppCompatActivity() {
         if (id == repo.store.activePlaylistId) return
         repo.store.activatePlaylist(id)
         repo.resetMemory()
-        repo.loadFromCache()
         refresh()
-        Toast.makeText(this, "Playlist activée", Toast.LENGTH_SHORT).show()
+        val name = repo.store.activePlaylist?.displayName().orEmpty()
+        Toast.makeText(this, "IPTV activée : $name", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
+            // Cache de la nouvelle source relu hors du fil principal : sur un
+            // gros portail, cette lecture figeait la sélection plusieurs secondes.
+            withContext(Dispatchers.IO) { repo.loadFromCache() }
+            refresh()
             val failed = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
                 runOnUiThread { binding.emptyText.text = status }
             }.isFailure

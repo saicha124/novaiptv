@@ -1084,6 +1084,14 @@ class MainActivity : AppCompatActivity() {
         eveningKey = ""
         eveningEntries = emptyList()
         eveningEndsAt = Long.MAX_VALUE
+        // Les catégories et les chaînes de l'ancienne IPTV quittent l'écran
+        // tout de suite : pendant le téléchargement de la nouvelle source, la
+        // liste ne doit pas continuer d'afficher l'abonnement précédent.
+        if (::groupAdapter.isInitialized) {
+            updateList(binding.groupList) { groupAdapter.submit(emptyList(), "all") }
+        }
+        if (::channelAdapter.isInitialized) channelAdapter.submit(emptyList())
+        binding.listTitle.text = getString(R.string.live_title)
     }
 
     private fun switchPlaylist(id: String) {
@@ -1362,7 +1370,7 @@ class MainActivity : AppCompatActivity() {
             // fil principal, sinon l'écran d'accueil met plusieurs secondes à venir.
             val tCache = System.currentTimeMillis()
             val cached = withContext(Dispatchers.IO) {
-                if (!repo.loaded) repo.loadFromCache()
+                if (!repo.loadedForActivePlaylist()) repo.loadFromCache()
                 repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
             }
             TimingLog.log("cache: relecture disque en ${System.currentTimeMillis() - tCache} ms")

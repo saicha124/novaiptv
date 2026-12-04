@@ -1180,6 +1180,10 @@ class Store(context: Context) {
 
     fun saveEpg(map: Map<String, List<Program>>) = writeJson(cacheFile("epg2.json"), map)
 
+    /** Guide rangé dans le cache de la playlist qui l'a fourni. */
+    fun saveEpgForPlaylist(map: Map<String, List<Program>>, playlistId: String) =
+        writeJson(cacheFile("epg2.json", playlistId), map)
+
     fun loadEpg(): Map<String, List<Program>> = readJson(
         cacheFile("epg2.json"),
         object : TypeToken<Map<String, List<Program>>>() {}.type,
