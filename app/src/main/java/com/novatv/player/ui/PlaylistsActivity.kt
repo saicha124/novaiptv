@@ -123,10 +123,12 @@ class PlaylistsActivity : AppCompatActivity() {
 
     private fun edit(id: String) {
         val playlist = repo.store.playlists.firstOrNull { it.id == id } ?: return
+        val size = repo.cacheSizeForPlaylist(id)
         val options = arrayOf(
             "Renommer",
             "Modifier les identifiants",
             "Mettre à jour cette IPTV",
+            "Vider le cache (${formatBytes(size)})",
             "Supprimer"
         )
         AlertDialog.Builder(this)
@@ -136,6 +138,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     0 -> rename(id)
                     1 -> editSource(id)
                     2 -> updateOne(id)
+                    3 -> confirmClearCache(id)
                     else -> confirmDelete(id)
                 }
             }
@@ -216,6 +219,32 @@ class PlaylistsActivity : AppCompatActivity() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun confirmClearCache(id: String) {
+        val name = repo.store.playlists.firstOrNull { it.id == id }?.displayName().orEmpty()
+        AlertDialog.Builder(this)
+            .setTitle("Vider le cache ?")
+            .setMessage("Les chaînes, le guide et le catalogue en cache de « $name » seront supprimés (la playlist reste enregistrée).")
+            .setPositiveButton("Vider") { _, _ ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { repo.clearCacheForPlaylist(id) }
+                    runOnUiThread {
+                        Toast.makeText(this@PlaylistsActivity, "Cache vidé", Toast.LENGTH_SHORT).show()
+                        refresh()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L * 1024L ->
+            String.format(java.util.Locale.FRANCE, "%.1f Go", bytes / 1024.0 / 1024.0 / 1024.0)
+        bytes >= 1024L * 1024L ->
+            String.format(java.util.Locale.FRANCE, "%.0f Mo", bytes / 1024.0 / 1024.0)
+        else -> "${bytes / 1024} Ko"
     }
 
     // -------------------------------------------------- sauvegarde / import

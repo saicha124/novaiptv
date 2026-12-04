@@ -1626,4 +1626,14 @@ class Repo(context: Context) {
         store.clearCache()
         resetMemory()
     }
+
+    /** Vide le cache disque d'une IPTV précise (et la mémoire si c'est l'active). */
+    fun clearCacheForPlaylist(id: String) {
+        store.clearCacheForPlaylist(id)
+        if (id == store.activePlaylistId) resetMemory()
+    }
+
+    /** Taille du cache disque d'une IPTV précise, en octets. */
+    fun cacheSizeForPlaylist(id: String): Long =
+        store.cacheSizeForPlaylist(id)
 }

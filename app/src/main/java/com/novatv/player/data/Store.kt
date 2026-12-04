@@ -1641,4 +1641,32 @@ class Store(context: Context) {
             .forEach { name -> runCatching { File(dir, cacheFile(name)).delete() } }
         deleteVodCategories()
     }
+
+    /**
+     * Vide le cache disque d'une IPTV précise (sans l'activer), pour libérer de
+     * l'espace ou repartir de zéro sur une source sans toucher aux autres.
+     */
+    fun clearCacheForPlaylist(id: String) {
+        val pid = id.trim()
+        listOf("channels2.json", "epg2.json", "vod_movie.json", "vod_series.json", "epg.xml")
+            .forEach { name -> runCatching { File(dir, cacheFile(name, pid)).delete() } }
+        dir.listFiles()
+            ?.filter { it.name.startsWith("vodcat_") && it.name.endsWith("_${pid}.json") }
+            ?.forEach { file -> runCatching { file.delete() } }
+    }
+
+    /** Taille approximative du cache disque d'une IPTV précise, en octets. */
+    fun cacheSizeForPlaylist(id: String): Long {
+        val pid = id.trim()
+        val names = listOf("channels2.json", "epg2.json", "vod_movie.json", "vod_series.json", "epg.xml")
+            .map { cacheFile(it, pid) }
+        val vodCats = dir.listFiles()
+            ?.filter { it.name.startsWith("vodcat_") && it.name.endsWith("_${pid}.json") }
+            ?.map { it.name }
+            .orEmpty()
+        return (names + vodCats)
+            .map { File(dir, it) }
+            .filter { it.isFile }
+            .sumOf { it.length() }
+    }
 }
