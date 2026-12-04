@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.51 — Téléchargement</title>
+<title>NovaTV 2.13.52 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-  <h1>NovaTV 2.13.51</h1>
-  <p class="lead">versionCode 149, minSdk 21, cible Android 14. 2.13.51 : les favoris, noms de chaînes et réglages de catégories de chaque IPTV sont préservés par la migration, et la recherche du menu principal interroge de nouveau toutes les IPTV.</p>
+  <h1>NovaTV 2.13.52</h1>
+  <p class="lead">versionCode 150, minSdk 21, cible Android 14. 2.13.52 : ouvrir depuis la recherche multi-sources une chaîne, un film ou une série d'une autre IPTV bascule sur la source qui le fournit ; la migration ne perd plus les données d'une IPTV sans cache.</p>
 
-  <a class="dl" href="/NovaTV-2.13.51.apk" download>⬇ Télécharger l'APK (6,8 Mo)</a>
-  <div class="meta"><span>NovaTV-2.13.51.apk</span><span>7 100 765 octets</span></div>
+  <a class="dl" href="/NovaTV-2.13.52.apk" download>⬇ Télécharger l'APK (6,8 Mo)</a>
+  <div class="meta"><span>NovaTV-2.13.52.apk</span><span>7101348 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,15 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.51.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.52.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.52</h2>
+  <ul>
+    <li><strong>Ouverture depuis la recherche multi-sources.</strong> Toucher une chaîne, un film ou une série d'une autre IPTV bascule d'abord sur l'IPTV qui le fournit, puis ouvre le lecteur ou la fiche : plus d'échec « chaîne indisponible » ni de fiche vide.</li>
+    <li><strong>Migration sans perte, même sans cache.</strong> Les titres VOD dont l'IPTV d'origine est inconnue (cache pas encore téléchargé) sont recopiés dans toutes les IPTV, et les listes par chaîne sont attribuées à toutes les IPTV tant que le propriétaire est inconnu.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.51</h2>
   <ul>

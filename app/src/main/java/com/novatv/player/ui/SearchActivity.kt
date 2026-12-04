@@ -85,7 +85,7 @@ class SearchActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         channelAdapter = ChannelAdapter(
-            onClick = { row -> openChannel(row.channel) },
+            onClick = { row -> openChannel(row) },
             onLongClick = { }
         )
         binding.channelGrid.layoutManager = GridLayoutManager(this, 3)
@@ -243,7 +243,7 @@ class SearchActivity : AppCompatActivity() {
                                 (nq.length >= 4 && (levenshtein(nnName, nq) <= 2 || levenshtein(nnRaw, nq) <= 2))
                         }.map { ch ->
                             val name = names[ch.id]?.takeIf { it.isNotBlank() } ?: ch.name
-                            ChannelRow(ch, ch.group, favorites.contains(ch.id), name)
+                            ChannelRow(ch, ch.group, favorites.contains(ch.id), name, pid)
                         }.sortedWith(compareBy({ searchScore(it.title, nq) }, { it.title.length }))
 
                         // --- Films/séries : uniquement les données déjà en cache ---
@@ -582,17 +582,35 @@ class SearchActivity : AppCompatActivity() {
         }
     }
 
-    private fun openChannel(channel: Channel) {
-        val intent = Intent(this, PlayerActivity::class.java)
-        intent.putExtra(PlayerActivity.EXTRA_CHANNEL_ID, channel.id)
-        intent.putExtra(PlayerActivity.EXTRA_LIST_KEY, "all")
-        startActivity(intent)
+    /**
+     * Bascule sur l'IPTV qui fournit le contenu avant de l'ouvrir : sinon le
+     * lecteur ou la fiche lit dans l'IPTV active et la chaîne/film/série est
+     * introuvable.
+     */
+    private suspend fun ensureSource(pid: String) {
+        if (pid.isBlank() || pid == repo.store.activePlaylistId) return
+        repo.store.activatePlaylist(pid)
+        repo.resetMemory()
+        withContext(Dispatchers.IO) { repo.loadFromCache() }
+    }
+
+    private fun openChannel(row: ChannelRow) {
+        lifecycleScope.launch {
+            ensureSource(row.sourceId)
+            val intent = Intent(this@SearchActivity, PlayerActivity::class.java)
+            intent.putExtra(PlayerActivity.EXTRA_CHANNEL_ID, row.channel.id)
+            intent.putExtra(PlayerActivity.EXTRA_LIST_KEY, "all")
+            startActivity(intent)
+        }
     }
 
     private fun openVod(item: VodItem) {
-        val intent = Intent(this, VodDetailActivity::class.java)
-        intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
-        startActivity(intent)
+        lifecycleScope.launch {
+            ensureSource(item.sourceId)
+            val intent = Intent(this@SearchActivity, VodDetailActivity::class.java)
+            intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
+            startActivity(intent)
+        }
     }
 
     private class HistoryAdapter(

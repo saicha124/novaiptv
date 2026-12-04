@@ -386,22 +386,29 @@ class Store(context: Context) {
             putStr("groupPrefs", "")
         }
 
-        // Favoris et reprises VOD : chaque titre reçoit l'IPTV qui le fournit,
-        // pour que le filtrage n'ait plus à lire le catalogue à l'affichage.
+        // Favoris et reprises VOD : chaque titre reçoit l'IPTV qui le fournit.
+        // Si l'IPTV d'origine est inconnue (cache pas encore présent), le
+        // titre est recopié pour toutes les IPTV : aucune ne le perd, et le
+        // filtrage n'a plus à lire le catalogue à l'affichage.
         for (name in listOf("favoriteVod", "vodRecent")) {
             val raw = readList<VodItem>(name, emptyList())
             if (raw.isEmpty()) continue
             var changed = false
-            val tagged = raw.map { item ->
-                if (item.sourceId.isNotBlank()) return@map item
+            val tagged = ArrayList<VodItem>()
+            for (item in raw) {
+                if (item.sourceId.isNotBlank()) {
+                    tagged.add(item)
+                    continue
+                }
                 changed = true
                 val owner = owners[item.id]?.takeIf { it.isNotEmpty() }
-                val pid = when {
-                    owner == null -> activeId
-                    activeId in owner -> activeId
-                    else -> owner.first()
+                if (owner == null) {
+                    for (pid in ids) tagged.add(item.copy(sourceId = pid))
+                } else if (activeId in owner) {
+                    tagged.add(item.copy(sourceId = activeId))
+                } else {
+                    tagged.add(item.copy(sourceId = owner.first()))
                 }
-                item.copy(sourceId = pid)
             }
             if (changed) writeList(name, tagged)
         }

@@ -17,7 +17,8 @@ data class ChannelRow(
     val channel: Channel,
     val info: String,
     val favorite: Boolean,
-    val title: String = channel.name
+    val title: String = channel.name,
+    val sourceId: String = ""
 )
 
 /**
