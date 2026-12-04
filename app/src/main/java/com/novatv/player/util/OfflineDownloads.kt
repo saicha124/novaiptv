@@ -107,22 +107,36 @@ object OfflineDownloads {
         return download != null && download.state == Download.STATE_COMPLETED
     }
 
+    /** Téléchargements actuellement en cours/connus du gestionnaire (avec progression live). */
+    fun currentDownloads(context: Context): List<Download> {
+        return runCatching { downloadManager(context).currentDownloads }.getOrNull().orEmpty()
+    }
+
     /** Renvoie le téléchargement associé (pour rejouer avec les bons flux). */
     fun getDownload(context: Context, contentId: String): Download? {
         if (contentId.isBlank()) return null
+        // Progression live : on privilégie les téléchargements en cours du gestionnaire.
+        val live = currentDownloads(context).firstOrNull { it.request.id == contentId }
+        if (live != null) return live
         return runCatching { downloadManager(context).downloadIndex.getDownload(contentId) }.getOrNull()
     }
 
     /** Tous les téléchargements connus du gestionnaire. */
     fun allDownloads(context: Context): List<Download> {
-        val result = ArrayList<Download>()
+        val result = LinkedHashMap<String, Download>()
+        // Téléchargements terminés / historiques (base de données).
         runCatching {
             val cursor = downloadManager(context).downloadIndex.getDownloads()
             cursor.use {
-                while (it.moveToNext()) result.add(it.getDownload())
+                while (it.moveToNext()) {
+                    val d = it.getDownload()
+                    result[d.request.id] = d
+                }
             }
         }
-        return result
+        // Téléchargements en cours : progression live, écrase l'entrée persistée.
+        currentDownloads(context).forEach { d -> result[d.request.id] = d }
+        return result.values.toList()
     }
 
     /** Téléchargements filtrés par état. */

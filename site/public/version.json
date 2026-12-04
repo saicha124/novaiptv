@@ -1,7 +1,7 @@
 {
-  "versionCode": 158,
-  "versionName": "2.13.60",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.60.apk",
-  "changelog": "2.13.60 : persistance du VodItem téléchargé dès le démarrage du téléchargement, affichage dans la catégorie Téléchargements avec barre de progression, simplification du flux de téléchargement.",
-  "sha256": "50cc363b1750d5999ef89461386f7b656404c95c3ddb5233d8178b785a6c63e1"
+  "versionCode": 159,
+  "versionName": "2.13.61",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.61.apk",
+  "changelog": "2.13.61 : progression des téléchargements en temps réel (lecture live de DownloadManager) au lieu de rester à 0 %.",
+  "sha256": "46e85e90d17cec53f35583f39b57e89cfdeb9e748f9100f2d9bce87e01b650bd"
 }
