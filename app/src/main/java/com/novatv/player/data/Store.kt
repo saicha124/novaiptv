@@ -1393,11 +1393,43 @@ class Store(context: Context) {
     fun saveChannelsForPlaylist(list: List<Channel>, playlistId: String) =
         writeJson(cacheFile("channels2.json", playlistId), list)
 
-    fun loadChannels(): List<Channel> = readJson(
-        cacheFile("channels2.json"),
-        object : TypeToken<List<Channel>>() {}.type,
-        emptyList()
-    )
+    fun loadChannels(): List<Channel> {
+        val primary = readJson(
+            cacheFile("channels2.json"),
+            object : TypeToken<List<Channel>>() {}.type,
+            emptyList<Channel>()
+        )
+        if (primary.isNotEmpty()) return primary
+        // Fallback : un cache de chaînes existe sous un autre nom (ancienne
+        // version ou identifiant perdu). On le relit au lieu de forcer un
+        // nouveau téléchargement, puis on le range sous l'IPTV active.
+        val target = File(dir, cacheFile("channels2.json"))
+        val candidates = dir.listFiles()?.filter { file ->
+            file.isFile && file.name.startsWith("channels2") && file.name.endsWith(".json") &&
+                file.absolutePath != target.absolutePath
+        }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        for (file in candidates) {
+            val list = runCatching {
+                gson.fromJson<List<Channel>>(file.readText(), object : TypeToken<List<Channel>>() {}.type)
+            }.getOrNull().orEmpty()
+            if (list.isNotEmpty()) {
+                runCatching { file.copyTo(target, overwrite = false) }
+                return list
+            }
+        }
+        // Dernier repli : fichier global sans suffixe.
+        val global = File(dir, "channels2.json")
+        if (global.exists() && global.absolutePath != target.absolutePath) {
+            val list = runCatching {
+                gson.fromJson<List<Channel>>(global.readText(), object : TypeToken<List<Channel>>() {}.type)
+            }.getOrNull().orEmpty()
+            if (list.isNotEmpty()) {
+                runCatching { global.copyTo(target, overwrite = false) }
+                return list
+            }
+        }
+        return emptyList()
+    }
 
     /** Charge les chaînes en cache pour une playlist donnée (multi-sources). */
     fun loadChannelsForPlaylist(playlistId: String): List<Channel> {
@@ -1470,11 +1502,32 @@ class Store(context: Context) {
     fun saveEpgForPlaylist(map: Map<String, List<Program>>, playlistId: String) =
         writeJson(cacheFile("epg2.json", playlistId), map)
 
-    fun loadEpg(): Map<String, List<Program>> = readJson(
-        cacheFile("epg2.json"),
-        object : TypeToken<Map<String, List<Program>>>() {}.type,
-        emptyMap()
-    )
+    fun loadEpg(): Map<String, List<Program>> {
+        val primary = readJson(
+            cacheFile("epg2.json"),
+            object : TypeToken<Map<String, List<Program>>>() {}.type,
+            emptyMap<String, List<Program>>()
+        )
+        if (primary.isNotEmpty()) return primary
+        val target = File(dir, cacheFile("epg2.json"))
+        val candidates = dir.listFiles()?.filter { file ->
+            file.isFile && file.name.startsWith("epg2") && file.name.endsWith(".json") &&
+                file.absolutePath != target.absolutePath
+        }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        for (file in candidates) {
+            val map = runCatching {
+                gson.fromJson<Map<String, List<Program>>>(
+                    file.readText(),
+                    object : TypeToken<Map<String, List<Program>>>() {}.type
+                )
+            }.getOrNull().orEmpty()
+            if (map.isNotEmpty()) {
+                runCatching { file.copyTo(target, overwrite = false) }
+                return map
+            }
+        }
+        return emptyMap()
+    }
 
     fun saveVod(kind: String, list: List<VodItem>) = saveVodForPlaylist(kind, list, activePlaylistId)
 
@@ -1483,11 +1536,29 @@ class Store(context: Context) {
         writeJson(cacheFile("vod_$kind.json", playlistId), list)
     }
 
-    fun loadVod(kind: String): List<VodItem> = readJson<List<VodItem>>(
-        cacheFile("vod_$kind.json"),
-        object : TypeToken<List<VodItem>>() {}.type,
-        emptyList()
-    ).filterVisibleVod()
+    fun loadVod(kind: String): List<VodItem> {
+        val target = File(dir, cacheFile("vod_$kind.json"))
+        val primary = readJson<List<VodItem>>(
+            cacheFile("vod_$kind.json"),
+            object : TypeToken<List<VodItem>>() {}.type,
+            emptyList()
+        )
+        if (primary.isNotEmpty()) return primary.filterVisibleVod()
+        val candidates = dir.listFiles()?.filter { file ->
+            file.isFile && file.name.startsWith("vod_$kind") && file.name.endsWith(".json") &&
+                file.absolutePath != target.absolutePath
+        }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        for (file in candidates) {
+            val list = runCatching {
+                gson.fromJson<List<VodItem>>(file.readText(), object : TypeToken<List<VodItem>>() {}.type)
+            }.getOrNull().orEmpty()
+            if (list.isNotEmpty()) {
+                runCatching { file.copyTo(target, overwrite = false) }
+                return list.filterVisibleVod()
+            }
+        }
+        return emptyList()
+    }
 
     /** Cache d'une catégorie Stalker, pour ne pas re-télécharger les pages. */
     fun saveVodCategory(kind: String, genreId: String, list: List<VodItem>) =

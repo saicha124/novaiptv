@@ -638,7 +638,7 @@ class Repo(context: Context) {
         val playlistId = store.activePlaylistId
         // Le cache relu est celui de l'IPTV active : si la source a changé
         // depuis le dernier chargement, on relit, même si [loaded] est vrai.
-        if (loaded && memoryPlaylistId == playlistId) return
+        if (loaded && memoryPlaylistId == playlistId && channels.isNotEmpty()) return
         channels = completeChannelImages(store.loadChannels())
         replaceEpg(store.loadEpg())
         memoryPlaylistId = playlistId
