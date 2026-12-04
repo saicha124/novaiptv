@@ -1,7 +1,7 @@
 {
-  "versionCode": 156,
-  "versionName": "2.13.58",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.58.apk",
-  "changelog": "2.13.58 : catégorie Téléchargements, progression des séries, invite lire/supprimer à la fin d'un téléchargement, barre de progression avec pourcentage, correction du service de notification.",
-  "sha256": "63c358412bcfe80800f30dfc26b0f472fe1aa5bc8025b9fe820f827b3f565399"
+  "versionCode": 157,
+  "versionName": "2.13.59",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.59.apk",
+  "changelog": "2.13.59 : catégorie Téléchargements corrigée (affichage des téléchargements en cours, barre de progression temps réel avec pourcentage, invite lire/supprimer à la fin).",
+  "sha256": "8d928a03009bbbb941dd6d2c42bb3d158d832721f5cc60fa7dc659acae2cccf0"
 }
