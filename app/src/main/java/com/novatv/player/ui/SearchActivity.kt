@@ -207,14 +207,14 @@ class SearchActivity : AppCompatActivity() {
                 val hidden = repo.store.hiddenChannels
                 val hideAdult = repo.store.hideAdult
 
-                // Liste des playlists visibles (toutes les playlists configurées ;
-                // repli sur la source courante si aucune n'est enregistrée).
-                val playlists = repo.store.playlists
-                val sources: List<Pair<String, String>> = if (playlists.isNotEmpty()) {
-                    playlists.map { it.id to it.displayName() }
-                } else {
-                    listOf(repo.store.activePlaylistId.ifBlank { "" } to (repo.store.activePlaylist?.displayName() ?: "Source"))
-                }
+                // Recherche limitée à l'IPTV sélectionnée : les chaînes, films
+                // et séries d'un autre abonnement ne se mélangent plus aux
+                // résultats, même s'ils sont en cache.
+                val activeId = repo.store.activePlaylistId
+                val active = repo.store.activePlaylist
+                val sources: List<Pair<String, String>> = listOf(
+                    activeId to (active?.displayName() ?: "IPTV active")
+                )
 
                 val allChannelHits = ArrayList<ChannelRow>()
                 val allMovieHits = ArrayList<VodItem>()

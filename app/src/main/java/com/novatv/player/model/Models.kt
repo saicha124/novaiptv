@@ -51,7 +51,9 @@ data class VodItem(
     val language: String? = null,
     val ext: String? = null,
     val url: String? = null,
-    val cmd: String? = null
+    val cmd: String? = null,
+    /** IPTV qui a fourni ce titre : favoris et « Reprendre » restent par source. */
+    val sourceId: String = ""
 ) : Serializable {
     companion object {
         const val KIND_MOVIE = "movie"

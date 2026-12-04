@@ -1,6 +1,6 @@
 {
-  "versionCode": 147,
-  "versionName": "2.13.49",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.49.apk",
-  "changelog": "2.13.49 : la sélection d'une IPTV retire immédiatement les chaînes, catégories et rails de l'ancienne source à l'écran ; les chaînes en mémoire sont liées à l'IPTV active (aucune chaîne d'un autre abonnement ne peut être affichée) ; le guide EPG et le short EPG sont enregistrés sous l'IPTV qui les a fournis, même si la source change pendant le téléchargement ; Films/Séries recharge la source active."
+  "versionCode": 148,
+  "versionName": "2.13.50",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.50.apk",
+  "changelog": "2.13.50 : favoris, « Reprendre la lecture », favoris de chaînes, récents, noms de chaînes, chaînes masquées, guide manuel, catégories masquées (et leur tri) et date de mise à jour sont maintenant propres à l'IPTV sélectionnée ; la recherche ne porte plus que sur l'IPTV active ; les catégories en cache d'une autre IPTV ne sont plus relues pour une source héritée."
 }

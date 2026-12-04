@@ -28,6 +28,20 @@ class Repo(context: Context) {
         // Les caches de catégories écrits par une version qui interrompait sa
         // pagination contiennent des listes tronquées : on les jette une fois.
         runCatching { store.migrateCategoryCache() }
+        // Favoris, historique, noms de chaînes et catégories masquées passent
+        // sous l'IPTV active : les sources ne partagent plus ces listes.
+        runCatching { store.migrateScopedContent() }
+    }
+
+    /**
+     * Marque des titres VOD avec l'IPTV qui les a fournis. Favoris et
+     * « Reprendre la lecture » peuvent ainsi rester propres à chaque source.
+     */
+    private fun tagSource(
+        list: List<VodItem>,
+        playlistId: String = store.activePlaylistId
+    ): List<VodItem> = if (playlistId.isBlank()) list else list.map { item ->
+        if (item.sourceId.isBlank()) item.copy(sourceId = playlistId) else item
     }
 
     private val http = OkHttpClient.Builder()
@@ -852,6 +866,9 @@ class Repo(context: Context) {
 
     /** Changement de profil : tout ce qui était chargé en mémoire est oublié. */
     fun resetForProfile() {
+        // Nouveau profil : ses listes (favoris, noms, catégories masquées)
+        // passent sous son IPTV active avant tout affichage.
+        runCatching { store.migrateScopedContent() }
         channels = emptyList()
         memoryPlaylistId = ""
         channelsForCache.clear()
@@ -902,7 +919,7 @@ class Repo(context: Context) {
         val playlistId = store.activePlaylistId
         if (!force) {
             val cached = store.loadVod(kind)
-            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
+            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached, playlistId))
         }
         onStatus("Chargement du catalogue…")
         val list = runCatching {
@@ -922,8 +939,9 @@ class Repo(context: Context) {
         // Résultat arrivé après un changement de source : jamais affiché ni
         // enregistré, il ne décrit plus l'IPTV sélectionnée.
         if (!sourceUnchanged(snapshot)) return@withContext emptyList()
-        if (list.isNotEmpty()) store.saveVodForPlaylist(kind, list, playlistId)
-        visibleVod(list)
+        val tagged = tagSource(list, playlistId)
+        if (tagged.isNotEmpty()) store.saveVodForPlaylist(kind, tagged, playlistId)
+        visibleVod(tagged)
     }
 
     /** Catégories VOD (Stalker) ou catalogue unique pour les autres sources. */
@@ -984,7 +1002,7 @@ class Repo(context: Context) {
             // Comme en 2.10.4 : une catégorie déjà en cache s'ouvre tout de suite,
             // sans repaginer quoi que ce soit.
             val cached = store.loadVodCategory(kind, genreId)
-            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
+            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached, playlistId))
         }
         val session = runCatching { ensureStalker() }.getOrNull()
             ?: return@withContext emptyList()
@@ -1019,11 +1037,12 @@ class Repo(context: Context) {
         // partielle serait ensuite servie comme une catégorie entière. Le cache
         // n'est donc rempli qu'une fois la lecture allée au bout.
         if (!sourceUnchanged(snapshot)) return@withContext emptyList()
-        if (list.isNotEmpty() && complete) {
-            if (genreId == "*") store.saveVodForPlaylist(kind, list, playlistId)
-            else store.saveVodCategoryForPlaylist(kind, genreId, list, playlistId)
+        val tagged = tagSource(list, playlistId)
+        if (tagged.isNotEmpty() && complete) {
+            if (genreId == "*") store.saveVodForPlaylist(kind, tagged, playlistId)
+            else store.saveVodCategoryForPlaylist(kind, genreId, tagged, playlistId)
         }
-        visibleVod(list)
+        visibleVod(tagged)
     }
 
     /**
@@ -1033,7 +1052,7 @@ class Repo(context: Context) {
     suspend fun vodPreview(kind: String, limit: Int = 20): List<VodItem> =
         withContext(Dispatchers.IO) {
             val cached = store.loadVod(kind)
-            if (cached.isNotEmpty()) return@withContext visibleVod(cached).take(limit)
+            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached)).take(limit)
             val snapshot = sourceSnapshot()
             if (store.sourceMode == Store.MODE_STALKER) {
                 val session = runCatching { ensureStalker() }.getOrNull()
@@ -1042,7 +1061,7 @@ class Repo(context: Context) {
                     Stalker.vodPreview(http, session, kind, limit)
                 }.getOrDefault(emptyList())
                 if (!sourceUnchanged(snapshot)) return@withContext emptyList()
-                return@withContext visibleVod(preview)
+                return@withContext visibleVod(tagSource(preview))
             }
             loadVod(kind).take(limit)
         }
@@ -1115,7 +1134,7 @@ class Repo(context: Context) {
     }
 
     /** Catalogue en cache, déjà filtré, pour un premier rendu sans attendre le réseau. */
-    fun cachedVod(kind: String): List<VodItem> = visibleVod(store.loadVod(kind))
+    fun cachedVod(kind: String): List<VodItem> = visibleVod(tagSource(store.loadVod(kind)))
 
     /**
      * Catégories de films du rail de l'accueil : celles du portail (Stalker) ou,
@@ -1161,7 +1180,7 @@ class Repo(context: Context) {
                     (it.category.orEmpty().equals(category.name, true) ||
                         it.category.orEmpty().equals(category.id, true))
             }
-            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
+            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached))
             if (store.sourceMode == Store.MODE_STALKER) {
                 return@withContext loadVodCategory(
                     VodItem.KIND_SERIES,
@@ -1191,7 +1210,7 @@ class Repo(context: Context) {
                     (it.category.orEmpty().equals(category.name, true) ||
                         it.category.orEmpty().equals(category.id, true))
             }
-            if (cached.isNotEmpty()) return@withContext visibleVod(cached)
+            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached))
             if (store.sourceMode == Store.MODE_STALKER) {
                 return@withContext loadVodCategory(
                     VodItem.KIND_MOVIE,

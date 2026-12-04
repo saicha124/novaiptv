@@ -215,6 +215,51 @@ class Store(context: Context) {
     /** Clé de préférence réelle, préfixée par le profil courant. */
     private fun pk(name: String): String = keyPrefix + name
 
+    /**
+     * Clé propre à l'IPTV active. Favoris, historique, noms de chaînes,
+     * catégories masquées et guide manuel ne se mélangent plus entre deux
+     * abonnements : chaque IPTV garde ses propres listes.
+     */
+    private fun playlistPref(name: String): String {
+        val id = activePlaylistId
+        return if (id.isBlank()) name else "${name}_$id"
+    }
+
+    /**
+     * Reprend les listes globales des versions précédentes et les range sous
+     * l'IPTV active (une seule fois par profil). Les IPTV suivantes démarrent
+     * avec leurs propres listes, vides, au lieu d'hériter des favoris d'une autre.
+     */
+    fun migrateScopedContent() {
+        if (bool("contentScopedV1")) return
+        val id = activePlaylistId
+        if (playlists.isEmpty() || id.isBlank()) {
+            putBool("contentScopedV1", true)
+            return
+        }
+        val suffix = "_$id"
+        listOf("favorites", "recents", "myList", "hiddenChannels", "lockedChannels", "lockedGroups")
+            .forEach { name ->
+                val legacy = strSet(name).toSet()
+                if (legacy.isNotEmpty()) {
+                    if (strSet(name + suffix).isEmpty()) putStrSet(name + suffix, legacy)
+                    putStrSet(name, emptySet())
+                }
+            }
+        listOf(
+            "channelNames", "watchTime", "channelEpg",
+            "channelVideoDecoder", "channelAudioDecoder", "groupPrefs"
+        ).forEach { name ->
+            val legacy = str(name)
+            if (legacy.isNotBlank()) {
+                if (str(name + suffix).isBlank()) putStr(name + suffix, legacy)
+                putStr(name, "")
+            }
+        }
+        putBool("contentScopedV1", true)
+        invalidateCaches()
+    }
+
     private fun str(name: String, fallback: String = "") =
         prefs.getString(pk(name), fallback) ?: fallback
 
@@ -574,9 +619,10 @@ class Store(context: Context) {
     val effectiveMac: String
         get() = stalkerMac.ifBlank { suggestedMac }
 
+    /** Date de la dernière mise à jour, propre à chaque IPTV. */
     var lastRefresh: Long
-        get() = long("lastRefresh")
-        set(value) = putLong("lastRefresh", value)
+        get() = long(playlistPref("lastRefresh"))
+        set(value) = putLong(playlistPref("lastRefresh"), value)
 
     var resizeMode: Int
         get() = int("resizeMode")
@@ -622,12 +668,12 @@ class Store(context: Context) {
         set(value) = putBool("hideAdult", value)
 
     var lockedGroups: MutableSet<String>
-        get() = strSet("lockedGroups")
-        set(value) { putStrSet("lockedGroups", value) }
+        get() = strSet(playlistPref("lockedGroups"))
+        set(value) { putStrSet(playlistPref("lockedGroups"), value) }
 
     var lockedChannels: MutableSet<String>
-        get() = strSet("lockedChannels")
-        set(value) { putStrSet("lockedChannels", value) }
+        get() = strSet(playlistPref("lockedChannels"))
+        set(value) { putStrSet(playlistPref("lockedChannels"), value) }
 
     // ---------------------------------------------------------------- cache
 
@@ -644,45 +690,93 @@ class Store(context: Context) {
         set(value) = putLong("activeRecStart", value)
 
     var favorites: MutableSet<String>
-        get() = strSet("favorites")
-        set(value) { putStrSet("favorites", value) }
+        get() = strSet(playlistPref("favorites"))
+        set(value) { putStrSet(playlistPref("favorites"), value) }
 
-    /** Films et séries mis en favori, avec leur fiche pour les retrouver hors catalogue. */
+    /** Favoris enregistrés, toutes IPTV confondues (usage interne). */
+    private fun rawFavoriteVod(): List<VodItem> = readList("favoriteVod", emptyList())
+
+    /**
+     * Films et séries favoris de l'IPTV active seulement : un titre gardé
+     * depuis un autre abonnement n'est plus affiché dans ★ Favoris.
+     */
     var favoriteVod: List<VodItem>
-        get() = readList("favoriteVod", emptyList())
+        get() = filterActiveSource(rawFavoriteVod())
         set(value) = writeList("favoriteVod", value)
 
     fun isVodFavorite(id: String): Boolean = favoriteVod.any { it.id == id }
 
     /** Ajoute ou retire un titre des favoris ; renvoie true s'il vient d'être ajouté. */
     fun toggleVodFavorite(item: VodItem): Boolean {
-        val list = favoriteVod
-        val added = list.none { it.id == item.id }
-        favoriteVod = if (added) listOf(item) + list else list.filterNot { it.id == item.id }
+        val raw = rawFavoriteVod()
+        val tagged = item.withSource(activePlaylistId)
+        val added = raw.none { it.id == tagged.id && it.kind == tagged.kind }
+        writeList(
+            "favoriteVod",
+            if (added) listOf(tagged) + raw
+            else raw.filterNot { it.id == tagged.id && it.kind == tagged.kind }
+        )
         return added
     }
 
+    /** Marque un titre avec l'IPTV qui le fournit (une seule fois). */
+    private fun VodItem.withSource(id: String): VodItem =
+        if (sourceId.isNotBlank() || id.isBlank()) this else copy(sourceId = id)
+
+    /** Ne garde que les titres de l'IPTV active (favoris, historique VOD). */
+    private fun filterActiveSource(list: List<VodItem>): List<VodItem> {
+        if (list.isEmpty()) return list
+        val pid = activePlaylistId
+        if (pid.isBlank()) return list.filter { it.sourceId.isBlank() }
+        val legacy = list.filter { it.sourceId.isBlank() }
+        val known = if (legacy.isEmpty()) emptySet() else activeVodIds()
+        return list.filter { item ->
+            if (item.sourceId.isNotBlank()) item.sourceId == pid
+            // Ancien titre sans IPTV d'origine : gardé seulement s'il figure
+            // dans le catalogue de la source active.
+            else item.id in known
+        }
+    }
+
+    /** Identifiants du catalogue VOD en cache de l'IPTV active (mémoïsé). */
+    @Volatile
+    private var activeVodIdsCache: Set<String>? = null
+    @Volatile
+    private var activeVodIdsOwner: String = ""
+
+    private fun activeVodIds(): Set<String> {
+        val pid = activePlaylistId
+        if (pid == activeVodIdsOwner) activeVodIdsCache?.let { return it }
+        val ids = (loadVod(VodItem.KIND_MOVIE) + loadVod(VodItem.KIND_SERIES) +
+            loadCachedVodCategories(VodItem.KIND_MOVIE, pid) +
+            loadCachedVodCategories(VodItem.KIND_SERIES, pid))
+            .mapTo(HashSet()) { it.id }
+        activeVodIdsOwner = pid
+        activeVodIdsCache = ids
+        return ids
+    }
+
     var myList: MutableSet<String>
-        get() = strSet("myList")
-        set(value) { putStrSet("myList", value) }
+        get() = strSet(playlistPref("myList"))
+        set(value) { putStrSet(playlistPref("myList"), value) }
 
     var recents: List<String>
-        get() = readList("recents", emptyList<String>())
-        set(value) = writeList("recents", value)
+        get() = readList(playlistPref("recents"), emptyList<String>())
+        set(value) = writeList(playlistPref("recents"), value)
 
     var hiddenChannels: MutableSet<String>
-        get() = strSet("hiddenChannels")
-        set(value) { putStrSet("hiddenChannels", value) }
+        get() = strSet(playlistPref("hiddenChannels"))
+        set(value) { putStrSet(playlistPref("hiddenChannels"), value) }
 
     /** Affectation manuelle d'une source EPG à une chaîne : id de chaîne → clé EPG. */
     var channelEpg: MutableMap<String, String>
-        get() = readStrMap("channelEpg")
-        set(value) = writeStrMap("channelEpg", value)
+        get() = readStrMap(playlistPref("channelEpg"))
+        set(value) = writeStrMap(playlistPref("channelEpg"), value)
 
     /** Nom personnalisé d'une chaîne (renommage) : id → nom. Vide = nom d'origine. */
     var channelNames: MutableMap<String, String>
-        get() = readStrMap("channelNames")
-        set(value) = writeStrMap("channelNames", value)
+        get() = readStrMap(playlistPref("channelNames"))
+        set(value) = writeStrMap(playlistPref("channelNames"), value)
 
     fun setChannelName(id: String, name: String) {
         if (id.isBlank()) return
@@ -693,10 +787,10 @@ class Store(context: Context) {
 
     /** Temps de visionnage cumulé par chaîne, en millisecondes. */
     var watchTime: MutableMap<String, Long>
-        get() = readStrMap("watchTime")
+        get() = readStrMap(playlistPref("watchTime"))
             .mapNotNull { (id, value) -> value.toLongOrNull()?.let { id to it } }
             .toMap().toMutableMap()
-        set(value) = writeStrMap("watchTime", value.mapValues { it.value.toString() })
+        set(value) = writeStrMap(playlistPref("watchTime"), value.mapValues { it.value.toString() })
 
     fun addWatchTime(channelId: String, millis: Long) {
         if (millis <= 0L) return
@@ -707,15 +801,17 @@ class Store(context: Context) {
 
     // --------------------------------------------------------- groupe/chaîne
 
+    /** Réglages de catégories, propres à l'IPTV active (masquage, favoris seuls, tri). */
     var groupPrefs: MutableMap<String, GroupPref>
         get() {
             ensureCaches()
-            val key = pk("groupPrefs")
+            val name = playlistPref("groupPrefs")
+            val key = pk(name)
             groupPrefsCache?.let { if (groupPrefsCacheKey == key) return it }
             val map = java.util.concurrent.ConcurrentHashMap<String, GroupPref>()
             runCatching {
                 gson.fromJson<Map<String, GroupPref>>(
-                    str("groupPrefs"),
+                    str(name),
                     object : TypeToken<Map<String, GroupPref>>() {}.type
                 )
             }.getOrNull()?.let { map.putAll(it) }
@@ -725,11 +821,12 @@ class Store(context: Context) {
         }
         set(value) {
             ensureCaches()
+            val name = playlistPref("groupPrefs")
             val copy = java.util.concurrent.ConcurrentHashMap<String, GroupPref>()
             copy.putAll(value)
             groupPrefsCache = copy
-            groupPrefsCacheKey = pk("groupPrefs")
-            putStr("groupPrefs", gson.toJson(copy))
+            groupPrefsCacheKey = pk(name)
+            putStr(name, gson.toJson(copy))
         }
 
     fun groupPref(group: String): GroupPref = groupPrefs[group] ?: GroupPref()
@@ -917,13 +1014,13 @@ class Store(context: Context) {
 
     /** Décodeur vidéo imposé à une chaîne précise : id → "auto" / "hardware" / "software". */
     var channelVideoDecoder: MutableMap<String, String>
-        get() = readStrMap("channelVideoDecoder")
-        set(value) = writeStrMap("channelVideoDecoder", value)
+        get() = readStrMap(playlistPref("channelVideoDecoder"))
+        set(value) = writeStrMap(playlistPref("channelVideoDecoder"), value)
 
     /** Décodeur audio imposé à une chaîne précise. */
     var channelAudioDecoder: MutableMap<String, String>
-        get() = readStrMap("channelAudioDecoder")
-        set(value) = writeStrMap("channelAudioDecoder", value)
+        get() = readStrMap(playlistPref("channelAudioDecoder"))
+        set(value) = writeStrMap(playlistPref("channelAudioDecoder"), value)
 
     fun videoDecoderFor(channelId: String): String =
         channelVideoDecoder[channelId] ?: videoDecoder
@@ -1032,9 +1129,13 @@ class Store(context: Context) {
         set(value) = putBool("vodAutoplayNext", value)
 
     /** Derniers titres lancés depuis la fiche, pour la rangée « Reprendre la lecture ». */
+    /**
+     * « Reprendre la lecture » de l'IPTV active uniquement : un film lancé
+     * depuis un autre abonnement ne remonte plus dans l'accueil.
+     */
     var vodRecent: List<VodItem>
         get() {
-            val list: List<VodItem> = readList("vodRecent", emptyList())
+            val list = filterActiveSource(readList("vodRecent", emptyList()))
             return if (hideAdult) {
                 list.filterNot { Adult.matches(it.name.orEmpty(), it.category.orEmpty()) }
             } else {
@@ -1044,15 +1145,23 @@ class Store(context: Context) {
         set(value) = writeList("vodRecent", value)
 
     fun addVodRecent(item: VodItem) {
-        val list = ArrayList(vodRecent)
-        list.removeAll { it.id == item.id }
-        list.add(0, item)
+        val tagged = item.withSource(activePlaylistId)
+        val list = rawFavoriteSourceList("vodRecent")
+        list.removeAll { it.id == tagged.id && it.kind == tagged.kind }
+        list.add(0, tagged)
         while (list.size > 24) list.removeAt(list.size - 1)
-        vodRecent = list
+        writeList("vodRecent", list)
     }
 
+    /** Toute la liste enregistrée, toutes IPTV confondues (usage interne). */
+    private fun rawFavoriteSourceList(name: String): ArrayList<VodItem> =
+        ArrayList(readList(name, emptyList()))
+
     fun removeVodRecent(id: String) {
-        vodRecent = vodRecent.filterNot { it.id == id }
+        val kept = rawFavoriteSourceList("vodRecent").filterNot { item ->
+            item.id == id && filterActiveSource(listOf(item)).isNotEmpty()
+        }
+        writeList("vodRecent", kept)
         setVodPosition(id, 0L)
     }
 
@@ -1148,10 +1257,14 @@ class Store(context: Context) {
         val suffix = if (playlistId.isBlank()) "" else "_$playlistId"
         val prefix = "vodcat_${kind}_"
         val expectedEnd = if (suffix.isEmpty()) ".json" else "$suffix.json"
+        // Sans identifiant (source héritée), seuls les fichiers non suffixés
+        // sont lus : les catégories des IPTV enregistrées ne se mélangent pas.
+        val foreign = Regex("_[0-9a-f]{8}(\\.total)?\\.json$")
         val result = ArrayList<VodItem>()
         val seen = HashSet<String>()
         dir.listFiles()?.forEach { file ->
             if (!file.name.startsWith(prefix) || !file.name.endsWith(expectedEnd)) return@forEach
+            if (suffix.isEmpty() && foreign.containsMatchIn(file.name)) return@forEach
             val items = runCatching {
                 gson.fromJson<List<VodItem>>(
                     file.readText(),
@@ -1193,8 +1306,10 @@ class Store(context: Context) {
     fun saveVod(kind: String, list: List<VodItem>) = saveVodForPlaylist(kind, list, activePlaylistId)
 
     /** Catalogue films/séries enregistré dans le cache de la playlist d'origine. */
-    fun saveVodForPlaylist(kind: String, list: List<VodItem>, playlistId: String) =
+    fun saveVodForPlaylist(kind: String, list: List<VodItem>, playlistId: String) {
         writeJson(cacheFile("vod_$kind.json", playlistId), list)
+        activeVodIdsOwner = ""
+    }
 
     fun loadVod(kind: String): List<VodItem> = readJson<List<VodItem>>(
         cacheFile("vod_$kind.json"),
@@ -1212,7 +1327,10 @@ class Store(context: Context) {
         genreId: String,
         list: List<VodItem>,
         playlistId: String
-    ) = writeJson(categoryCacheFile(kind, genreId, playlistId), list)
+    ) {
+        writeJson(categoryCacheFile(kind, genreId, playlistId), list)
+        activeVodIdsOwner = ""
+    }
 
     fun loadVodCategory(kind: String, genreId: String): List<VodItem> = readJson<List<VodItem>>(
         categoryCacheFile(kind, genreId),
@@ -1270,6 +1388,7 @@ class Store(context: Context) {
         runCatching { File(recording.path).delete() }.getOrDefault(false)
 
     fun clearVodCache(playlistId: String = activePlaylistId) {
+        activeVodIdsOwner = ""
         listOf("vod_movie.json", "vod_series.json")
             .forEach { name -> runCatching { File(dir, cacheFile(name, playlistId)).delete() } }
         deleteVodCategories(playlistId)
