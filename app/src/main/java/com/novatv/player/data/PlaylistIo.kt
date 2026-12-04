@@ -10,10 +10,12 @@ import com.google.gson.JsonParser
  * - JSON : tout est conservé (type, URL, guide, hôte/identifiants Xtream,
  *   portail et MAC Stalker, favoris, catégories masquées). À garder à l'abri :
  *   les identifiants y figurent en clair.
- * - TXT : une ligne par serveur, lisible et réimportable :
- *     `Nom | https://exemple/liste.m3u`
- *     `Nom | xtream | http://hote:8080 | utilisateur | motdepasse`
- *     `Nom | stalker | http://portail/c/ | 00:1A:79:12:34:56`
+ * - TXT : une ligne par serveur, au format des listes TiviMateK, réimportable
+ *   tel quel :
+ *     `http://portail:8080/c/ mac=00:1A:79:08:61:E4`
+ *     `http://hote:8000/get.php?username=u&password=p&type=m3u_plus user=u pass=p`
+ *     `http://exemple/liste.m3u`
+ *   L'ancien format `Nom | xtream | hote | utilisateur | motdepasse` reste lu.
  */
 object PlaylistIo {
 
@@ -78,22 +80,33 @@ object PlaylistIo {
         return Imported(added, skipped, firstId)
     }
 
+    /**
+     * Une ligne par IPTV, sans nom : l'adresse du serveur puis ses accès, comme
+     * dans les listes TiviMateK. Le nom est déduit de l'hôte à l'import.
+     */
     fun txt(store: Store): String = buildString {
         store.playlists.forEach { playlist ->
-            val name = playlist.displayName().replace('|', '/')
-            append(name)
-            when (playlist.mode) {
-                Store.MODE_XTREAM -> append(
-                    " | xtream | ${playlist.host} | ${playlist.user} | ${playlist.pass}"
-                )
-                Store.MODE_STALKER -> append(
-                    " | stalker | ${playlist.stalkerUrl} | ${playlist.mac}"
-                )
-                else -> append(" | ${playlist.url}")
+            val line = when (playlist.mode) {
+                Store.MODE_STALKER -> {
+                    val portal = playlist.stalkerUrl.trim()
+                    if (portal.isBlank()) return@forEach
+                    val mac = playlist.mac.trim().ifBlank { store.suggestedMac }
+                    "$portal mac=$mac"
+                }
+                Store.MODE_XTREAM -> {
+                    val host = playlist.host.trim().trimEnd('/')
+                    if (host.isBlank() || playlist.user.isBlank()) return@forEach
+                    "$host/get.php?username=${playlist.user}&password=${playlist.pass}&type=m3u_plus " +
+                        "user=${playlist.user} pass=${playlist.pass}"
+                }
+                else -> {
+                    val url = playlist.url.trim()
+                    if (url.isBlank()) return@forEach
+                    url
+                }
             }
-            if (playlist.epgUrl.isNotBlank() && playlist.mode == Store.MODE_M3U) {
-                append(" | epg=${playlist.epgUrl}")
-            }
+            append(line)
+            if (playlist.epgUrl.isNotBlank()) append(" epg=${playlist.epgUrl.trim()}")
             append('\n')
         }
     }
@@ -105,7 +118,10 @@ object PlaylistIo {
         text.lineSequence().forEach { raw ->
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) return@forEach
-            val playlist = parseLine(line) ?: return@forEach
+            val playlist = parseLine(line) ?: run {
+                skipped++
+                return@forEach
+            }
             val created = store.addPlaylist(playlist)
             if (created == null) skipped++ else {
                 added++
@@ -117,9 +133,55 @@ object PlaylistIo {
 
     /** Une ligne TXT → playlist ; null si la ligne n'est pas exploitable. */
     private fun parseLine(line: String): PlaylistConfig? {
+        if (line.contains('|')) return parseLegacy(line)
+        val tokens = line.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val url = tokens.firstOrNull { it.startsWith("http", true) } ?: return null
+        val fields = HashMap<String, String>()
+        tokens.forEach { token ->
+            val cut = token.indexOf('=')
+            if (cut > 0) fields[token.substring(0, cut).lowercase()] = token.substring(cut + 1)
+        }
+        val mac = fields["mac"].orEmpty().trim()
+        val user = fields["user"].orEmpty().trim()
+        val pass = fields["pass"].orEmpty()
+        val epg = fields["epg"].orEmpty().trim()
+        return when {
+            // `url mac=…` : portail Stalker.
+            mac.isNotBlank() -> PlaylistConfig(
+                mode = Store.MODE_STALKER,
+                stalkerUrl = url,
+                mac = mac,
+                epgUrl = epg
+            )
+            // `url user=… pass=…` : compte Xtream.
+            user.isNotBlank() && pass.isNotBlank() -> PlaylistConfig(
+                mode = Store.MODE_XTREAM,
+                host = xtreamHost(url),
+                user = user,
+                pass = pass,
+                epgUrl = epg
+            )
+            // Portail sans MAC dans la ligne : le MAC suggéré sera utilisé.
+            url.contains("/portal.php", true) || url.trimEnd('/').endsWith("/c", true) ->
+                PlaylistConfig(mode = Store.MODE_STALKER, stalkerUrl = url, epgUrl = epg)
+            else -> PlaylistConfig(mode = Store.MODE_M3U, url = url, epgUrl = epg)
+        }
+    }
+
+    /** Hôte Xtream d'une adresse `get.php` (ou de l'adresse nue). */
+    private fun xtreamHost(url: String): String {
+        val base = url.substringBefore('?').trimEnd('/')
+        val cut = base.indexOf("/get.php", ignoreCase = true)
+        return if (cut > 0) base.substring(0, cut).trimEnd('/') else base
+    }
+
+    /**
+     * Ancien format NovaTV : `Nom | https://…`, `Nom | xtream | hote | u | p`,
+     * `Nom | stalker | portail | mac`.
+     */
+    private fun parseLegacy(line: String): PlaylistConfig? {
         val parts = line.split('|').map { it.trim() }
         if (parts.size == 1) {
-            // Une URL seule, comme dans un fichier M3U de sources.
             val url = parts[0]
             if (!url.startsWith("http")) return null
             return PlaylistConfig(name = "", mode = Store.MODE_M3U, url = url)

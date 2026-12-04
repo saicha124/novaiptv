@@ -46,6 +46,63 @@
             android:indeterminate="true"
             android:visibility="gone" />
 
+        <!-- Mes IPTV : modifier, mettre à jour, supprimer -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                style="@style/SectionTitle"
+                android:layout_marginBottom="4dp"
+                android:text="Mes IPTV"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:text="Modifier les identifiants (utilisateur, mot de passe, MAC), mettre à jour une seule IPTV ou toutes, ou en supprimer une."
+                android:textColor="@color/textFaint"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/playlistManagerList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/playlistManagerEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:text="Aucune IPTV enregistrée : ajoutez-en une ci-dessous."
+                android:textColor="@color/textDim"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnAddPlaylist"
+                    style="@style/TvButton"
+                    android:text="Ajouter une IPTV" />
+
+                <TextView
+                    android:id="@+id/btnUpdateAllPlaylists"
+                    style="@style/TvButton"
+                    android:layout_marginLeft="10dp"
+                    android:text="Mettre à jour tout" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- Source IPTV -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -383,7 +440,7 @@
             <TextView
                 android:id="@+id/btnManagePlaylists"
                 style="@style/TvButton"
-                android:text="Gérer les IPTV (éditer / supprimer / mettre à jour)" />
+                android:text="Playlists : export / import" />
 
             <TextView
                 android:id="@+id/statusText"

@@ -77,6 +77,7 @@ class VodActivity : AppCompatActivity() {
             val id = item.key.removePrefix("c:")
             if (id != currentCategory) {
                 focusGridWhenReady = true
+                rememberCategory(id)
                 openCategory(id)
             }
         })
@@ -237,6 +238,16 @@ class VodActivity : AppCompatActivity() {
     /** Films ou séries favoris, selon l'onglet ouvert. */
     private fun favoriteItems(): List<VodItem> =
         repo.store.favoriteVod.filter { it.kind == kind }
+
+    /**
+     * La catégorie choisie ici devient celle du rail de l'accueil : en revenant
+     * sur l'accueil, le rail Films ou Séries affiche la même catégorie.
+     */
+    private fun rememberCategory(id: String) {
+        if (id == FAVORITES || id.isBlank()) return
+        if (kind == VodItem.KIND_SERIES) repo.store.homeSeriesCategory = id
+        else repo.store.homeMovieCategory = id
+    }
 
     private fun openCategory(id: String) {
         searchJob?.cancel()

@@ -219,7 +219,7 @@ class PlaylistsActivity : AppCompatActivity() {
     private fun backupMenu() {
         val options = arrayOf(
             "Exporter en JSON (complet)",
-            "Exporter en TXT (une ligne par serveur)",
+            "Exporter en TXT (format TiviMateK)",
             "Importer un fichier (JSON ou TXT)"
         )
         AlertDialog.Builder(this)
@@ -275,7 +275,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 if (imported.added == 0) {
                     Toast.makeText(
                         this@PlaylistsActivity,
-                        "Aucune nouvelle playlist (${imported.skipped} déjà enregistrée(s))",
+                        "Aucune nouvelle playlist (${imported.skipped} ligne(s) ignorée(s) ou déjà présente(s))",
                         Toast.LENGTH_LONG
                     ).show()
                     return@onSuccess
@@ -287,7 +287,8 @@ class PlaylistsActivity : AppCompatActivity() {
                     repo.loadFromCache()
                 }
                 refresh()
-                val suffix = if (imported.skipped > 0) " · ${imported.skipped} déjà présente(s)" else ""
+                val suffix =
+                    if (imported.skipped > 0) " · ${imported.skipped} ligne(s) ignorée(s)" else ""
                 Toast.makeText(
                     this@PlaylistsActivity,
                     "${imported.added} playlist(s) importée(s)$suffix",

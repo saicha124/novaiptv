@@ -5,11 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.novatv.player.App
 import com.novatv.player.R
@@ -144,6 +148,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnManagePlaylists.setOnClickListener {
             startActivity(Intent(this, PlaylistsActivity::class.java))
         }
+        binding.btnAddPlaylist.setOnClickListener {
+            startActivity(
+                Intent(this, SettingsActivity::class.java).putExtra(EXTRA_NEW, true)
+            )
+        }
+        binding.btnUpdateAllPlaylists.setOnClickListener { updateAllPlaylists() }
+        renderPlaylists()
         binding.btnRecordings.setOnClickListener {
             startActivity(Intent(this, RecordingsActivity::class.java))
         }
@@ -236,6 +247,229 @@ class SettingsActivity : AppCompatActivity() {
         binding.stalkerGroup.visibility = if (stalker) View.VISIBLE else View.GONE
     }
 
+    /** Liste des IPTV enregistrées, avec leurs actions, sous la carte « Mes IPTV ». */
+    private fun renderPlaylists() {
+        val store = repo.store
+        val container = binding.playlistManagerList
+        container.removeAllViews()
+        val playlists = store.playlists
+        binding.playlistManagerEmpty.visibility = if (playlists.isEmpty()) View.VISIBLE else View.GONE
+        binding.btnUpdateAllPlaylists.isEnabled = playlists.isNotEmpty() && !busy
+        binding.btnAddPlaylist.isEnabled = !busy
+        playlists.forEach { playlist ->
+            container.addView(playlistRow(playlist, playlist.id == store.activePlaylistId))
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun playlistRow(playlist: PlaylistConfig, active: Boolean): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            ContextCompat.getDrawable(this@SettingsActivity, R.drawable.bg_panel)?.let { background = it }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+
+        val title = TextView(this).apply {
+            text = if (active) "${playlist.displayName()}   ·   active" else playlist.displayName()
+            setTextColor(getColor(if (active) R.color.accent else R.color.text))
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        row.addView(title)
+
+        // Ce que l'on modifie le plus souvent : l'utilisateur Xtream ou le MAC Stalker.
+        val modeLabel = when (playlist.mode) {
+            Store.MODE_XTREAM -> "Xtream"
+            Store.MODE_STALKER -> "Stalker"
+            else -> "M3U"
+        }
+        val account = when (playlist.mode) {
+            Store.MODE_XTREAM -> "utilisateur ${playlist.user}"
+            Store.MODE_STALKER ->
+                "MAC ${playlist.mac.ifBlank { repo.store.suggestedMac }}"
+            else -> playlist.hostLabel()
+        }
+        val host = playlist.hostLabel()
+        val detail = TextView(this).apply {
+            text = listOf(modeLabel, host, account)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+            setTextColor(getColor(R.color.textDim))
+            textSize = 12f
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        row.addView(detail)
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        actions.addView(
+            rowButton("Modifier") {
+                startActivity(
+                    Intent(this, SettingsActivity::class.java)
+                        .putExtra(EXTRA_NEW, false)
+                        .putExtra(EXTRA_PLAYLIST_ID, playlist.id)
+                )
+            }
+        )
+        actions.addView(
+            rowButton("Mettre à jour", marginStart = 8) { updatePlaylist(playlist.id) }
+        )
+        actions.addView(
+            rowButton("Supprimer", marginStart = 8) { confirmDeletePlaylist(playlist.id) }
+        )
+        row.addView(actions)
+        return row
+    }
+
+    private fun rowButton(label: String, marginStart: Int = 0, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(getColor(R.color.text))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            ContextCompat.getDrawable(this@SettingsActivity, R.drawable.bg_button_selector)
+                ?.let { background = it }
+            isClickable = true
+            isFocusable = true
+            isEnabled = !busy
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { this.marginStart = dp(marginStart) }
+            setOnClickListener { if (!busy) onClick() }
+        }
+
+    /**
+     * Remet la source qui était active avant une mise à jour : sans cela, la
+     * dernière IPTV parcourue restait active après « Mettre à jour tout » ou
+     * après la mise à jour d'une IPTV qui n'était pas celle en cours.
+     */
+    private suspend fun restoreActivePlaylist(previousId: String) {
+        if (previousId.isBlank()) return
+        val store = repo.store
+        if (store.activePlaylistId == previousId) return
+        if (store.playlists.none { it.id == previousId }) return
+        store.activatePlaylist(previousId)
+        repo.resetMemory()
+        withContext(Dispatchers.IO) { repo.loadFromCache() }
+    }
+
+    /** Active l'IPTV choisie puis recharge ses chaînes, son guide et son catalogue. */
+    private fun updatePlaylist(id: String) {
+        if (busy) return
+        val store = repo.store
+        val previousId = store.activePlaylistId
+        val wasActive = id == store.activePlaylistId
+        if (!wasActive) {
+            store.activatePlaylist(id)
+            repo.resetMemory()
+        }
+        editingId = id
+        setBusy(true)
+        binding.statusText.text = "Mise à jour de l'IPTV…"
+        binding.statusText.setTextColor(getColor(R.color.textDim))
+        lifecycleScope.launch {
+            // Lecture disque du cache de la source hors du fil principal.
+            if (!wasActive) withContext(Dispatchers.IO) { repo.loadFromCache() }
+            val result = repo.refresh(includeEpg = store.epgOnPlaylistChange) { status ->
+                runOnUiThread { binding.statusText.text = status }
+            }
+            if (!wasActive) restoreActivePlaylist(previousId)
+            setBusy(false)
+            renderPlaylists()
+            refreshActiveSourceLabel()
+            result.onSuccess { count ->
+                binding.statusText.text = "$count chaînes chargées"
+                Toast.makeText(this@SettingsActivity, "IPTV mise à jour", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                binding.statusText.text =
+                    "Mise à jour impossible : ${repo.lastError ?: "erreur inconnue"}"
+                binding.statusText.setTextColor(getColor(android.R.color.holo_red_light))
+            }
+        }
+    }
+
+    /** Met à jour toutes les IPTV, l'une après l'autre. */
+    private fun updateAllPlaylists() {
+        if (busy) return
+        val store = repo.store
+        val previousId = store.activePlaylistId
+        val ids = store.playlists.map { it.id }
+        if (ids.isEmpty()) return
+        setBusy(true)
+        binding.statusText.setTextColor(getColor(R.color.textDim))
+        lifecycleScope.launch {
+            var done = 0
+            var failures = 0
+            ids.forEach { id ->
+                store.activatePlaylist(id)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+                binding.statusText.text = "Mise à jour ${done + 1}/${ids.size}…"
+                val result = repo.refresh(includeEpg = store.epgOnPlaylistChange) { status ->
+                    runOnUiThread { binding.statusText.text = status }
+                }
+                if (result.isFailure) failures++ else done++
+            }
+            // L'IPTV active avant la mise à jour reste active à la fin.
+            restoreActivePlaylist(previousId)
+            setBusy(false)
+            renderPlaylists()
+            refreshActiveSourceLabel()
+            binding.statusText.text =
+                if (failures == 0) "${ids.size} IPTV mises à jour"
+                else "$done IPTV mises à jour · $failures en échec"
+            Toast.makeText(
+                this@SettingsActivity,
+                binding.statusText.text,
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun confirmDeletePlaylist(id: String) {
+        if (busy) return
+        val playlist = repo.store.playlists.firstOrNull { it.id == id } ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Supprimer « ${playlist.displayName()} » ?")
+            .setMessage("Les chaînes, le guide et le catalogue en cache de cette IPTV seront supprimés.")
+            .setPositiveButton(R.string.delete) { _, _ ->
+                repo.store.deletePlaylist(id)
+                repo.resetMemory()
+                repo.loadFromCache()
+                renderPlaylists()
+                refreshActiveSourceLabel()
+                Toast.makeText(
+                    this,
+                    "IPTV supprimée · active : ${repo.store.activePlaylist?.displayName() ?: "aucune"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun refreshActiveSourceLabel() {
+        val label = (
+            repo.store.playlists.firstOrNull { it.id == editingId }?.displayName()
+                ?: repo.store.activePlaylist?.displayName()
+            ).orEmpty()
+        binding.activeSourceText.text = when {
+            creatingNew -> "Nouvelle source IPTV"
+            label.isNotBlank() -> "Modification de « $label »"
+            else -> ""
+        }
+        binding.activeSourceText.visibility =
+            if (binding.activeSourceText.text.isBlank()) View.GONE else View.VISIBLE
+    }
+
     private fun setBusy(busy: Boolean) {
         this.busy = busy
         binding.btnSave.isEnabled = !busy
@@ -260,6 +494,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.lockAdult.isEnabled = !busy
         binding.hideAdult.isEnabled = !busy
         binding.tvMiniPlayer.isEnabled = !busy
+        // Les actions de la liste (modifier / mettre à jour / supprimer) suivent
+        // le même état : rien ne peut être lancé pendant un chargement.
+        renderPlaylists()
     }
 
     private fun validateInputs(xtream: Boolean, stalker: Boolean): Boolean {
@@ -359,6 +596,9 @@ class SettingsActivity : AppCompatActivity() {
 
         val saved: PlaylistConfig
         val addedPlaylist: Boolean
+        // IPTV active avant l'édition : elle est remise en place à la fin quand
+        // l'on a modifié une IPTV qui n'était pas celle en cours.
+        var restoreId = ""
         if (creatingNew || editingId.isBlank()) {
             // Un serveur déjà enregistré est mis à jour sur place ; un serveur
             // différent devient une nouvelle playlist, sans écraser l'ancienne.
@@ -388,6 +628,8 @@ class SettingsActivity : AppCompatActivity() {
                 stalkerUrl = store.stalkerUrl,
                 mac = store.stalkerMac
             )
+            val previousId = store.activePlaylistId
+            if (previousId.isNotBlank() && previousId != editingId) restoreId = previousId
             store.playlists = store.playlists.map { if (it.id == editingId) updated else it }
             store.activatePlaylist(editingId)
             saved = updated
@@ -402,6 +644,8 @@ class SettingsActivity : AppCompatActivity() {
             val result = repo.refresh(includeEpg = true) { status ->
                 runOnUiThread { binding.statusText.text = status }
             }
+            // La source active d'avant l'édition reprend sa place.
+            restoreActivePlaylist(restoreId)
             setBusy(false)
             result.onSuccess { count ->
                 binding.statusText.text = "$count chaînes chargées"

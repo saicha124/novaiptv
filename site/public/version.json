@@ -1,6 +1,6 @@
 {
-  "versionCode": 143,
-  "versionName": "2.13.45",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.45.apk",
-  "changelog": "2.13.45 : calcul des identifiants connus de l'accueil hors du fil principal pour garder l'accueil fluide sur les gros catalogues."
+  "versionCode": 144,
+  "versionName": "2.13.46",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.46.apk",
+  "changelog": "2.13.46 : après « Mettre à jour tout » ou la mise à jour d'une IPTV, la source qui était active reprend sa place ; gestion complète des IPTV dans les Réglages, import/export au format TiviMateK, rails de l'accueil limités à l'IPTV active et à la catégorie choisie."
 }

@@ -291,6 +291,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (homeTab) {
             val t1 = System.currentTimeMillis()
+            // Catégorie changée dans Films/Séries : le rail se recharge sur celle-ci.
+            movieRail.syncSavedCategory()
+            seriesRail.syncSavedCategory()
             buildHome()
             TimingLog.log("retour: accueil reconstruit en ${System.currentTimeMillis() - t1} ms")
         } else {
@@ -1959,15 +1962,16 @@ class MainActivity : AppCompatActivity() {
                     val preferred = known.indexOfFirst {
                         it.id == saved || it.name == saved
                     }
-                    // Réutiliser la dernière catégorie réussie si elle contient encore
-                    // des titres, au lieu de re-tester les catégories vides.
+                    // Catégorie choisie par l'utilisateur : elle passe avant tout,
+                    // même quand le rail affichait déjà une autre catégorie (sinon
+                    // le choix restait sans effet et l'ancien rail revenait).
                     val lastSuccess = category
-                    val first = if (lastSuccess != null && known.any { it.id == lastSuccess.id }) {
-                        known.indexOfFirst { it.id == lastSuccess.id }
-                    } else if (preferred >= 0) {
-                        preferred
-                    } else {
-                        (nextSlot % known.size).toInt()
+                    val first = when {
+                        reset && preferred >= 0 -> preferred
+                        lastSuccess != null && known.any { it.id == lastSuccess.id } ->
+                            known.indexOfFirst { it.id == lastSuccess.id }
+                        preferred >= 0 -> preferred
+                        else -> (nextSlot % known.size).toInt()
                     }
                     // Une catégorie vide ou cassée ne doit pas vider le rail : on
                     // essaie les suivantes, mais une seule fois hors Stalker pour
@@ -2019,6 +2023,17 @@ class MainActivity : AppCompatActivity() {
             if (!homeTab) return
             val nextSlot = System.currentTimeMillis() / RAIL_SLOT_MS
             if (items.isEmpty() || nextSlot != slot) ensure()
+        }
+
+        /**
+         * Catégorie choisie depuis l'écran Films ou Séries : le rail de l'accueil
+         * doit la reprendre, sinon il continuait d'afficher l'ancienne catégorie.
+         */
+        fun syncSavedCategory() {
+            val saved = savedCategory()
+            if (saved.isBlank()) return
+            val current = category ?: return
+            if (current.id != saved && current.name != saved) ensure(reset = true)
         }
 
         fun choose() {
