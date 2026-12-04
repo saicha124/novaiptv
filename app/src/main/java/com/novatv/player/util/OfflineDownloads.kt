@@ -22,6 +22,8 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import com.novatv.player.App
 import com.novatv.player.R
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.novatv.player.model.VodItem
 import java.io.File
 import java.util.concurrent.Executors
@@ -35,7 +37,9 @@ object OfflineDownloads {
 
     private const val CACHE_DIR = "offline-downloads"
     private const val SERIES_MAP_PREF = "novatv_download_series_map"
+    private const val DOWNLOADED_ITEMS_PREF = "novatv_downloaded_vod_items"
     private const val CHANNEL_ID = "novatv_downloads"
+    private val gson = Gson()
 
     fun downloadCache(context: Context): SimpleCache {
         cache?.let { return it }
@@ -163,13 +167,49 @@ object OfflineDownloads {
         }
     }
 
-    /** Ensemble des ids de films ayant un téléchargement (quel qu'état). */
-    fun movieDownloadIds(context: Context): Set<String> =
-        allDownloads(context).mapTo(HashSet()) { it.request.id }
-
     /** Ensemble des ids de séries ayant au moins un téléchargement. */
     fun seriesDownloadIds(context: Context): Set<String> =
         allDownloads(context).mapNotNullTo(HashSet()) { seriesOf(context, it.request.id).takeIf { s -> s.isNotBlank() } }
+
+    // ---------------------------------------------------------------- titres téléchargés persistés
+
+    private fun downloadedItemsPrefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(DOWNLOADED_ITEMS_PREF, Context.MODE_PRIVATE)
+
+    /** Tous les VodItem persistés comme téléchargés (tout état). */
+    fun downloadedVodItemsAll(context: Context): List<VodItem> {
+        val raw = downloadedItemsPrefs(context).getString("items", "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            gson.fromJson<List<VodItem>>(raw, object : TypeToken<List<VodItem>>() {}.type)
+        }.getOrNull().orEmpty()
+    }
+
+    /** Titres téléchargés persistés, filtrés par type (film/série). */
+    fun downloadedVodItems(context: Context, kind: String): List<VodItem> =
+        downloadedVodItemsAll(context).filter { it.kind == kind }
+
+    /** Mémorise un titre au démarrage de son téléchargement. */
+    fun recordDownloadedItem(context: Context, item: VodItem?) {
+        if (item == null || item.id.isBlank()) return
+        val list = downloadedVodItemsAll(context).toMutableList()
+        list.removeAll { it.id == item.id }
+        list.add(item)
+        downloadedItemsPrefs(context).edit()
+            .putString("items", gson.toJson(list))
+            .apply()
+    }
+
+    /** Retire un titre persisté (et son marqueur d'invite) à la suppression. */
+    fun forgetDownloadedItem(context: Context, contentId: String) {
+        if (contentId.isBlank()) return
+        val seriesId = seriesOf(context, contentId)
+        val targetIds = if (seriesId.isNotBlank()) setOf(seriesId, contentId) else setOf(contentId)
+        val list = downloadedVodItemsAll(context).filterNot { it.id in targetIds }
+        downloadedItemsPrefs(context).edit()
+            .putString("items", gson.toJson(list))
+            .apply()
+    }
 
     // ---------------------------------------------------------------- invite de fin de téléchargement
 
@@ -199,13 +239,16 @@ object OfflineDownloads {
      * [DownloadHelper] choisit les pistes par défaut avant d'enregistrer la
      * requête ; pour un fichier direct, la requête est tout de même créée.
      */
-    fun download(context: Context, url: String, contentId: String = url) {
+    fun download(context: Context, url: String, contentId: String = url, item: VodItem? = null) {
         if (url.isBlank() || contentId.isBlank()) return
         val appContext = context.applicationContext
         val repo = (appContext as App).repo
         val renderers = DefaultRenderersFactory(appContext)
         val upstream = OkHttpDataSource.Factory(repo.mediaClient())
         val mediaItem = MediaItem.fromUri(url)
+        // Le titre est mémorisé dès le départ pour que la catégorie
+        // « Téléchargements » l'affiche avec sa barre de progression.
+        recordDownloadedItem(appContext, item)
         val helper = DownloadHelper.forMediaItem(appContext, mediaItem, renderers, upstream)
         helper.prepare(object : DownloadHelper.Callback {
             override fun onPrepared(helper: DownloadHelper) {
@@ -237,6 +280,7 @@ object OfflineDownloads {
         if (contentId.isBlank()) return
         val appContext = context.applicationContext
         clearPrompted(appContext, contentId)
+        forgetDownloadedItem(appContext, contentId)
         DownloadService.sendRemoveDownload(
             appContext,
             NovaDownloadService::class.java,

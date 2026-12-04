@@ -350,14 +350,24 @@ class VodActivity : AppCompatActivity() {
     private fun downloadedItems(): List<VodItem> {
         val cached = repo.store.loadCachedVod(kind, repo.store.activePlaylistId)
         val downloadIds = OfflineDownloads.allDownloads(this).map { it.request.id }.toSet()
-        return if (kind == VodItem.KIND_SERIES) {
+        val ids = if (kind == VodItem.KIND_SERIES) {
             // Téléchargements hérités (sans association épisode→série) : on montre
             // aussi tout titre dont l'id correspond directement à un téléchargement.
-            val ids = downloadIds + OfflineDownloads.seriesDownloadIds(this)
-            cached.filter { it.id in ids }
+            downloadIds + OfflineDownloads.seriesDownloadIds(this)
         } else {
-            cached.filter { it.id in downloadIds }
+            downloadIds
         }
+        val cachedItems = cached.filter { it.id in ids }
+        // Titres persistés au démarrage du téléchargement : toujours affichés,
+        // même s'ils ne sont pas dans le catalogue mis en cache.
+        val persisted = OfflineDownloads.downloadedVodItems(this, kind)
+            .filter { OfflineDownloads.getDownloadForItem(this, it) != null }
+        val result = ArrayList<VodItem>()
+        val seen = HashSet<String>()
+        (cachedItems + persisted).forEach { item ->
+            if (seen.add(item.id)) result.add(item)
+        }
+        return result
     }
 
     /**

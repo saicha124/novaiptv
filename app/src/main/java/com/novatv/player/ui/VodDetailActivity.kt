@@ -300,7 +300,7 @@ class VodDetailActivity : AppCompatActivity() {
                 return@launch
             }
             if (target != null) OfflineDownloads.recordSeries(this@VodDetailActivity, current.id, id)
-            OfflineDownloads.download(this@VodDetailActivity, url, id)
+            OfflineDownloads.download(this@VodDetailActivity, url, id, current)
             Toast.makeText(
                 this@VodDetailActivity,
                 "Téléchargement lancé",
