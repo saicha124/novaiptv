@@ -90,7 +90,26 @@ class PosterAdapter(
                     binding.downloadProgress.visibility = View.VISIBLE
                     binding.downloadProgress.progress = pct
                     binding.downloadPercent.visibility = View.VISIBLE
-                    binding.downloadPercent.text = "$pct %"
+                    val bytesText = if (download.contentLength > 0L) {
+                        "${OfflineDownloads.formatBytes(download.getBytesDownloaded())} / ${OfflineDownloads.formatBytes(download.contentLength)}"
+                    } else {
+                        OfflineDownloads.formatBytes(download.getBytesDownloaded())
+                    }
+                    binding.downloadPercent.text = "$pct % · $bytesText"
+                }
+                download.state == Download.STATE_STOPPED -> {
+                    binding.downloadProgress.visibility = View.VISIBLE
+                    val pct = if (download.contentLength > 0L) {
+                        ((download.getBytesDownloaded() * 100) / download.contentLength).toInt().coerceIn(0, 100)
+                    } else 0
+                    binding.downloadProgress.progress = pct
+                    binding.downloadPercent.visibility = View.VISIBLE
+                    val bytesText = if (download.contentLength > 0L) {
+                        "${OfflineDownloads.formatBytes(download.getBytesDownloaded())} / ${OfflineDownloads.formatBytes(download.contentLength)}"
+                    } else {
+                        OfflineDownloads.formatBytes(download.getBytesDownloaded())
+                    }
+                    binding.downloadPercent.text = "Arrêté · $bytesText"
                 }
                 else -> {
                     binding.downloadProgress.visibility = View.GONE

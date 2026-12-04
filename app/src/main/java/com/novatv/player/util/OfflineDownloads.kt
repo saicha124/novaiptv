@@ -289,6 +289,45 @@ object OfflineDownloads {
         })
     }
 
+    /** Arrête (met en pause) un téléchargement en cours sans le supprimer. */
+    fun stop(context: Context, contentId: String) {
+        if (contentId.isBlank()) return
+        val appContext = context.applicationContext
+        DownloadService.sendSetStopReason(
+            appContext,
+            NovaDownloadService::class.java,
+            contentId,
+            1,
+            false
+        )
+    }
+
+    /** Reprend un téléchargement précédemment arrêté. */
+    fun resume(context: Context, contentId: String) {
+        if (contentId.isBlank()) return
+        val appContext = context.applicationContext
+        DownloadService.sendSetStopReason(
+            appContext,
+            NovaDownloadService::class.java,
+            contentId,
+            0,
+            false
+        )
+    }
+
+    /** Formate un nombre d'octets en unité lisible (o, Ko, Mo, Go). */
+    fun formatBytes(bytes: Long): String {
+        if (bytes < 0) return "0 o"
+        val units = arrayOf("o", "Ko", "Mo", "Go", "To")
+        var value = bytes.toDouble()
+        var idx = 0
+        while (value >= 1024 && idx < units.lastIndex) {
+            value /= 1024
+            idx++
+        }
+        return if (idx == 0) "${bytes} o" else String.format(java.util.Locale.FRANCE, "%.1f %s", value, units[idx])
+    }
+
     /** Supprime un téléchargement (et ses données sur le disque). */
     fun remove(context: Context, contentId: String) {
         if (contentId.isBlank()) return

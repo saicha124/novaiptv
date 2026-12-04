@@ -117,6 +117,25 @@ class VodDetailActivity : AppCompatActivity() {
 
         binding.btnPlay.setOnClickListener { playMain() }
         binding.btnDownload.setOnClickListener { downloadTarget() }
+        binding.btnDownload.setOnLongClickListener {
+            val current = item ?: return@setOnLongClickListener true
+            val target = targetEpisode(details)
+            val id = target?.id ?: current.id
+            val existing = OfflineDownloads.getDownload(this, id)
+            if (existing != null) {
+                AlertDialog.Builder(this)
+                    .setTitle("Téléchargement")
+                    .setMessage("Supprimer ce téléchargement ?")
+                    .setPositiveButton("Supprimer") { _, _ ->
+                        binding.btnDownload.text = "Suppression…"
+                        OfflineDownloads.remove(this, id)
+                        Toast.makeText(this, "Téléchargement supprimé", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Annuler", null)
+                    .show()
+            }
+            true
+        }
         binding.btnFavorite.setOnClickListener { toggleFavorite() }
         binding.btnTrailer.setOnClickListener { playTrailer() }
         binding.btnExternal.setOnClickListener { playExternal() }
@@ -260,7 +279,18 @@ class VodDetailActivity : AppCompatActivity() {
             download?.state == Download.STATE_COMPLETED -> "Téléchargé"
             download != null &&
                 (download.state == Download.STATE_DOWNLOADING ||
-                    download.state == Download.STATE_QUEUED) -> "Téléchargement…"
+                    download.state == Download.STATE_QUEUED) -> {
+                val bytes = if (download.contentLength > 0L) {
+                    " · ${OfflineDownloads.formatBytes(download.getBytesDownloaded())}/${OfflineDownloads.formatBytes(download.contentLength)}"
+                } else ""
+                "Arrêter$bytes"
+            }
+            download?.state == Download.STATE_STOPPED -> {
+                val bytes = if (download.contentLength > 0L) {
+                    " · ${OfflineDownloads.formatBytes(download.getBytesDownloaded())}/${OfflineDownloads.formatBytes(download.contentLength)}"
+                } else ""
+                "Reprendre$bytes"
+            }
             else -> "Télécharger"
         }
     }
@@ -271,12 +301,23 @@ class VodDetailActivity : AppCompatActivity() {
         val target = targetEpisode(details)
         val id = target?.id ?: current.id
         val existing = OfflineDownloads.getDownload(this, id)
-        // Un téléchargement en cours ne doit pas être relancé en double.
+        // Arrêter un téléchargement en cours.
         if (existing != null &&
             (existing.state == Download.STATE_DOWNLOADING ||
                 existing.state == Download.STATE_QUEUED)
         ) {
-            Toast.makeText(this, "Téléchargement en cours", Toast.LENGTH_SHORT).show()
+            binding.btnDownload.text = "Arrêt…"
+            OfflineDownloads.stop(this, id)
+            Toast.makeText(this, "Téléchargement arrêté", Toast.LENGTH_SHORT).show()
+            updateDownloadButton()
+            return
+        }
+        // Reprendre un téléchargement arrêté.
+        if (existing?.state == Download.STATE_STOPPED) {
+            binding.btnDownload.text = "Reprise…"
+            OfflineDownloads.resume(this, id)
+            Toast.makeText(this, "Téléchargement repris", Toast.LENGTH_SHORT).show()
+            updateDownloadButton()
             return
         }
         // Un titre déjà présent peut être supprimé depuis le même bouton.
