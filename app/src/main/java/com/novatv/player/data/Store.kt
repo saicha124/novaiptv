@@ -396,12 +396,12 @@ class Store(context: Context) {
             var changed = false
             val tagged = ArrayList<VodItem>()
             for (item in raw) {
-                if (item.sourceId.isNotBlank()) {
+                if (!item.sourceId.isNullOrBlank()) {
                     tagged.add(item)
                     continue
                 }
                 changed = true
-                val owner = owners[item.id]?.takeIf { it.isNotEmpty() }
+                val owner = if (item.id.isNullOrBlank()) null else owners[item.id]?.takeIf { it.isNotEmpty() }
                 if (owner == null) {
                     for (pid in ids) tagged.add(item.copy(sourceId = pid))
                 } else if (activeId in owner) {
@@ -912,7 +912,7 @@ class Store(context: Context) {
 
     /** Marque un titre avec l'IPTV qui le fournit (une seule fois). */
     private fun VodItem.withSource(id: String): VodItem =
-        if (sourceId.isNotBlank() || id.isBlank()) this else copy(sourceId = id)
+        if (!sourceId.isNullOrBlank() || id.isBlank()) this else copy(sourceId = id)
 
     /** Ne garde que les titres de l'IPTV active (favoris, historique VOD). */
     private fun filterActiveSource(list: List<VodItem>): List<VodItem> {
@@ -924,7 +924,7 @@ class Store(context: Context) {
         // pour l'IPTV active au lieu d'être relus depuis le cache disque.
         val pending = !bool(CONTENT_MIGRATED_KEY)
         return list.filter { item ->
-            if (item.sourceId.isNotBlank()) item.sourceId == pid
+            if (!item.sourceId.isNullOrBlank()) item.sourceId == pid
             else pending || pid.isBlank()
         }
     }

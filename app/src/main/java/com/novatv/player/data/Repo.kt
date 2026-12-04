@@ -41,7 +41,7 @@ class Repo(context: Context) {
         list: List<VodItem>,
         playlistId: String = store.activePlaylistId
     ): List<VodItem> = if (playlistId.isBlank()) list else list.map { item ->
-        if (item.sourceId.isBlank()) item.copy(sourceId = playlistId) else item
+        if (item.sourceId.isNullOrBlank()) item.copy(sourceId = playlistId) else item
     }
 
     private val http = OkHttpClient.Builder()

@@ -1,7 +1,7 @@
 {
-  "versionCode": 150,
-  "versionName": "2.13.52",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.52.apk",
-  "changelog": "2.13.52 : ouvrir depuis la recherche multi-sources une chaîne, un film ou une série d'une autre IPTV bascule sur l'IPTV qui le fournit ; la migration ne perd plus les données d'une IPTV dont le cache n'est pas encore présent (titres VOD recopiés dans toutes les IPTV, listes par propriétaire).",
-  "sha256": "84a5383922c5fbb4f43ecc1450824e3240397862ed17b765aa577e12e0eecb99"
+  "versionCode": 151,
+  "versionName": "2.13.53",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.53.apk",
+  "changelog": "2.13.53 : correction du plantage au démarrage (NullPointerException sur sourceId null dans les anciens caches VOD) ; le filtrage des titres VOD est maintenant null-safe.",
+  "sha256": "0c8bffeab4ce4f411a37483443dd6e14d5f66e0d3209c0b781429c6b71f84bc7"
 }

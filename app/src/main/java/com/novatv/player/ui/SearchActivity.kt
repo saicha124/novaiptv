@@ -596,7 +596,7 @@ class SearchActivity : AppCompatActivity() {
 
     private fun openChannel(row: ChannelRow) {
         lifecycleScope.launch {
-            ensureSource(row.sourceId)
+            ensureSource(row.sourceId.orEmpty())
             val intent = Intent(this@SearchActivity, PlayerActivity::class.java)
             intent.putExtra(PlayerActivity.EXTRA_CHANNEL_ID, row.channel.id)
             intent.putExtra(PlayerActivity.EXTRA_LIST_KEY, "all")
@@ -606,7 +606,7 @@ class SearchActivity : AppCompatActivity() {
 
     private fun openVod(item: VodItem) {
         lifecycleScope.launch {
-            ensureSource(item.sourceId)
+            ensureSource(item.sourceId.orEmpty())
             val intent = Intent(this@SearchActivity, VodDetailActivity::class.java)
             intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
             startActivity(intent)
