@@ -35,6 +35,8 @@ class VodActivity : AppCompatActivity() {
 
         /** Catégorie synthétique des films ou séries mis en favori. */
         private const val FAVORITES = "fav"
+        /** Catégorie synthétique des titres téléchargés hors-ligne. */
+        private const val DOWNLOADS = "dl"
     }
 
     private lateinit var binding: ActivityVodBinding
@@ -58,14 +60,28 @@ class VodActivity : AppCompatActivity() {
             download: Download,
             finalException: Exception?
         ) {
-            runOnUiThread { posterAdapter.notifyDataSetChanged() }
+            runOnUiThread {
+                if (currentCategory == DOWNLOADS) {
+                    items = downloadedItems()
+                    counts[DOWNLOADS] = items.size
+                    buildCategories()
+                }
+                posterAdapter.notifyDataSetChanged()
+            }
         }
 
         override fun onDownloadRemoved(
             manager: androidx.media3.exoplayer.offline.DownloadManager,
             download: Download
         ) {
-            runOnUiThread { posterAdapter.notifyDataSetChanged() }
+            runOnUiThread {
+                if (currentCategory == DOWNLOADS) {
+                    items = downloadedItems()
+                    counts[DOWNLOADS] = items.size
+                    buildCategories()
+                }
+                posterAdapter.notifyDataSetChanged()
+            }
         }
     }
 
@@ -107,6 +123,9 @@ class VodActivity : AppCompatActivity() {
         posterAdapter = PosterAdapter { item ->
             val intent = Intent(this, VodDetailActivity::class.java)
             intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
+            if (currentCategory == DOWNLOADS) {
+                intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
+            }
             startActivity(intent)
         }
         OfflineDownloads.downloadManager(this).addListener(downloadListener)
@@ -146,11 +165,20 @@ class VodActivity : AppCompatActivity() {
             return
         }
         // Un favori retiré depuis la fiche disparaît de la liste au retour.
-        if (currentCategory != FAVORITES) return
-        items = favoriteItems()
-        counts[FAVORITES] = items.size
-        buildCategories()
-        render()
+        if (currentCategory == FAVORITES) {
+            items = favoriteItems()
+            counts[FAVORITES] = items.size
+            buildCategories()
+            render()
+            return
+        }
+        if (currentCategory == DOWNLOADS) {
+            items = downloadedItems()
+            counts[DOWNLOADS] = items.size
+            buildCategories()
+            render()
+            return
+        }
     }
 
     override fun onDestroy() {
@@ -246,6 +274,14 @@ class VodActivity : AppCompatActivity() {
                 kind = GroupItem.Kind.FAVORITES
             )
         )
+        val downloaded = downloadedItems()
+        groups.add(
+            GroupItem(
+                key = "c:$DOWNLOADS",
+                title = if (downloaded.isEmpty()) "⬇ Téléchargements" else "⬇ Téléchargements (${downloaded.size})",
+                kind = GroupItem.Kind.GROUP
+            )
+        )
         categories.mapTo(groups) { category ->
             val count = counts[category.id] ?: 0
             GroupItem(
@@ -274,12 +310,26 @@ class VodActivity : AppCompatActivity() {
     private fun favoriteItems(): List<VodItem> =
         repo.store.favoriteVod.filter { it.kind == kind }
 
+    /** Titres téléchargés hors-ligne, selon l'onglet ouvert. */
+    private fun downloadedItems(): List<VodItem> {
+        val cached = repo.store.loadVod(kind)
+        val downloadIds = OfflineDownloads.allDownloads(this).map { it.request.id }.toSet()
+        return if (kind == VodItem.KIND_SERIES) {
+            // Téléchargements hérités (sans association épisode→série) : on montre
+            // aussi tout titre dont l'id correspond directement à un téléchargement.
+            val ids = downloadIds + OfflineDownloads.seriesDownloadIds(this)
+            cached.filter { it.id in ids }
+        } else {
+            cached.filter { it.id in downloadIds }
+        }
+    }
+
     /**
      * La catégorie choisie ici devient celle du rail de l'accueil : en revenant
      * sur l'accueil, le rail Films ou Séries affiche la même catégorie.
      */
     private fun rememberCategory(id: String) {
-        if (id == FAVORITES || id.isBlank()) return
+        if (id == FAVORITES || id == DOWNLOADS || id.isBlank()) return
         if (kind == VodItem.KIND_SERIES) repo.store.homeSeriesCategory = id
         else repo.store.homeMovieCategory = id
     }
@@ -298,6 +348,16 @@ class VodActivity : AppCompatActivity() {
             val favorites = favoriteItems()
             items = favorites
             counts[id] = favorites.size
+            binding.loadingPane.visibility = View.GONE
+            buildCategories()
+            render()
+            focusGridIfReady()
+            return
+        }
+        if (id == DOWNLOADS) {
+            val downloaded = downloadedItems()
+            items = downloaded
+            counts[id] = downloaded.size
             binding.loadingPane.visibility = View.GONE
             buildCategories()
             render()

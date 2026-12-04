@@ -1,8 +1,11 @@
 package com.novatv.player.util
 
-import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -19,16 +22,10 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.model.VodItem
 import java.io.File
 import java.util.concurrent.Executors
 
-/**
- * Téléchargements hors-ligne des films et épisodes via Media3.
- *
- * Un cache dédié ([downloadCache]) conserve les contenus complets sans
- * éviction : un titre téléchargé reste lisible sans réseau. Le cache de
- * streaming habituel ([VodCache]) reste indépendant.
- */
 @UnstableApi
 object OfflineDownloads {
 
@@ -37,6 +34,8 @@ object OfflineDownloads {
     private var manager: DownloadManager? = null
 
     private const val CACHE_DIR = "offline-downloads"
+    private const val SERIES_MAP_PREF = "novatv_download_series_map"
+    private const val CHANNEL_ID = "novatv_downloads"
 
     fun downloadCache(context: Context): SimpleCache {
         cache?.let { return it }
@@ -83,17 +82,116 @@ object OfflineDownloads {
         }
     }
 
+    /** Crée le canal de notification utilisé par le service de téléchargement. */
+    fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Téléchargements hors-ligne",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        nm.createNotificationChannel(channel)
+    }
+
     /** Vrai si le titre a été entièrement téléchargé. */
     fun isDownloaded(context: Context, contentId: String): Boolean {
         if (contentId.isBlank()) return false
-        val download = downloadManager(context).downloadIndex.getDownload(contentId)
+        val download = runCatching { downloadManager(context).downloadIndex.getDownload(contentId) }.getOrNull()
         return download != null && download.state == Download.STATE_COMPLETED
     }
 
     /** Renvoie le téléchargement associé (pour rejouer avec les bons flux). */
     fun getDownload(context: Context, contentId: String): Download? {
         if (contentId.isBlank()) return null
-        return downloadManager(context).downloadIndex.getDownload(contentId)
+        return runCatching { downloadManager(context).downloadIndex.getDownload(contentId) }.getOrNull()
+    }
+
+    /** Tous les téléchargements connus du gestionnaire. */
+    fun allDownloads(context: Context): List<Download> {
+        val result = ArrayList<Download>()
+        runCatching {
+            val cursor = downloadManager(context).downloadIndex.getDownloads()
+            cursor.use {
+                while (it.moveToNext()) result.add(it.getDownload())
+            }
+        }
+        return result
+    }
+
+    /** Téléchargements filtrés par état. */
+    fun downloadsByState(context: Context, vararg states: Int): List<Download> {
+        val wanted = states.toSet()
+        return allDownloads(context).filter { it.state in wanted }
+    }
+
+    // ---------------------------------------------------------------- série
+
+    private fun seriesPrefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(SERIES_MAP_PREF, Context.MODE_PRIVATE)
+
+    /** Mémorise l'association épisode → série pour la progression et la lecture. */
+    fun recordSeries(context: Context, seriesId: String, episodeId: String) {
+        if (seriesId.isBlank() || episodeId.isBlank()) return
+        seriesPrefs(context).edit().putString(episodeId, seriesId).apply()
+    }
+
+    /** Série parente d'un épisode téléchargé (ou vide). */
+    fun seriesOf(context: Context, episodeId: String): String =
+        seriesPrefs(context).getString(episodeId, "").orEmpty()
+
+    /** Épisodes déjà associés à une série. */
+    fun episodesOfSeries(context: Context, seriesId: String): List<String> =
+        seriesPrefs(context).all.filterValues { it == seriesId }.keys.toList()
+
+    /**
+     * Téléchargement représentatif d'un titre pour l'affichage dans une grille :
+     * film → par son id ; série → le premier téléchargement actif/complet de
+     * ses épisodes connus.
+     */
+    fun getDownloadForItem(context: Context, item: VodItem): Download? {
+        return if (item.kind == VodItem.KIND_SERIES) {
+            val episodes = episodesOfSeries(context, item.id)
+            // Téléchargements hérités (sans association épisode→série) : on tente
+            // aussi l'id de la série elle-même, pour les anciens téléchargements.
+            val candidates = (episodes + item.id).distinct()
+            candidates.firstNotNullOfOrNull { getDownload(context, it) }
+        } else {
+            getDownload(context, item.id)
+        }
+    }
+
+    /** Ensemble des ids de films ayant un téléchargement (quel qu'état). */
+    fun movieDownloadIds(context: Context): Set<String> =
+        allDownloads(context).mapTo(HashSet()) { it.request.id }
+
+    /** Ensemble des ids de séries ayant au moins un téléchargement. */
+    fun seriesDownloadIds(context: Context): Set<String> =
+        allDownloads(context).mapNotNullTo(HashSet()) { seriesOf(context, it.request.id).takeIf { s -> s.isNotBlank() } }
+
+    // ---------------------------------------------------------------- invite de fin de téléchargement
+
+    private fun promptedPrefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences("novatv_download_prompted", Context.MODE_PRIVATE)
+
+    /** Vrai si l'invite « Lire / Supprimer » a déjà été affichée pour ce titre. */
+    fun isPrompted(context: Context, contentId: String): Boolean {
+        if (contentId.isBlank()) return false
+        return promptedPrefs(context).getBoolean(contentId, false)
+    }
+
+    /** Marque le titre comme déjà proposé (pour ne pas réafficher l'invite). */
+    fun markPrompted(context: Context, contentId: String) {
+        if (contentId.isBlank()) return
+        promptedPrefs(context).edit().putBoolean(contentId, true).apply()
+    }
+
+    /** Efface le marqueur (par ex. après suppression, pour réinviter au prochain téléchargement). */
+    fun clearPrompted(context: Context, contentId: String) {
+        if (contentId.isBlank()) return
+        promptedPrefs(context).edit().remove(contentId).apply()
     }
 
     /**
@@ -138,6 +236,7 @@ object OfflineDownloads {
     fun remove(context: Context, contentId: String) {
         if (contentId.isBlank()) return
         val appContext = context.applicationContext
+        clearPrompted(appContext, contentId)
         DownloadService.sendRemoveDownload(
             appContext,
             NovaDownloadService::class.java,

@@ -16,6 +16,11 @@ class NovaDownloadService : DownloadService(1) {
         DownloadNotificationHelper(this, NOTIFICATION_CHANNEL)
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        OfflineDownloads.ensureChannel(this)
+    }
+
     override fun getDownloadManager(): androidx.media3.exoplayer.offline.DownloadManager =
         OfflineDownloads.downloadManager(this)
 

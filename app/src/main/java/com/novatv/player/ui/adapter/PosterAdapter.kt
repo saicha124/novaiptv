@@ -68,7 +68,7 @@ class PosterAdapter(
 
             // Progression du téléchargement hors-ligne (s'il existe pour ce titre).
             val ctx = binding.root.context
-            val download = runCatching { OfflineDownloads.getDownload(ctx, item.id) }.getOrNull()
+            val download = runCatching { OfflineDownloads.getDownloadForItem(ctx, item) }.getOrNull()
             when {
                 download == null -> {
                     binding.downloadProgress.visibility = View.GONE
@@ -82,8 +82,10 @@ class PosterAdapter(
                 }
                 download.state == Download.STATE_DOWNLOADING ||
                     download.state == Download.STATE_QUEUED -> {
-                    val pct = if (download.contentLength > 0) {
-                        ((download.bytesDownloaded * 100) / download.contentLength).toInt().coerceIn(0, 100)
+                    val pct = if (download.getPercentDownloaded() > 0f) {
+                        download.getPercentDownloaded().toInt().coerceIn(0, 100)
+                    } else if (download.contentLength > 0L) {
+                        ((download.getBytesDownloaded() * 100) / download.contentLength).toInt().coerceIn(0, 100)
                     } else 0
                     binding.downloadProgress.visibility = View.VISIBLE
                     binding.downloadProgress.progress = pct

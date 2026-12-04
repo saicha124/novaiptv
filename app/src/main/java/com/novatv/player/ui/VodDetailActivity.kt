@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -30,6 +31,7 @@ class VodDetailActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ITEM = "item"
+        const val EXTRA_FROM_DOWNLOADS = "from_downloads"
     }
 
     private lateinit var binding: ActivityVodDetailBinding
@@ -38,6 +40,7 @@ class VodDetailActivity : AppCompatActivity() {
     private var item: VodItem? = null
     private var details: VodDetails? = null
     private var seasons: List<VodSeason> = emptyList()
+    private var fromDownloads: Boolean = false
 
     private lateinit var shelfAdapter: SeasonShelfAdapter
 
@@ -47,7 +50,30 @@ class VodDetailActivity : AppCompatActivity() {
             download: Download,
             finalException: Exception?
         ) {
-            runOnUiThread { updateDownloadButton() }
+            runOnUiThread {
+                updateDownloadButton()
+                // À la fin d'un téléchargement, proposer la lecture ou la suppression.
+                val current = item ?: return@runOnUiThread
+                val target = targetEpisode(details)
+                val id = target?.id ?: current.id
+                if (download.request.id == id && download.state == Download.STATE_COMPLETED &&
+                    !OfflineDownloads.isPrompted(this@VodDetailActivity, id)
+                ) {
+                    OfflineDownloads.markPrompted(this@VodDetailActivity, id)
+                    AlertDialog.Builder(this@VodDetailActivity)
+                        .setTitle("Téléchargement terminé")
+                        .setMessage("${current.name} est prêt à être lu hors-ligne.")
+                        .setPositiveButton("Lire") { _, _ ->
+                            if (target != null) playEpisode(target) else playMain()
+                        }
+                        .setNegativeButton("Supprimer") { _, _ ->
+                            binding.btnDownload.text = "Suppression…"
+                            OfflineDownloads.remove(this@VodDetailActivity, id)
+                        }
+                        .setNeutralButton("Fermer", null)
+                        .show()
+                }
+            }
         }
 
         override fun onDownloadRemoved(
@@ -70,6 +96,7 @@ class VodDetailActivity : AppCompatActivity() {
             return
         }
         item = selected
+        fromDownloads = intent.getBooleanExtra(EXTRA_FROM_DOWNLOADS, false)
 
         binding.title.text = selected.name.orEmpty()
         val lang = selected.language.orEmpty().ifBlank { detectLanguage(selected.name.orEmpty() + " " + selected.category.orEmpty()) }
@@ -161,6 +188,7 @@ class VodDetailActivity : AppCompatActivity() {
         if (meta.isNotBlank()) binding.meta.text = meta
 
         updatePlayButton(info)
+        updateDownloadButton()
         binding.btnTrailer.visibility =
             if (info.trailer.isNotBlank()) View.VISIBLE else View.GONE
 
@@ -193,7 +221,15 @@ class VodDetailActivity : AppCompatActivity() {
         val flat = info?.seasons.orEmpty().flatMap { it.episodes }
         if (flat.isEmpty()) return null
         val last = item?.let { repo.store.lastEpisodeId(it.id) }.orEmpty()
-        return flat.firstOrNull { it.id == last } ?: flat.first()
+        // Depuis la catégorie Téléchargements (ou hors-ligne), on joue l'épisode
+        // effectivement téléchargé plutôt qu'un épisode non disponible.
+        val downloaded = flat.firstOrNull { OfflineDownloads.isDownloaded(this, it.id) }
+        return when {
+            fromDownloads && downloaded != null -> downloaded
+            last.isNotBlank() -> flat.firstOrNull { it.id == last } ?: flat.first()
+            downloaded != null -> downloaded
+            else -> flat.first()
+        }
     }
 
     private fun updatePlayButton(info: VodDetails? = details) {
@@ -263,6 +299,7 @@ class VodDetailActivity : AppCompatActivity() {
                 updateDownloadButton()
                 return@launch
             }
+            if (target != null) OfflineDownloads.recordSeries(this@VodDetailActivity, current.id, id)
             OfflineDownloads.download(this@VodDetailActivity, url, id)
             Toast.makeText(
                 this@VodDetailActivity,
