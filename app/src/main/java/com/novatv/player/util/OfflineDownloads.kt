@@ -123,6 +123,13 @@ object OfflineDownloads {
 
             override fun onPrepareError(helper: DownloadHelper, error: java.io.IOException) {
                 helper.release()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(
+                        appContext,
+                        "Échec du téléchargement (lien expiré ?)",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         })
     }

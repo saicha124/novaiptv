@@ -194,6 +194,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private val reconnectNow = Runnable {
+        // Un titre téléchargé se lit depuis le cache : pas de lien portail à
+        // redemander, même après un gel apparent.
+        if (OfflineDownloads.isDownloaded(this@PlayerActivity, vodId)) {
+            playUrl(currentUrl)
+            return@Runnable
+        }
         // Reprise à la position uniquement pour les films/séries.
         if (directMode) {
             saveVodPosition()
@@ -585,6 +591,8 @@ class PlayerActivity : AppCompatActivity() {
      * sans relance possible, il reste à l'écran au lieu de laisser un écran noir.
      */
     private fun scheduleReconnect(reason: String) {
+        // Un titre téléchargé se lit sans réseau : pas de relance portail.
+        if (OfflineDownloads.isDownloaded(this, vodId)) return
         handler.removeCallbacks(reconnectHealthy)
         val store = repo.store
         if (!store.reconnectAuto || currentUrl.isBlank()) return
@@ -613,6 +621,8 @@ class PlayerActivity : AppCompatActivity() {
      * tient à un cookie/agent particulier. Renvoie true si une tentative est partie.
      */
     private fun retryThroughPortal(status: Int): Boolean {
+        // Hors-ligne : inutile (et impossible) de redemander un lien au portail.
+        if (OfflineDownloads.isDownloaded(this, vodId)) return false
         val denied = status == 401 || status == 403 || status == 405
         if (!denied || repo.store.sourceMode != Store.MODE_STALKER) return false
         if (authAttempts >= 3) return false
@@ -1013,8 +1023,15 @@ class PlayerActivity : AppCompatActivity() {
         stallLastPosition = 0L
         stallLastMove = System.currentTimeMillis()
         stallHold = false
-        val item = OfflineDownloads.getDownload(this, vodId)?.request?.toMediaItem()
-            ?: MediaItem.Builder().setUri(url).build()
+        val downloaded = OfflineDownloads.getDownload(this, vodId)?.request?.toMediaItem()
+        val item = downloaded ?: if (OfflineDownloads.isDownloaded(this, vodId)) {
+            // Téléchargement annoncé complet mais requête introuvable : on évite
+            // de retomber sur une URL de portail potentiellement expirée.
+            Toast.makeText(this, "Téléchargement introuvable", Toast.LENGTH_SHORT).show()
+            return
+        } else {
+            MediaItem.Builder().setUri(url).build()
+        }
         player?.let { exo ->
             exo.setMediaItem(item)
             exo.prepare()

@@ -17,6 +17,7 @@ import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
 import com.novatv.player.ui.adapter.SeasonShelfAdapter
+import androidx.media3.exoplayer.offline.Download
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.VodCache
 import com.novatv.player.util.detectLanguage
@@ -24,6 +25,7 @@ import com.novatv.player.util.openExternalPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+@androidx.media3.common.util.UnstableApi
 class VodDetailActivity : AppCompatActivity() {
 
     companion object {
@@ -39,10 +41,28 @@ class VodDetailActivity : AppCompatActivity() {
 
     private lateinit var shelfAdapter: SeasonShelfAdapter
 
+    private val downloadListener = object : androidx.media3.exoplayer.offline.DownloadManager.Listener {
+        override fun onDownloadChanged(
+            manager: androidx.media3.exoplayer.offline.DownloadManager,
+            download: Download,
+            finalException: Exception?
+        ) {
+            runOnUiThread { updateDownloadButton() }
+        }
+
+        override fun onDownloadRemoved(
+            manager: androidx.media3.exoplayer.offline.DownloadManager,
+            download: Download
+        ) {
+            runOnUiThread { updateDownloadButton() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityVodDetailBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        OfflineDownloads.downloadManager(this).addListener(downloadListener)
 
         val selected = intent.getSerializableExtra(EXTRA_ITEM) as? VodItem
         if (selected == null) {
@@ -81,6 +101,11 @@ class VodDetailActivity : AppCompatActivity() {
         updateDownloadButton()
 
         loadDetails()
+    }
+
+    override fun onDestroy() {
+        OfflineDownloads.downloadManager(this).removeListener(downloadListener)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -194,8 +219,14 @@ class VodDetailActivity : AppCompatActivity() {
         val current = item ?: return
         val target = targetEpisode(details)
         val id = target?.id ?: current.id
-        binding.btnDownload.text =
-            if (OfflineDownloads.isDownloaded(this, id)) "Téléchargé" else "Télécharger"
+        val download = OfflineDownloads.getDownload(this, id)
+        binding.btnDownload.text = when {
+            download?.state == Download.STATE_COMPLETED -> "Téléchargé"
+            download != null &&
+                (download.state == Download.STATE_DOWNLOADING ||
+                    download.state == Download.STATE_QUEUED) -> "Téléchargement…"
+            else -> "Télécharger"
+        }
     }
 
     /** Lance le téléchargement du film ou de l'épisode visé. */
@@ -203,8 +234,20 @@ class VodDetailActivity : AppCompatActivity() {
         val current = item ?: return
         val target = targetEpisode(details)
         val id = target?.id ?: current.id
-        if (OfflineDownloads.isDownloaded(this, id)) {
-            Toast.makeText(this, "Déjà téléchargé", Toast.LENGTH_SHORT).show()
+        val existing = OfflineDownloads.getDownload(this, id)
+        // Un téléchargement en cours ne doit pas être relancé en double.
+        if (existing != null &&
+            (existing.state == Download.STATE_DOWNLOADING ||
+                existing.state == Download.STATE_QUEUED)
+        ) {
+            Toast.makeText(this, "Téléchargement en cours", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Un titre déjà présent peut être supprimé depuis le même bouton.
+        if (existing?.state == Download.STATE_COMPLETED) {
+            binding.btnDownload.text = "Suppression…"
+            OfflineDownloads.remove(this, id)
+            Toast.makeText(this, "Téléchargement supprimé", Toast.LENGTH_SHORT).show()
             return
         }
         binding.btnDownload.text = "Téléchargement…"
