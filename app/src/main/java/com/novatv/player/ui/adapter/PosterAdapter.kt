@@ -1,5 +1,6 @@
 package com.novatv.player.ui.adapter
 
+import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -8,9 +9,12 @@ import coil.load
 import com.novatv.player.R
 import com.novatv.player.databinding.ItemPosterBinding
 import com.novatv.player.model.VodItem
+import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.detectLanguage
 import com.novatv.player.util.highlightMatch
+import androidx.media3.exoplayer.offline.Download
 
+@androidx.media3.common.util.UnstableApi
 class PosterAdapter(
     private val onClick: (VodItem) -> Unit
 ) : RecyclerView.Adapter<PosterAdapter.Holder>() {
@@ -61,6 +65,37 @@ class PosterAdapter(
                 .joinToString(" · ")
             binding.meta.text = meta
             binding.meta.visibility = if (meta.isBlank()) View.GONE else View.VISIBLE
+
+            // Progression du téléchargement hors-ligne (s'il existe pour ce titre).
+            val ctx = binding.root.context
+            val download = runCatching { OfflineDownloads.getDownload(ctx, item.id) }.getOrNull()
+            when {
+                download == null -> {
+                    binding.downloadProgress.visibility = View.GONE
+                    binding.downloadPercent.visibility = View.GONE
+                }
+                download.state == Download.STATE_COMPLETED -> {
+                    binding.downloadProgress.visibility = View.VISIBLE
+                    binding.downloadProgress.progress = 100
+                    binding.downloadPercent.visibility = View.VISIBLE
+                    binding.downloadPercent.text = "Téléchargé"
+                }
+                download.state == Download.STATE_DOWNLOADING ||
+                    download.state == Download.STATE_QUEUED -> {
+                    val pct = if (download.contentLength > 0) {
+                        ((download.bytesDownloaded * 100) / download.contentLength).toInt().coerceIn(0, 100)
+                    } else 0
+                    binding.downloadProgress.visibility = View.VISIBLE
+                    binding.downloadProgress.progress = pct
+                    binding.downloadPercent.visibility = View.VISIBLE
+                    binding.downloadPercent.text = "$pct %"
+                }
+                else -> {
+                    binding.downloadProgress.visibility = View.GONE
+                    binding.downloadPercent.visibility = View.GONE
+                }
+            }
+
             binding.root.setOnClickListener { onClick(item) }
         }
     }

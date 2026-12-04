@@ -18,6 +18,8 @@ import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.adapter.GroupAdapter
 import com.novatv.player.ui.adapter.PosterAdapter
+import androidx.media3.exoplayer.offline.Download
+import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.TimingLog
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Job
@@ -25,6 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+@androidx.media3.common.util.UnstableApi
 class VodActivity : AppCompatActivity() {
 
     companion object {
@@ -48,6 +51,23 @@ class VodActivity : AppCompatActivity() {
     private var query = ""
     private var sortMode = 0
     private var loadJob: Job? = null
+
+    private val downloadListener = object : androidx.media3.exoplayer.offline.DownloadManager.Listener {
+        override fun onDownloadChanged(
+            manager: androidx.media3.exoplayer.offline.DownloadManager,
+            download: Download,
+            finalException: Exception?
+        ) {
+            runOnUiThread { posterAdapter.notifyDataSetChanged() }
+        }
+
+        override fun onDownloadRemoved(
+            manager: androidx.media3.exoplayer.offline.DownloadManager,
+            download: Download
+        ) {
+            runOnUiThread { posterAdapter.notifyDataSetChanged() }
+        }
+    }
 
     /** IPTV dont les catégories sont actuellement affichées. */
     private var loadedPlaylistId: String = ""
@@ -89,6 +109,7 @@ class VodActivity : AppCompatActivity() {
             intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
             startActivity(intent)
         }
+        OfflineDownloads.downloadManager(this).addListener(downloadListener)
         binding.posterGrid.layoutManager = GridLayoutManager(this, 6)
         binding.posterGrid.adapter = posterAdapter
 
@@ -130,6 +151,11 @@ class VodActivity : AppCompatActivity() {
         counts[FAVORITES] = items.size
         buildCategories()
         render()
+    }
+
+    override fun onDestroy() {
+        OfflineDownloads.downloadManager(this).removeListener(downloadListener)
+        super.onDestroy()
     }
 
     private fun chooseSort() {
