@@ -160,6 +160,19 @@
                 android:textSize="@dimen/detail_button_size" />
 
             <TextView
+                android:id="@+id/btnDownload"
+                style="@style/TvButton"
+                android:layout_width="0dp"
+                android:layout_marginLeft="@dimen/detail_button_gap"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingLeft="@dimen/detail_button_pad"
+                android:paddingRight="@dimen/detail_button_pad"
+                android:text="Télécharger"
+                android:textSize="@dimen/detail_button_size" />
+
+            <TextView
                 android:id="@+id/btnHistory"
                 style="@style/TvButton"
                 android:layout_width="0dp"

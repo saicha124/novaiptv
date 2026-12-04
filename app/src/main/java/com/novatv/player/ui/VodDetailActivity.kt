@@ -17,6 +17,7 @@ import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
 import com.novatv.player.ui.adapter.SeasonShelfAdapter
+import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.VodCache
 import com.novatv.player.util.detectLanguage
 import com.novatv.player.util.openExternalPlayer
@@ -68,6 +69,7 @@ class VodDetailActivity : AppCompatActivity() {
         binding.seasonList.adapter = shelfAdapter
 
         binding.btnPlay.setOnClickListener { playMain() }
+        binding.btnDownload.setOnClickListener { downloadTarget() }
         binding.btnFavorite.setOnClickListener { toggleFavorite() }
         binding.btnTrailer.setOnClickListener { playTrailer() }
         binding.btnExternal.setOnClickListener { playExternal() }
@@ -76,6 +78,7 @@ class VodDetailActivity : AppCompatActivity() {
         binding.btnTrailer.visibility = View.GONE
         updateFavorite()
         updateMyList()
+        updateDownloadButton()
 
         loadDetails()
     }
@@ -86,6 +89,7 @@ class VodDetailActivity : AppCompatActivity() {
         // l'épisode réellement vu (y compris après l'enchaînement automatique).
         updatePlayButton()
         updatePlayedHighlight()
+        updateDownloadButton()
     }
 
     /** Encadre l'épisode déjà joué. */
@@ -182,6 +186,46 @@ class VodDetailActivity : AppCompatActivity() {
                 getString(R.string.watch_episode, target.season, target.number)
             resume > 0L -> getString(R.string.resume)
             else -> getString(R.string.play)
+        }
+    }
+
+    /** Met à jour le libellé du bouton de téléchargement selon l'état. */
+    private fun updateDownloadButton() {
+        val current = item ?: return
+        val target = targetEpisode(details)
+        val id = target?.id ?: current.id
+        binding.btnDownload.text =
+            if (OfflineDownloads.isDownloaded(this, id)) "Téléchargé" else "Télécharger"
+    }
+
+    /** Lance le téléchargement du film ou de l'épisode visé. */
+    private fun downloadTarget() {
+        val current = item ?: return
+        val target = targetEpisode(details)
+        val id = target?.id ?: current.id
+        if (OfflineDownloads.isDownloaded(this, id)) {
+            Toast.makeText(this, "Déjà téléchargé", Toast.LENGTH_SHORT).show()
+            return
+        }
+        binding.btnDownload.text = "Téléchargement…"
+        lifecycleScope.launch {
+            val url = if (target != null) {
+                repo.episodeUrl(target)
+            } else {
+                repo.vodUrl(current).ifBlank { details?.url.orEmpty() }
+            }
+            if (url.isBlank()) {
+                Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT)
+                    .show()
+                updateDownloadButton()
+                return@launch
+            }
+            OfflineDownloads.download(this@VodDetailActivity, url, id)
+            Toast.makeText(
+                this@VodDetailActivity,
+                "Téléchargement lancé",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 

@@ -1,7 +1,7 @@
 {
-  "versionCode": 154,
-  "versionName": "2.13.56",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.56.apk",
-  "changelog": "2.13.56 : gestion du cache par IPTV — taille affichée et vidage sélectif d'une playlist sans toucher aux autres ; option « Vider le cache » dans le menu d'une IPTV.",
-  "sha256": "66f359ce05c8e2cd890c3e88e8104979eacece6d7b71a6a1b13f6fd24b67c86b"
+  "versionCode": 155,
+  "versionName": "2.13.57",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.57.apk",
+  "changelog": "2.13.57 : téléchargement hors-ligne des films et séries — bouton « Télécharger » sur la fiche, lecture sans réseau depuis le cache dédié, suppression possible.",
+  "sha256": "61505d92d8afdfe333f8f708aa3878ca1a0fae5f8fa9f516e4fe363f72a46131"
 }

@@ -7,6 +7,7 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.novatv.player.App
+import com.novatv.player.util.OfflineDownloads
 
 /**
  * Sources média HTTP du lecteur. Le client utilisé est celui de [com.novatv.player.data.Repo]
@@ -16,6 +17,21 @@ import com.novatv.player.App
  * `BAD_HTTP_STATUS`.
  */
 object MediaHttp {
+
+    /**
+     * Source média pour un titre téléchargé hors-ligne : lecture depuis le cache
+     * dédié, sans écriture et sans dépendre du réseau.
+     */
+    @androidx.media3.common.util.UnstableApi
+    fun offlineMediaSourceFactory(context: Context): DefaultMediaSourceFactory {
+        val repo = (context.applicationContext as App).repo
+        val http = OkHttpDataSource.Factory(repo.mediaClient())
+        val dataSource = CacheDataSource.Factory()
+            .setCache(OfflineDownloads.downloadCache(context))
+            .setUpstreamDataSourceFactory(http)
+            .setCacheWriteDataSinkFactory(null)
+        return DefaultMediaSourceFactory(dataSource)
+    }
 
     fun mediaSourceFactory(context: Context, cacheable: Boolean = false): DefaultMediaSourceFactory {
         val repo = (context.applicationContext as App).repo

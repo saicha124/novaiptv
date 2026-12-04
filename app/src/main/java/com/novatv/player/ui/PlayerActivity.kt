@@ -50,6 +50,7 @@ import com.novatv.player.ui.adapter.ChannelRow
 import com.novatv.player.util.AudioRenderersFactory
 import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.MediaHttp
+import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Parental
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatDuration
@@ -300,8 +301,12 @@ class PlayerActivity : AppCompatActivity() {
         binding.playerView.resizeMode = resizeModes[resizeIndex]
 
         // Un film ou un épisode profite du cache disque ; le direct n'y touche pas.
-        val cacheable = !intent.getStringExtra(EXTRA_URL).isNullOrBlank() && repo.store.vodCache
-        setupPlayer(cacheable)
+        val directUrl = intent.getStringExtra(EXTRA_URL)
+        val downloadId = intent.getStringExtra(EXTRA_VOD_ID).orEmpty()
+        val cacheable = !directUrl.isNullOrBlank() && repo.store.vodCache
+        val downloaded = !directUrl.isNullOrBlank() &&
+            OfflineDownloads.isDownloaded(this, downloadId)
+        setupPlayer(cacheable, downloaded)
         setupDrawer()
         setupOverlayButtons()
         setupQuickMenu()
@@ -313,7 +318,6 @@ class PlayerActivity : AppCompatActivity() {
         nextNumber = intent.getIntExtra(EXTRA_NEXT_NUMBER, 0)
         nextId = intent.getStringExtra(EXTRA_NEXT_ID).orEmpty()
 
-        val directUrl = intent.getStringExtra(EXTRA_URL)
         if (!directUrl.isNullOrBlank()) {
             directMode = true
             vodId = intent.getStringExtra(EXTRA_VOD_ID).orEmpty()
@@ -404,7 +408,7 @@ class PlayerActivity : AppCompatActivity() {
         watchStart = 0L
     }
 
-    private fun setupPlayer(cacheable: Boolean = false) {
+    private fun setupPlayer(cacheable: Boolean = false, downloaded: Boolean = false) {
         // Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge.
         val bufferSec = when (repo.store.bufferLevel) {
             0 -> 30
@@ -456,7 +460,10 @@ class PlayerActivity : AppCompatActivity() {
         }
         val exo = ExoPlayer.Builder(this)
             .setRenderersFactory(renderers)
-            .setMediaSourceFactory(MediaHttp.mediaSourceFactory(this, cacheable))
+            .setMediaSourceFactory(
+                if (downloaded) MediaHttp.offlineMediaSourceFactory(this)
+                else MediaHttp.mediaSourceFactory(this, cacheable)
+            )
             .setTrackSelector(tracks)
             .setLoadControl(loadControl)
             .build()
@@ -1006,7 +1013,8 @@ class PlayerActivity : AppCompatActivity() {
         stallLastPosition = 0L
         stallLastMove = System.currentTimeMillis()
         stallHold = false
-        val item = MediaItem.Builder().setUri(url).build()
+        val item = OfflineDownloads.getDownload(this, vodId)?.request?.toMediaItem()
+            ?: MediaItem.Builder().setUri(url).build()
         player?.let { exo ->
             exo.setMediaItem(item)
             exo.prepare()
