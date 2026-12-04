@@ -53,6 +53,15 @@ class VodActivity : AppCompatActivity() {
     private var query = ""
     private var sortMode = 0
     private var loadJob: Job? = null
+    private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val progressTick = object : Runnable {
+        override fun run() {
+            if (currentCategory == DOWNLOADS) {
+                posterAdapter.notifyDataSetChanged()
+                progressHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     private val downloadListener = object : androidx.media3.exoplayer.offline.DownloadManager.Listener {
         override fun onDownloadChanged(
@@ -65,8 +74,31 @@ class VodActivity : AppCompatActivity() {
                     items = downloadedItems()
                     counts[DOWNLOADS] = items.size
                     buildCategories()
+                    posterAdapter.submit(items)
+                    // À la fin d'un téléchargement, proposer la lecture ou la suppression.
+                    if (download.state == Download.STATE_COMPLETED &&
+                        !OfflineDownloads.isPrompted(this@VodActivity, download.request.id)
+                    ) {
+                        OfflineDownloads.markPrompted(this@VodActivity, download.request.id)
+                        val matched = items.firstOrNull { it.id == download.request.id }
+                        androidx.appcompat.app.AlertDialog.Builder(this@VodActivity)
+                            .setTitle("Téléchargement terminé")
+                            .setMessage("${matched?.name ?: "Le titre"} est prêt à être lu hors-ligne.")
+                            .setPositiveButton("Lire") { _, _ ->
+                                val intent = android.content.Intent(this@VodActivity, VodDetailActivity::class.java)
+                                if (matched != null) intent.putExtra(VodDetailActivity.EXTRA_ITEM, matched)
+                                intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
+                                startActivity(intent)
+                            }
+                            .setNegativeButton("Supprimer") { _, _ ->
+                                OfflineDownloads.remove(this@VodActivity, download.request.id)
+                            }
+                            .setNeutralButton("Fermer", null)
+                            .show()
+                    }
+                } else {
+                    posterAdapter.notifyDataSetChanged()
                 }
-                posterAdapter.notifyDataSetChanged()
             }
         }
 
@@ -75,12 +107,15 @@ class VodActivity : AppCompatActivity() {
             download: Download
         ) {
             runOnUiThread {
+                OfflineDownloads.clearPrompted(this@VodActivity, download.request.id)
                 if (currentCategory == DOWNLOADS) {
                     items = downloadedItems()
                     counts[DOWNLOADS] = items.size
                     buildCategories()
+                    posterAdapter.submit(items)
+                } else {
+                    posterAdapter.notifyDataSetChanged()
                 }
-                posterAdapter.notifyDataSetChanged()
             }
         }
     }
@@ -182,6 +217,7 @@ class VodActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        progressHandler.removeCallbacks(progressTick)
         OfflineDownloads.downloadManager(this).removeListener(downloadListener)
         super.onDestroy()
     }
@@ -312,7 +348,7 @@ class VodActivity : AppCompatActivity() {
 
     /** Titres téléchargés hors-ligne, selon l'onglet ouvert. */
     private fun downloadedItems(): List<VodItem> {
-        val cached = repo.store.loadVod(kind)
+        val cached = repo.store.loadCachedVod(kind, repo.store.activePlaylistId)
         val downloadIds = OfflineDownloads.allDownloads(this).map { it.request.id }.toSet()
         return if (kind == VodItem.KIND_SERIES) {
             // Téléchargements hérités (sans association épisode→série) : on montre
@@ -362,8 +398,11 @@ class VodActivity : AppCompatActivity() {
             buildCategories()
             render()
             focusGridIfReady()
+            progressHandler.removeCallbacks(progressTick)
+            progressHandler.post(progressTick)
             return
         }
+        progressHandler.removeCallbacks(progressTick)
         val playlistId = repo.store.activePlaylistId
         loadJob = lifecycleScope.launch {
             binding.loadingPane.visibility = View.VISIBLE
