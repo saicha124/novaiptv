@@ -1,115 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/prefScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
-    android:padding="24dp">
+    android:clipToPadding="false"
+    android:paddingLeft="18dp"
+    android:paddingTop="14dp"
+    android:paddingRight="18dp"
+    android:paddingBottom="30dp"
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="760dp"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_panel"
-        android:orientation="vertical"
-        android:padding="24dp">
+        android:orientation="vertical">
 
         <TextView
-            style="@style/SectionTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
             android:text="@string/settings_title"
-            android:textSize="24sp" />
+            android:textColor="@color/text"
+            android:textSize="26sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/prefSummary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
             android:layout_marginTop="4dp"
-            android:layout_marginBottom="16dp"
             android:textColor="@color/textDim"
             android:textSize="13sp" />
 
-        <TextView
-            style="@style/SettingLabel"
-            android:text="CONTENU" />
-
-        <TextView
-            android:id="@+id/prefPlaylists"
-            style="@style/SettingRow"
-            android:text="Playlists" />
-
-        <TextView
-            android:id="@+id/prefSource"
-            style="@style/SettingRow"
-            android:text="Source IPTV (M3U / Xtream / Stalker)" />
-
-        <TextView
-            android:id="@+id/prefEpg"
-            style="@style/SettingRow"
-            android:text="Guide EPG" />
-
-        <TextView
-            style="@style/SettingLabel"
-            android:text="AFFICHAGE ET LECTURE" />
-
-        <TextView
-            android:id="@+id/prefAppearance"
-            style="@style/SettingRow"
-            android:text="Apparence" />
-
-        <TextView
-            android:id="@+id/prefPlayback"
-            style="@style/SettingRow"
-            android:text="Lecture" />
-
-        <TextView
-            style="@style/SettingLabel"
-            android:text="CONTRÔLE" />
-
-        <TextView
-            android:id="@+id/prefRemote"
-            style="@style/SettingRow"
-            android:text="Télécommande" />
-
-        <TextView
-            android:id="@+id/prefParental"
-            style="@style/SettingRow"
-            android:text="Contrôle parental" />
-
-        <TextView
-            android:id="@+id/prefRecordings"
-            style="@style/SettingRow"
-            android:text="Enregistrements et dossier" />
-
-        <TextView
-            android:id="@+id/prefSchedules"
-            style="@style/SettingRow"
-            android:text="Enregistrements programmés" />
-
-        <TextView
-            android:id="@+id/prefReminders"
-            style="@style/SettingRow"
-            android:text="Rappels de programmes" />
-
-        <TextView
-            style="@style/SettingLabel"
-            android:text="SYSTÈME" />
-
-        <TextView
-            android:id="@+id/prefOther"
-            style="@style/SettingRow"
-            android:text="Autres réglages" />
-
-        <TextView
-            android:id="@+id/prefBackup"
-            style="@style/SettingRow"
-            android:text="Sauvegarde / Restauration" />
-
-        <TextView
-            android:id="@+id/prefUpdate"
-            style="@style/SettingRow"
-            android:text="Mise à jour de l'application" />
-
-        <TextView
-            android:id="@+id/prefAbout"
-            style="@style/SettingRow"
-            android:text="À propos" />
+        <LinearLayout
+            android:id="@+id/prefContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp" />
     </LinearLayout>
 </ScrollView>

@@ -1,6 +1,6 @@
 {
-  "versionCode": 145,
-  "versionName": "2.13.47",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.47.apk",
-  "changelog": "2.13.47 : les onglets TV, Films et Séries n'affichent que l'IPTV sélectionnée ; un chargement terminé après un changement de source n'écrit plus ses chaînes, films ou séries dans le cache d'une autre IPTV."
+  "versionCode": 146,
+  "versionName": "2.13.48",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.48.apk",
+  "changelog": "2.13.48 : l'écran Réglages est refait en sections (Apparence, Lecture vidéo, Audio, EPG, Enregistrements, Rappels, Télécommande, Mes IPTV, Parental, Réseau, Système, Sauvegarde) avec une carte par réglage, la valeur courante en cyan et des interrupteurs, sans menus imbriqués."
 }
