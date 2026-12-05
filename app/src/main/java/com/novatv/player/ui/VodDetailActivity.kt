@@ -130,11 +130,7 @@ class VodDetailActivity : AppCompatActivity() {
                 AlertDialog.Builder(this)
                     .setTitle("Téléchargement")
                     .setMessage("Supprimer ce téléchargement ?")
-                    .setPositiveButton("Supprimer") { _, _ ->
-                        binding.btnDownload.text = "Suppression…"
-                        OfflineDownloads.remove(this, id)
-                        Toast.makeText(this, "Téléchargement supprimé", Toast.LENGTH_SHORT).show()
-                    }
+                    .setPositiveButton("Supprimer") { _, _ -> removeDownload(id) }
                     .setNegativeButton("Annuler", null)
                     .show()
             }
@@ -331,11 +327,15 @@ class VodDetailActivity : AppCompatActivity() {
             updateDownloadButton()
             return
         }
-        // Un titre déjà présent peut être supprimé depuis le même bouton.
+        // Un titre déjà présent peut être supprimé depuis le même bouton,
+        // après confirmation (la place libérée ne se récupère pas).
         if (existing?.state == Download.STATE_COMPLETED) {
-            binding.btnDownload.text = "Suppression…"
-            OfflineDownloads.remove(this, id)
-            Toast.makeText(this, "Téléchargement supprimé", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this)
+                .setTitle("Supprimer le téléchargement")
+                .setMessage("${current.name.orEmpty()} ne sera plus lisible hors-ligne.")
+                .setPositiveButton("Supprimer") { _, _ -> removeDownload(id) }
+                .setNegativeButton("Annuler", null)
+                .show()
             return
         }
         binding.btnDownload.text = "Téléchargement…"
@@ -359,6 +359,15 @@ class VodDetailActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    /** Efface un téléchargement et met à jour les boutons de la fiche. */
+    private fun removeDownload(id: String) {
+        binding.btnDownload.text = "Suppression…"
+        OfflineDownloads.remove(this, id)
+        Toast.makeText(this, "Téléchargement supprimé", Toast.LENGTH_SHORT).show()
+        updateDownloadButton()
+        updatePlayButton()
     }
 
     private fun playMain() {

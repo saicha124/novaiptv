@@ -1,7 +1,7 @@
 {
-  "versionCode": 166,
-  "versionName": "2.13.68",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.68.apk",
-  "changelog": "2.13.68 : une fiche téléchargée affiche « Lire hors ligne » (lecture depuis le disque, sans réseau) et le bouton « Supprimer » ; un épisode téléchargé se lit aussi hors ligne.",
-  "sha256": "6da81abd5ce87f21817fd6102e85d69496fc322ca7c2716744e5eece08dd8ccd"
+  "versionCode": 167,
+  "versionName": "2.13.69",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.69.apk",
+  "changelog": "2.13.69 : une confirmation est demandée avant de supprimer le téléchargement d'un film ou d'une série depuis sa fiche.",
+  "sha256": "8ee7fa0bc203aa67948d05e494c54c84b3379b62d90731b440e5f8f72223e0dd"
 }
