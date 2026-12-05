@@ -428,9 +428,19 @@ object OfflineDownloads {
             val linked = allDownloads(appContext)
                 .map { it.request.id }
                 .filter { seriesOf(appContext, it) == item.id }
-            (episodes + linked + item.id).distinct()
+            // Téléchargements dont l'identifiant est directement celui du titre
+            // (anciens téléchargements ou téléchargement sans épisode associé).
+            val direct = allDownloads(appContext)
+                .map { it.request.id }
+                .filter { it == item.id }
+            (episodes + linked + direct + item.id).distinct()
         } else {
-            listOf(item.id)
+            // On retire aussi tout téléchargement dont l'identifiant correspond
+            // au titre, au cas où le titre aurait été téléchargé sous un autre id.
+            val direct = allDownloads(appContext)
+                .map { it.request.id }
+                .filter { it == item.id }
+            (direct + item.id).distinct()
         }
         ids.forEach { remove(appContext, it) }
         forgetDownloadedItem(appContext, item.id)

@@ -176,10 +176,15 @@ class VodDetailActivity : AppCompatActivity() {
         val current = item ?: return
         lifecycleScope.launch {
             binding.loading.visibility = View.VISIBLE
-            val loaded = repo.vodDetails(current)
-            details = loaded
-            binding.loading.visibility = View.GONE
-            bind(loaded)
+            try {
+                val loaded = repo.vodDetails(current)
+                details = loaded
+                bind(loaded)
+            } catch (_: Exception) {
+                // Hors-ligne ou portail muet : on garde la fiche minimale.
+            } finally {
+                binding.loading.visibility = View.GONE
+            }
         }
     }
 
@@ -290,7 +295,6 @@ class VodDetailActivity : AppCompatActivity() {
 
     /** Met à jour le libellé du bouton de téléchargement selon l'état. */
     private fun updateDownloadButton() {
-        val current = item ?: return
         val target = targetEpisode(details)
         val download = if (target != null) {
             OfflineDownloads.getDownload(this, target.id)
@@ -321,7 +325,11 @@ class VodDetailActivity : AppCompatActivity() {
     private fun downloadTarget() {
         val current = item ?: return
         val target = targetEpisode(details)
-        val id = target?.id ?: representativeDownload()?.request?.id ?: current.id
+        val id = if (target != null) {
+            target.id
+        } else {
+            representativeDownload()?.request?.id ?: current.id
+        }
         val existing = OfflineDownloads.getDownload(this, id)
             ?: if (target == null) representativeDownload() else null
         // Arrêter un téléchargement en cours.
@@ -401,7 +409,8 @@ class VodDetailActivity : AppCompatActivity() {
         // ligne) : on joue directement l'épisode disponible sur le disque, sans
         // dépendre des saisons du portail.
         if (current.kind == VodItem.KIND_SERIES &&
-            (info == null || info.seasons.isEmpty())
+            (info == null || info.seasons.isEmpty() ||
+                (fromDownloads && representativeDownload()?.state == Download.STATE_COMPLETED))
         ) {
             val download = representativeDownload()
             if (download != null && download.state == Download.STATE_COMPLETED) {

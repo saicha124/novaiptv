@@ -495,7 +495,10 @@ class VodActivity : AppCompatActivity() {
             .setMessage(message)
             .setPositiveButton("Supprimer") { _, _ ->
                 OfflineDownloads.removeItem(this, item)
-                items = downloadedItems()
+                // Suppression optimiste : on retire le titre de la grille tout de
+                // suite, même si le service de téléchargement n'a pas encore
+                // confirmé la suppression sur le disque.
+                items = items.filterNot { it.id == item.id }
                 counts[DOWNLOADS] = items.size
                 buildCategories()
                 render()
