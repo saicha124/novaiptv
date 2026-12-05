@@ -1,7 +1,7 @@
 {
-  "versionCode": 180,
-  "versionName": "2.13.82",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.82.apk",
-  "changelog": "2.13.82 : rapport d'erreur garanti (fichiers multiples + Logcat), migrations disque hors du fil principal, gel de démarrage rapporté.",
-  "sha256": "acc8adc5b83cd551686e5aeda20bfa7fb70334e9311cb286b2c24a78c562d96b"
+  "versionCode": 181,
+  "versionName": "2.13.83",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.83.apk",
+  "changelog": "2.13.83 : compilation de regex CategoryOrder précompilée et mise en cache du rang par groupe, corrige le gel de 6-12 s à l'accueil (7000 chaînes).",
+  "sha256": "c82e82ee63683c7d14f38eef5ec56ff3467fb3673dbba03e9d3c44a7698c48da"
 }

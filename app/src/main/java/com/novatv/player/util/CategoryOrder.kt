@@ -24,15 +24,21 @@ object CategoryOrder {
 
     private val SEPARATORS = Regex("[^a-z0-9]+")
 
+    /** Précompilé : évite de recompiler cette regex pour chaque catégorie/chaîne. */
+    private val MN_MARKS = Regex("\\p{Mn}+")
+
     /** Catégories écrites en arabe (`أفلام عربية`), sans mot-clé latin. */
     private val ARABIC_SCRIPT = Regex("[\u0600-\u06FF]")
 
+    /** Cache du rang par nom de groupe : les noms se répètent, inutile de recalculer. */
+    private val rankCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     /** 0 = français, 1 = belge, 2 = arabe, 3 = anglais, 4 = autres. */
-    fun rank(name: String): Int {
-        if (ARABIC_SCRIPT.containsMatchIn(name)) return 2
+    fun rank(name: String): Int = rankCache.getOrPut(name) {
+        if (ARABIC_SCRIPT.containsMatchIn(name)) return@getOrPut 2
         val tokens = tokens(name)
-        if (tokens.isEmpty()) return 4
-        return when {
+        if (tokens.isEmpty()) return@getOrPut 4
+        when {
             matches(tokens, FRENCH) -> 0
             matches(tokens, BELGIAN) -> 1
             matches(tokens, ARABIC) -> 2
@@ -48,7 +54,7 @@ object CategoryOrder {
 
     private fun tokens(name: String): List<String> {
         val plain = Normalizer.normalize(name.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
+            .replace(MN_MARKS, "")
         return SEPARATORS.split(plain).filter { it.isNotBlank() }
     }
 
