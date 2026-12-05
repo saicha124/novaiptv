@@ -25,10 +25,8 @@ class Repo(context: Context) {
     private val appContext = context.applicationContext
 
     init {
-        // Les caches de catégories écrits par une version qui interrompait sa
-        // pagination contiennent des listes tronquées : on les jette une fois.
-        // Ces migrations lisent le disque : on les déplace hors du fil principal
-        // pour ne pas bloquer (ni planter) le démarrage sur les box TV.
+        // Les caches de catégories écrits sans le drapeau « complet » (versions
+        // antérieures) peuvent être tronqués : on les jette une fois.
         Thread {
             runCatching { store.migrateCategoryCache() }
             runCatching { store.migrateScopedContent() }
@@ -1008,25 +1006,14 @@ class Repo(context: Context) {
             // interrompue) et on retélécharge au lieu de resservir une liste
             // incomplète.
             val cached = store.loadVodCategory(kind, genreId)
-            if (cached.isNotEmpty()) {
-                val rawCached = store.loadVodCategoryRaw(kind, genreId)
-                var total = store.loadVodCategoryTotal(kind, genreId, playlistId)
-                if (total <= 0) {
-                    total = runCatching {
-                        val session = ensureStalker()
-                        Stalker.vodCategoryTotal(http, session, kind, genreId)
-                    }.getOrDefault(0)
-                    if (total > 0) store.saveVodCategoryTotal(kind, genreId, total, playlistId)
-                }
-                if (total <= 0 || rawCached.size >= total) {
-                    return@withContext visibleVod(tagSource(cached, playlistId))
-                }
+            if (cached.isNotEmpty() && store.loadVodCategoryComplete(kind, genreId, playlistId)) {
+                return@withContext visibleVod(tagSource(cached, playlistId))
             }
         }
         val session = runCatching { ensureStalker() }.getOrNull()
             ?: return@withContext emptyList()
         val label = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
-        var complete = true
+        var complete = false
         var list = emptyList<VodItem>()
         var attempt = 0
         while (true) {
@@ -1073,6 +1060,7 @@ class Repo(context: Context) {
         if (tagged.isNotEmpty() && complete) {
             if (genreId == "*") store.saveVodForPlaylist(kind, tagged, playlistId)
             else store.saveVodCategoryForPlaylist(kind, genreId, tagged, playlistId)
+            if (genreId != "*") store.saveVodCategoryComplete(kind, genreId, true, playlistId)
         }
         visibleVod(tagged)
     }

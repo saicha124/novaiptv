@@ -1596,16 +1596,30 @@ class Store(context: Context) {
         return runCatching { File(dir, "$base.total.json").readText().trim().toInt() }.getOrDefault(0)
     }
 
+    /** Enregistre que la catégorie a été téléchargée dans son intégralité. */
+    fun saveVodCategoryComplete(kind: String, genreId: String, complete: Boolean, playlistId: String = activePlaylistId) {
+        runCatching {
+            val base = categoryCacheFile(kind, genreId, playlistId).removeSuffix(".json")
+            File(dir, "$base.complete").writeText(if (complete) "1" else "0")
+        }
+    }
+
+    /** Vrai si la catégorie en cache a été téléchargée intégralement. */
+    fun loadVodCategoryComplete(kind: String, genreId: String, playlistId: String = activePlaylistId): Boolean {
+        val base = categoryCacheFile(kind, genreId, playlistId).removeSuffix(".json")
+        return runCatching { File(dir, "$base.complete").readText().trim() == "1" }.getOrDefault(false)
+    }
+
     /**
      * Efface une fois le cache de catégories des versions précédentes (2.10.15 à 2.10.17),
      * qui ont pu y laisser des listes tronquées resservies comme des catégories entières.
      */
     fun migrateCategoryCache() {
-        if (int("categoryCacheEpoch", 0) >= 4) return
+        if (int("categoryCacheEpoch", 0) >= 5) return
         dir.listFiles()?.forEach { file ->
             if (file.name.startsWith("vodcat_")) runCatching { file.delete() }
         }
-        putInt("categoryCacheEpoch", 4)
+        putInt("categoryCacheEpoch", 5)
     }
 
     /** Le cache disque ne doit jamais ressortir de titre adulte quand l'option est active. */
@@ -1656,7 +1670,8 @@ class Store(context: Context) {
         dir.listFiles()?.forEach { file ->
             if (!file.name.startsWith("vodcat_")) return@forEach
             if (suffix.isEmpty() || file.name.endsWith("$suffix.json") ||
-                file.name.endsWith("$suffix.total.json")
+                file.name.endsWith("$suffix.total.json") ||
+                file.name.endsWith("$suffix.complete")
             ) {
                 runCatching { file.delete() }
             }

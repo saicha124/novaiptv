@@ -1,5 +1,6 @@
 package com.novatv.player.ui.adapter
 
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -140,6 +141,21 @@ class HomeAdapter(
                 error(R.drawable.bg_poster)
             }
             binding.root.setOnClickListener { onFeaturedClick(film.item) }
+            binding.root.setOnKeyListener { v, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val outer = v.parent as? RecyclerView ?: return@setOnKeyListener false
+                    val firstRowPos = this@HomeAdapter.sectionStart()
+                    val rowView = outer.findViewHolderForAdapterPosition(firstRowPos)?.itemView
+                    val inner = rowView?.findViewById<RecyclerView>(com.novatv.player.R.id.sectionList)
+                    inner?.post {
+                        val card = inner.findViewHolderForAdapterPosition(0)?.itemView
+                            ?: inner.getChildAt(0)
+                        card?.requestFocus()
+                    }
+                    true
+                } else false
+            }
         }
     }
 
@@ -179,7 +195,7 @@ class HomeAdapter(
         const val TYPE_ROW = 1
     }
 
-    private class CardAdapter(
+    private inner class CardAdapter(
         private val onClick: (HomeCard) -> Unit,
         private val onLongClick: ((HomeCard) -> Unit)?
     ) : RecyclerView.Adapter<CardAdapter.CardHolder>() {
@@ -226,6 +242,64 @@ class HomeAdapter(
                 }
                 binding.root.setOnClickListener { onClick(card) }
                 onLongClick?.let { action -> binding.root.onTvLongClick { action(card) } }
+                binding.root.setOnKeyListener { v, keyCode, event ->
+                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            val inner = v.parent as? RecyclerView ?: return@setOnKeyListener false
+                            val pos = inner.getChildAdapterPosition(v)
+                            if (pos <= 0) {
+                                // Sortie du rail d'items : retour au menu de gauche.
+                                val root = v.rootView
+                                val rail = root.findViewById<View>(com.novatv.player.R.id.navHome)
+                                rail?.requestFocus() == true
+                            } else false
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val inner = v.parent as? RecyclerView ?: return@setOnKeyListener false
+                            var rowView: View? = inner.parent as? View
+                            while (rowView != null && rowView.parent !is RecyclerView) {
+                                rowView = rowView.parent as? View
+                            }
+                            val outer = rowView?.parent as? RecyclerView ?: return@setOnKeyListener false
+                            val outerPos = outer.getChildAdapterPosition(rowView)
+                            if (outerPos < 0) return@setOnKeyListener false
+                            val cardIndex = inner.getChildAdapterPosition(v)
+                            val delta = if (keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                            var targetOuterPos = outerPos + delta
+                            // Monter au bandeau depuis la première rangée.
+                            if (delta < 0 && targetOuterPos < this@HomeAdapter.sectionStart()) {
+                                val hero = outer.findViewHolderForAdapterPosition(0)?.itemView
+                                if (hero != null && hero.requestFocus()) return@setOnKeyListener true
+                                return@setOnKeyListener false
+                            }
+                            if (targetOuterPos < this@HomeAdapter.sectionStart() || targetOuterPos >= this@HomeAdapter.itemCount) {
+                                return@setOnKeyListener false
+                            }
+                            val targetRow = outer.findViewHolderForAdapterPosition(targetOuterPos)?.itemView
+                                ?: run {
+                                    outer.scrollToPosition(targetOuterPos)
+                                    outer.post {
+                                        val rv = outer.findViewHolderForAdapterPosition(targetOuterPos)?.itemView
+                                            ?.findViewById<RecyclerView>(com.novatv.player.R.id.sectionList)
+                                        val idx = cardIndex.coerceIn(0, (rv?.adapter?.itemCount ?: 1) - 1)
+                                        rv?.scrollToPosition(idx)
+                                        rv?.post { rv.getChildAt(idx)?.requestFocus() }
+                                    }
+                                    return@setOnKeyListener true
+                                }
+                            val targetInner = targetRow.findViewById<RecyclerView>(com.novatv.player.R.id.sectionList)
+                            val idx = cardIndex.coerceIn(0, (targetInner.adapter?.itemCount ?: 1) - 1)
+                            targetInner.scrollToPosition(idx)
+                            targetInner.post {
+                                targetInner.findViewHolderForAdapterPosition(idx)?.itemView?.requestFocus()
+                                    ?: targetInner.getChildAt(idx)?.requestFocus()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
             }
         }
     }
