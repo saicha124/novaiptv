@@ -34,7 +34,12 @@ object PlaylistIo {
     )
 
     /** Résultat d'un import, pour le message affiché. */
-    data class Imported(val added: Int, val skipped: Int, val firstId: String?)
+    data class Imported(
+        val added: Int,
+        val skipped: Int,
+        val firstId: String?,
+        val addedIds: List<String> = emptyList()
+    )
 
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
 
@@ -58,6 +63,7 @@ object PlaylistIo {
         var added = 0
         var skipped = 0
         var firstId: String? = null
+        val addedIds = mutableListOf<String>()
         backup.playlists.forEach { playlist ->
             if (!valid(playlist)) {
                 skipped++
@@ -67,6 +73,7 @@ object PlaylistIo {
             if (created == null) skipped++ else {
                 added++
                 if (firstId == null) firstId = created.id
+                addedIds += created.id
             }
         }
         if (backup.favorites.isNotEmpty()) {
@@ -77,7 +84,7 @@ object PlaylistIo {
             backup.groupPrefs.forEach { (group, pref) -> merged[group] = pref }
             store.groupPrefs = merged
         }
-        return Imported(added, skipped, firstId)
+        return Imported(added, skipped, firstId, addedIds)
     }
 
     /**
@@ -115,6 +122,7 @@ object PlaylistIo {
         var added = 0
         var skipped = 0
         var firstId: String? = null
+        val addedIds = mutableListOf<String>()
         text.lineSequence().forEach { raw ->
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) return@forEach
@@ -126,9 +134,10 @@ object PlaylistIo {
             if (created == null) skipped++ else {
                 added++
                 if (firstId == null) firstId = created.id
+                addedIds += created.id
             }
         }
-        return Imported(added, skipped, firstId)
+        return Imported(added, skipped, firstId, addedIds)
     }
 
     /** Une ligne TXT → playlist ; null si la ligne n'est pas exploitable. */

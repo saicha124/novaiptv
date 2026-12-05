@@ -1,7 +1,7 @@
 {
-  "versionCode": 170,
-  "versionName": "2.13.72",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.72.apk",
-  "changelog": "2.13.72 : le rapport de gel capture maintenant la pile du fil principal pendant le blocage (et non plus après), et n'est plus déclenché en veille ou en arrière-plan.",
-  "sha256": "1cdef1ec624552c641dd3989255d6890ebc43273e2d52049efc1bfb0712f5494"
+  "versionCode": 171,
+  "versionName": "2.13.73",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.73.apk",
+  "changelog": "2.13.73 : après l'import d'une liste IPTV (JSON/TXT), proposition de charger et mettre à jour les chaînes TV des listes importées.",
+  "sha256": "abaae6b25cb0d8c9aff0684e2f33ea20ce4fc043bbe407a2ecc274b993a062ca"
 }

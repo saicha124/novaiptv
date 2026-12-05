@@ -327,6 +327,21 @@ class PlaylistsActivity : AppCompatActivity() {
                     "${imported.added} playlist(s) importée(s)$suffix",
                     Toast.LENGTH_LONG
                 ).show()
+                // Permet de charger/mettre à jour les chaînes des listes importées
+                // sans passer par « Tout mettre à jour » manuellement.
+                if (imported.addedIds.isNotEmpty()) {
+                    AlertDialog.Builder(this@PlaylistsActivity)
+                        .setTitle("Charger les chaînes ?")
+                        .setMessage(
+                            "Voulez-vous télécharger et mettre à jour les chaînes TV " +
+                                "des ${imported.added} liste(s) importée(s) maintenant ?"
+                        )
+                        .setPositiveButton("Mettre à jour") { _, _ ->
+                            updateImported(imported.addedIds)
+                        }
+                        .setNegativeButton("Plus tard", null)
+                        .show()
+                }
             }.onFailure {
                 Toast.makeText(
                     this@PlaylistsActivity,
@@ -380,6 +395,43 @@ class PlaylistsActivity : AppCompatActivity() {
                 runOnUiThread { binding.emptyText.text = status }
             }
             refresh()
+        }
+    }
+
+    /** Met à jour les chaînes (et le guide) des listes IPTV récemment importées. */
+    private fun updateImported(ids: List<String>) {
+        if (ids.isEmpty()) return
+        lifecycleScope.launch {
+            binding.emptyText.visibility = View.VISIBLE
+            binding.emptyText.text = "Mise à jour des listes importées…"
+            val previousId = repo.store.activePlaylistId
+            var done = 0
+            var failures = 0
+            ids.forEachIndexed { index, id ->
+                if (repo.store.playlists.none { it.id == id }) return@forEachIndexed
+                repo.store.activatePlaylist(id)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+                binding.emptyText.text = "Mise à jour ${index + 1}/${ids.size}…"
+                val result = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                    runOnUiThread { binding.emptyText.text = status }
+                }
+                if (result.isFailure) failures++ else done++
+            }
+            // L'IPTV active avant la mise à jour reste active à la fin.
+            if (previousId.isNotBlank() && repo.store.playlists.any { it.id == previousId }) {
+                repo.store.activatePlaylist(previousId)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+            }
+            binding.emptyText.visibility = View.GONE
+            refresh()
+            val message = if (failures == 0) {
+                "$done liste(s) mise(s) à jour"
+            } else {
+                "$done liste(s) mise(s) à jour · $failures en échec"
+            }
+            Toast.makeText(this@PlaylistsActivity, message, Toast.LENGTH_LONG).show()
         }
     }
 }
