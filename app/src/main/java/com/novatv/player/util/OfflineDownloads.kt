@@ -328,6 +328,26 @@ object OfflineDownloads {
         return if (idx == 0) "${bytes} o" else String.format(java.util.Locale.FRANCE, "%.1f %s", value, units[idx])
     }
 
+    /**
+     * Supprime tous les téléchargements d'un titre, quel que soit son état
+     * (en cours, arrêté, échoué ou terminé). Pour une série, tous ses épisodes
+     * connus sont retirés.
+     */
+    fun removeItem(context: Context, item: VodItem) {
+        val appContext = context.applicationContext
+        val ids = if (item.kind == VodItem.KIND_SERIES) {
+            val episodes = episodesOfSeries(appContext, item.id)
+            val linked = allDownloads(appContext)
+                .map { it.request.id }
+                .filter { seriesOf(appContext, it) == item.id }
+            (episodes + linked + item.id).distinct()
+        } else {
+            listOf(item.id)
+        }
+        ids.forEach { remove(appContext, it) }
+        forgetDownloadedItem(appContext, item.id)
+    }
+
     /** Supprime un téléchargement (et ses données sur le disque). */
     fun remove(context: Context, contentId: String) {
         if (contentId.isBlank()) return

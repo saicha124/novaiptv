@@ -1,7 +1,7 @@
 {
-  "versionCode": 162,
-  "versionName": "2.13.64",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.64.apk",
-  "changelog": "2.13.64 : l'entrée Téléchargements réunit films et séries téléchargés, le titre de l'écran redevient normal quand on change de catégorie, et la fenêtre Playlists IPTV tient en paysage (boutons compris).",
-  "sha256": "bd41f58191746836065ab680722ed85cf64b76d8d8562c6b80e225add3ed0579"
+  "versionCode": 163,
+  "versionName": "2.13.65",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.65.apk",
+  "changelog": "2.13.65 : la recherche de l'écran Téléchargements porte aussi sur les séries hors-ligne, et un appui long sur un titre permet de le supprimer même si son téléchargement est incomplet.",
+  "sha256": "a0b85eb4531aff93ce4e3522b99ad76700bc396d19a3f8887761b49ff6b97901"
 }

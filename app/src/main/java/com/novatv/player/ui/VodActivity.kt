@@ -168,14 +168,26 @@ class VodActivity : AppCompatActivity() {
         binding.categoryList.layoutManager = LinearLayoutManager(this)
         binding.categoryList.adapter = categoryAdapter
 
-        posterAdapter = PosterAdapter { item ->
-            val intent = Intent(this, VodDetailActivity::class.java)
-            intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
-            if (currentCategory == DOWNLOADS) {
-                intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
+        posterAdapter = PosterAdapter(
+            onLongClick = { item ->
+                // Dans les téléchargements, un appui long permet de supprimer
+                // le film ou la série, même si le téléchargement est incomplet.
+                if (currentCategory == DOWNLOADS) {
+                    confirmRemoveDownload(item)
+                    true
+                } else {
+                    false
+                }
+            },
+            onClick = { item ->
+                val intent = Intent(this, VodDetailActivity::class.java)
+                intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
+                if (currentCategory == DOWNLOADS) {
+                    intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
+                }
+                startActivity(intent)
             }
-            startActivity(intent)
-        }
+        )
         OfflineDownloads.downloadManager(this).addListener(downloadListener)
         binding.posterGrid.layoutManager = GridLayoutManager(this, 6)
         binding.posterGrid.adapter = posterAdapter
@@ -418,6 +430,32 @@ class VodActivity : AppCompatActivity() {
     }
 
     /**
+     * Demande confirmation puis supprime tous les téléchargements d'un titre
+     * (film ou série), quel que soit l'état du téléchargement.
+     */
+    private fun confirmRemoveDownload(item: VodItem) {
+        val isSeries = item.kind == VodItem.KIND_SERIES
+        val message = if (isSeries) {
+            "Supprimer les téléchargements de cette série ? Les fichiers hors-ligne seront effacés."
+        } else {
+            "Supprimer ce téléchargement ? Les fichiers hors-ligne seront effacés."
+        }
+        AlertDialog.Builder(this)
+            .setTitle(item.name.orEmpty().ifBlank { "Téléchargement" })
+            .setMessage(message)
+            .setPositiveButton("Supprimer") { _, _ ->
+                OfflineDownloads.removeItem(this, item)
+                items = downloadedItems()
+                counts[DOWNLOADS] = items.size
+                buildCategories()
+                render()
+                android.widget.Toast.makeText(this, "Téléchargement supprimé", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    /**
      * La catégorie choisie ici devient celle du rail de l'accueil : en revenant
      * sur l'accueil, le rail Films ou Séries affiche la même catégorie.
      */
@@ -511,11 +549,21 @@ class VodActivity : AppCompatActivity() {
         }
         if (query.isNotBlank()) {
             binding.vodCount.text = when {
+                currentCategory == DOWNLOADS ->
+                    "${searchResults.size} résultat(s) dans les téléchargements"
                 searchScanned == 0 -> "Recherche dans le catalogue…"
                 searchScanned < searchTotal ->
                     "Recherche… $searchScanned/$searchTotal catégories · " +
                         "${searchResults.size} résultats"
                 else -> "${searchResults.size} résultat(s) · $searchTotal catégories"
+            }
+            return
+        }
+        if (currentCategory == DOWNLOADS) {
+            binding.vodCount.text = if (items.isEmpty()) {
+                "Aucun téléchargement"
+            } else {
+                "${items.size} téléchargement(s) · appui long pour supprimer"
             }
             return
         }
@@ -537,6 +585,17 @@ class VodActivity : AppCompatActivity() {
         searchResults = emptyList()
         val needle = normalizeName(query)
         if (needle.isEmpty()) {
+            render()
+            return
+        }
+        // Écran « Téléchargements » : la recherche porte sur les titres
+        // hors-ligne, films et séries confondus, et non sur le catalogue.
+        if (currentCategory == DOWNLOADS) {
+            searchJob = null
+            val local = downloadedItems()
+            searchScanned = local.size
+            searchTotal = local.size
+            searchResults = local.filter { normalizeName(it.name.orEmpty()).contains(needle) }
             render()
             return
         }
@@ -573,10 +632,13 @@ class VodActivity : AppCompatActivity() {
             categories.isEmpty() -> return
             searching -> if (list.isEmpty()) showEmpty(
                 if (searchDone) "Aucun résultat" else "Recherche…",
-                if (searchDone) {
-                    "Aucun titre ne correspond à « $query » dans les $searchTotal catégories."
-                } else {
-                    "Recherche sur les $searchTotal catégories du catalogue."
+                when {
+                    currentCategory == DOWNLOADS && searchDone ->
+                        "Aucun téléchargement ne correspond à « $query »."
+                    currentCategory == DOWNLOADS -> "Recherche dans les téléchargements."
+                    searchDone ->
+                        "Aucun titre ne correspond à « $query » dans les $searchTotal catégories."
+                    else -> "Recherche sur les $searchTotal catégories du catalogue."
                 }
             ) else binding.emptyPane.visibility = View.GONE
             currentCategory.isBlank() -> showEmpty(

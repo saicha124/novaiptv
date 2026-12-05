@@ -16,6 +16,8 @@ import androidx.media3.exoplayer.offline.Download
 
 @androidx.media3.common.util.UnstableApi
 class PosterAdapter(
+    /** Appui long (facultatif) : renvoie true si l'événement est consommé. */
+    private val onLongClick: ((VodItem) -> Boolean)? = null,
     private val onClick: (VodItem) -> Unit
 ) : RecyclerView.Adapter<PosterAdapter.Holder>() {
 
@@ -118,6 +120,7 @@ class PosterAdapter(
             }
 
             binding.root.setOnClickListener { onClick(item) }
+            binding.root.setOnLongClickListener { onLongClick?.invoke(item) ?: false }
         }
     }
 }
