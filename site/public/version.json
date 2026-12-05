@@ -1,7 +1,7 @@
 {
-  "versionCode": 172,
-  "versionName": "2.13.74",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.74.apk",
-  "changelog": "2.13.74 : l'écran « Téléchargements » du menu montre films et séries téléchargés, permet de les lancer hors ligne (y compris les séries) et de les supprimer.",
-  "sha256": "f327a8acb15fd89e35b3b8af37f240f153ac8e8b5574502e9d73aab3df7e9734"
+  "versionCode": 173,
+  "versionName": "2.13.75",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.75.apk",
+  "changelog": "2.13.75 : menu « Ma liste » montre les films et séries ajoutés via le bouton Ma liste (position après Séries) ; Téléchargements distingue films et séries ; lecture/suppression depuis la fiche.",
+  "sha256": "2a214d49b09a71292b554b80731b02134b57efb4554a8ad860990a95208f6821"
 }

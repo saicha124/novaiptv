@@ -39,10 +39,15 @@ class VodActivity : AppCompatActivity() {
         /** Catégorie synthétique des titres téléchargés hors-ligne. */
         const val CATEGORY_DOWNLOADS = "dl"
 
+        /** Catégorie synthétique des titres ajoutés à « Ma liste ». */
+        const val CATEGORY_MYLIST = "ml"
+
         /** Catégorie synthétique des films ou séries mis en favori. */
         private const val FAVORITES = "fav"
         /** Catégorie synthétique des titres téléchargés hors-ligne. */
         private const val DOWNLOADS = CATEGORY_DOWNLOADS
+        /** Catégorie synthétique des titres ajoutés à « Ma liste ». */
+        private const val MYLIST = CATEGORY_MYLIST
     }
 
     private lateinit var binding: ActivityVodBinding
@@ -65,6 +70,11 @@ class VodActivity : AppCompatActivity() {
      * mélange les films et les séries déjà téléchargés.
      */
     private var downloadsMixed = false
+    /**
+     * Écran ouvert par l'entrée de menu « Ma liste » : sa grille mélange les
+     * films et les séries ajoutés à « Ma liste ».
+     */
+    private var myListMixed = false
     private var loadJob: Job? = null
     private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val progressTick = object : Runnable {
@@ -155,6 +165,7 @@ class VodActivity : AppCompatActivity() {
         kind = intent.getStringExtra(EXTRA_KIND) ?: VodItem.KIND_MOVIE
         pendingCategory = intent.getStringExtra(EXTRA_CATEGORY)
         downloadsMixed = pendingCategory == DOWNLOADS
+        myListMixed = pendingCategory == MYLIST
         updateTitle()
 
         categoryAdapter = GroupAdapter(onClick = { item ->
@@ -237,6 +248,13 @@ class VodActivity : AppCompatActivity() {
         if (currentCategory == DOWNLOADS) {
             items = downloadedItems()
             counts[DOWNLOADS] = items.size
+            buildCategories()
+            render()
+            return
+        }
+        if (currentCategory == MYLIST) {
+            items = myListItems()
+            counts[MYLIST] = items.size
             buildCategories()
             render()
             return
@@ -347,6 +365,16 @@ class VodActivity : AppCompatActivity() {
                 kind = GroupItem.Kind.FAVORITES
             )
         )
+        if (myListMixed) {
+            val myList = myListItems()
+            groups.add(
+                GroupItem(
+                    key = "c:$MYLIST",
+                    title = if (myList.isEmpty()) "📋 Ma liste" else "📋 Ma liste (${myList.size})",
+                    kind = GroupItem.Kind.GROUP
+                )
+            )
+        }
         val downloaded = downloadedItems()
         groups.add(
             GroupItem(
@@ -419,6 +447,25 @@ class VodActivity : AppCompatActivity() {
         return result
     }
 
+    /** Titres ajoutés à « Ma liste », selon l'onglet ouvert. */
+    private fun myListItems(): List<VodItem> {
+        val ids = repo.store.myList
+        val kinds = if (myListMixed) {
+            listOf(VodItem.KIND_MOVIE, VodItem.KIND_SERIES)
+        } else {
+            listOf(kind)
+        }
+        val result = ArrayList<VodItem>()
+        val seen = HashSet<String>()
+        kinds.forEach { currentKind ->
+            val cached = repo.store.loadCachedVod(currentKind, repo.store.activePlaylistId)
+            cached.filter { it.id in ids }.forEach { item ->
+                if (seen.add(item.id)) result.add(item)
+            }
+        }
+        return result
+    }
+
     /**
      * Titre de l'écran : « Téléchargements » tant que la catégorie hors-ligne de
      * l'entrée de menu est ouverte, sinon le titre normal (Films ou Séries).
@@ -426,6 +473,7 @@ class VodActivity : AppCompatActivity() {
     private fun updateTitle() {
         binding.vodTitle.text = when {
             downloadsMixed && currentCategory == DOWNLOADS -> "Téléchargements"
+            myListMixed && currentCategory == MYLIST -> "Ma liste"
             kind == VodItem.KIND_SERIES -> getString(R.string.series_title)
             else -> getString(R.string.movies_title)
         }
@@ -482,6 +530,16 @@ class VodActivity : AppCompatActivity() {
             val favorites = favoriteItems()
             items = favorites
             counts[id] = favorites.size
+            binding.loadingPane.visibility = View.GONE
+            buildCategories()
+            render()
+            focusGridIfReady()
+            return
+        }
+        if (id == MYLIST) {
+            val myList = myListItems()
+            items = myList
+            counts[id] = myList.size
             binding.loadingPane.visibility = View.GONE
             buildCategories()
             render()
@@ -571,6 +629,14 @@ class VodActivity : AppCompatActivity() {
             }
             return
         }
+        if (currentCategory == MYLIST) {
+            binding.vodCount.text = if (items.isEmpty()) {
+                "Aucun titre dans ma liste"
+            } else {
+                "${items.size} titre(s) dans ma liste"
+            }
+            return
+        }
         val known = categories.count { counts.containsKey(it.id) }
         val total = categories.sumOf { counts[it.id] ?: 0 }
         binding.vodCount.text = when {
@@ -597,6 +663,15 @@ class VodActivity : AppCompatActivity() {
         if (currentCategory == DOWNLOADS) {
             searchJob = null
             val local = downloadedItems()
+            searchScanned = local.size
+            searchTotal = local.size
+            searchResults = local.filter { normalizeName(it.name.orEmpty()).contains(needle) }
+            render()
+            return
+        }
+        if (currentCategory == MYLIST) {
+            searchJob = null
+            val local = myListItems()
             searchScanned = local.size
             searchTotal = local.size
             searchResults = local.filter { normalizeName(it.name.orEmpty()).contains(needle) }

@@ -73,20 +73,6 @@
                 </LinearLayout>
 
                 <LinearLayout
-                    android:id="@+id/navMyList"
-                    style="@style/RailItem">
-
-                    <ImageView
-                        style="@style/RailIcon"
-                        android:contentDescription="@string/nav_mylist"
-                        android:src="@drawable/ic_list" />
-
-                    <TextView
-                        style="@style/RailLabel"
-                        android:text="@string/nav_mylist" />
-                </LinearLayout>
-
-                <LinearLayout
                     android:id="@+id/navLive"
                     style="@style/RailItem">
 
@@ -140,6 +126,20 @@
                     <TextView
                         style="@style/RailLabel"
                         android:text="@string/nav_series" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/navMyList"
+                    style="@style/RailItem">
+
+                    <ImageView
+                        style="@style/RailIcon"
+                        android:contentDescription="@string/nav_mylist"
+                        android:src="@drawable/ic_list" />
+
+                    <TextView
+                        style="@style/RailLabel"
+                        android:text="@string/nav_mylist" />
                 </LinearLayout>
 
                 <LinearLayout

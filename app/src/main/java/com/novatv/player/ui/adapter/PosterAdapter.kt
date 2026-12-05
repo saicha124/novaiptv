@@ -70,6 +70,13 @@ class PosterAdapter(
             val lang = item.language.orEmpty().ifBlank { detectLanguage((item.name.orEmpty()) + " " + (item.category.orEmpty())) }
             binding.languageBadge.text = lang
             binding.languageBadge.visibility = if (lang.isNotBlank()) View.VISIBLE else View.GONE
+            // Dans l'écran « Téléchargements », on distingue films et séries.
+            if (showDelete) {
+                binding.kindBadge.text = if (item.kind == VodItem.KIND_SERIES) "Série" else "Film"
+                binding.kindBadge.visibility = View.VISIBLE
+            } else {
+                binding.kindBadge.visibility = View.GONE
+            }
             binding.poster.load(item.poster.orEmpty().takeIf { it.isNotBlank() }) {
                 placeholder(R.drawable.bg_logo)
                 error(R.drawable.bg_logo)

@@ -460,7 +460,7 @@ class MainActivity : AppCompatActivity() {
             showHome()
             focusHome()
         }
-        binding.navMyList.setOnClickListener { openMyList() }
+        binding.navMyList.setOnClickListener { openMyListVod() }
         binding.navLive.setOnClickListener { openLiveTab() }
         // Le guide s'ouvre directement sur le tableau des chaînes par catégorie.
         binding.navGuide.setOnClickListener { openGuide() }
@@ -483,8 +483,8 @@ class MainActivity : AppCompatActivity() {
         binding.navSettings.setOnClickListener { openSettings() }
 
         val railItems = listOf(
-            binding.navHome, binding.navMyList, binding.navLive, binding.navGuide,
-            binding.navMovies, binding.navSeries, binding.navReplay, binding.navMulti,
+            binding.navHome, binding.navLive, binding.navGuide,
+            binding.navMovies, binding.navSeries, binding.navMyList, binding.navReplay, binding.navMulti,
             binding.navRecordings, binding.navDownloads, binding.navSources,
             binding.navSearch, binding.navSettings
         )
@@ -1189,6 +1189,15 @@ class MainActivity : AppCompatActivity() {
             Intent(this, VodActivity::class.java)
                 .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
                 .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_DOWNLOADS)
+        )
+    }
+
+    /** « Ma liste » : films et séries ajoutés via le bouton « Ma liste ». */
+    private fun openMyListVod() {
+        startActivity(
+            Intent(this, VodActivity::class.java)
+                .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+                .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_MYLIST)
         )
     }
 
