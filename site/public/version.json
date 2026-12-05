@@ -1,7 +1,7 @@
 {
-  "versionCode": 177,
-  "versionName": "2.13.79",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.79.apk",
-  "changelog": "2.13.79 : gel du fil principal — pile réelle conservée dans le rapport d'erreur ; lectures disque/SQLite de VodActivity déplacées hors du fil principal.",
-  "sha256": "cb9cfb974f0067e40b26d388f8ceb82499dd0f02258f30b839084227e3b34b58"
+  "versionCode": 178,
+  "versionName": "2.13.80",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.80.apk",
+  "changelog": "2.13.80 : lastActiveStack réinitialisé après chaque rapport de gel.",
+  "sha256": "76e8cddf026b26b27b8cb955b3c307776ec719e97686714db50fff626dab9d50"
 }

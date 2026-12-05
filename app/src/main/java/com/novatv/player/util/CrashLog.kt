@@ -140,6 +140,8 @@ object CrashLog {
                     report(context, "gel de $blocked ms", Looper.getMainLooper().thread, null, captured)
                 }
                 stallStack = null
+                lastActiveStack = null
+                lastActiveStackAt = 0L
             }
         }, "NovaTV-watchdog").apply { isDaemon = true }.start()
     }
