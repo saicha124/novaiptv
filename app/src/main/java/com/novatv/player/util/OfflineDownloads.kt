@@ -26,6 +26,7 @@ import com.novatv.player.App
 import com.novatv.player.R
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
 import java.io.File
 import java.util.concurrent.Executors
@@ -39,6 +40,7 @@ object OfflineDownloads {
 
     private const val CACHE_DIR = "offline-downloads"
     private const val SERIES_MAP_PREF = "novatv_download_series_map"
+    private const val EPISODE_LABEL_PREF = "novatv_download_episode_labels"
     private const val DOWNLOADED_ITEMS_PREF = "novatv_downloaded_vod_items"
     private const val CHANNEL_ID = "novatv_downloads"
     private val gson = Gson()
@@ -161,6 +163,34 @@ object OfflineDownloads {
     /** Série parente d'un épisode téléchargé (ou vide). */
     fun seriesOf(context: Context, episodeId: String): String =
         seriesPrefs(context).getString(episodeId, "").orEmpty()
+
+    private fun episodeLabelPrefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(EPISODE_LABEL_PREF, Context.MODE_PRIVATE)
+
+    /**
+     * Mémorise l'association et le libellé court (« S1E2 ») de chaque épisode
+     * connu, pour que les listes de téléchargements affichent « Série · S1E2 »
+     * plutôt que l'identifiant technique du fournisseur.
+     */
+    fun recordEpisodes(context: Context, seriesId: String, episodes: List<VodEpisode>) {
+        if (seriesId.isBlank() || episodes.isEmpty()) return
+        val prefs = episodeLabelPrefs(context)
+        val series = seriesPrefs(context).edit()
+        val labels = prefs.edit()
+        episodes.forEach { episode ->
+            if (episode.id.isBlank()) return@forEach
+            series.putString(episode.id, seriesId)
+            if (episode.season > 0 && episode.number > 0) {
+                labels.putString(episode.id, "S${episode.season}E${episode.number}")
+            }
+        }
+        series.apply()
+        labels.apply()
+    }
+
+    /** Libellé court d'un épisode téléchargé (« S1E2 », ou vide si inconnu). */
+    fun episodeLabel(context: Context, episodeId: String): String =
+        episodeLabelPrefs(context).getString(episodeId, "").orEmpty()
 
     /** Épisodes déjà associés à une série. */
     fun episodesOfSeries(context: Context, seriesId: String): List<String> =
@@ -412,6 +442,7 @@ object OfflineDownloads {
         val appContext = context.applicationContext
         clearPrompted(appContext, contentId)
         forgetDownloadedItem(appContext, contentId)
+        episodeLabelPrefs(appContext).edit().remove(contentId).apply()
         DownloadService.sendRemoveDownload(
             appContext,
             NovaDownloadService::class.java,

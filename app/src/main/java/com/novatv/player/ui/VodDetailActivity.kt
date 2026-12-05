@@ -351,7 +351,15 @@ class VodDetailActivity : AppCompatActivity() {
                 updateDownloadButton()
                 return@launch
             }
-            if (target != null) OfflineDownloads.recordSeries(this@VodDetailActivity, current.id, id)
+            if (target != null) {
+                // Libellés « S1E2 » de tous les épisodes connus : les listes de
+                // téléchargements affichent « Série · S1E2 » au lieu d'un id brut.
+                OfflineDownloads.recordEpisodes(
+                    this@VodDetailActivity,
+                    current.id,
+                    listOf(target) + details?.seasons.orEmpty().flatMap { season -> season.episodes }
+                )
+            }
             OfflineDownloads.download(this@VodDetailActivity, url, id, current)
             Toast.makeText(
                 this@VodDetailActivity,

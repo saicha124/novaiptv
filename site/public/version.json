@@ -1,7 +1,7 @@
 {
-  "versionCode": 168,
-  "versionName": "2.13.70",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.70.apk",
-  "changelog": "2.13.70 : espace disque et file de téléchargements visibles, reprise de lecture sur les titres téléchargés, téléchargement en Wi-Fi uniquement et suppression du fichier après lecture.",
-  "sha256": "69f97a8eb4916c8fdf4c0ae21661f7aaaf91c2720d12f19ad2148dcc49fb6eca"
+  "versionCode": 169,
+  "versionName": "2.13.71",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.71.apk",
+  "changelog": "2.13.71 : les dialogues Espace de stockage et File de téléchargements affichent les épisodes sous la forme « Série · S1E2 » au lieu d'un identifiant technique.",
+  "sha256": "5f8282bc6653a57721748a7924cf9f71ad12f3e4ca0eedf862b0ce580f51570e"
 }

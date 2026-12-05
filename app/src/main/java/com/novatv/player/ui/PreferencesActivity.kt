@@ -26,6 +26,7 @@ import com.novatv.player.data.Profiles
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityPreferencesBinding
+import com.novatv.player.model.VodItem
 import androidx.media3.exoplayer.offline.Download
 import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.Doh
@@ -771,12 +772,26 @@ class PreferencesActivity : AppCompatActivity() {
 
     // ------------------------------------------------ téléchargements hors-ligne
 
-    /** Nom lisible d'un téléchargement (film, épisode ou titre de la série). */
+    /**
+     * Nom lisible d'un téléchargement : le titre du film, ou « Série · S1E2 »
+     * pour un épisode. L'identifiant technique n'apparaît qu'en tout dernier
+     * recours (titre inconnu).
+     */
     private fun downloadName(download: Download): String {
+        val contentId = download.request.id
         val items = OfflineDownloads.downloadedVodItemsAll(this)
-        val matched = items.firstOrNull { it.id == download.request.id }
-            ?: items.firstOrNull { OfflineDownloads.seriesOf(this, download.request.id) == it.id }
-        return matched?.name.orEmpty().ifBlank { download.request.id }
+        val own = items.firstOrNull { it.id == contentId }
+        val seriesId = OfflineDownloads.seriesOf(this, contentId)
+        val isSeries = seriesId.isNotBlank() || own?.kind == VodItem.KIND_SERIES
+        if (isSeries) {
+            val series = items.firstOrNull { it.id == seriesId } ?: own
+            val episode = OfflineDownloads.episodeLabel(this, contentId)
+            return listOf(series?.name.orEmpty(), episode)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+                .ifBlank { contentId }
+        }
+        return own?.name.orEmpty().ifBlank { contentId }
     }
 
     private fun downloadBytes(download: Download): Long =
