@@ -32,6 +32,8 @@ fun levenshtein(a: String, b: String): Int {
     return prev[b.length]
 }
 
+private val WORD_SPLIT = Regex("[^a-z0-9]+")
+
 fun Context.dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
 fun formatTime(ms: Long): String {
@@ -186,7 +188,7 @@ fun searchScore(name: String, nq: String): Int {
     val nn = normalizeName(name)
     // Tolérance avancée : correspondance au début d'un mot (pas seulement du titre),
     // et distance de Levenshtein normalisée (accents déjà retirés par normalizeName).
-    val wordStart = nq.isNotBlank() && nn.split(Regex("[^a-z0-9]+")).any { it.startsWith(nq) }
+    val wordStart = nq.isNotBlank() && nn.split(WORD_SPLIT).any { it.startsWith(nq) }
     val fuzzy = nq.length >= 3 && levenshtein(nn, nq) <= (if (nq.length >= 6) 2 else 1)
     return when {
         nq.isNotBlank() && nn.startsWith(nq) -> 0
@@ -197,6 +199,43 @@ fun searchScore(name: String, nq: String): Int {
     }
 }
 
+/** Marqueurs de langue précompilés (regex + libellé), pour éviter de recompiler
+ * une regex pour chacun des ~7 000 titres affichés. */
+private val DETECT_MARKERS: List<Pair<Regex, String>> = listOf(
+    "vostfr" to "VOSTFR",
+    "vff" to "VFF",
+    "vf" to "VF",
+    "vost" to "VOST",
+    "french" to "FR",
+    "français" to "FR",
+    "francais" to "FR",
+    "english" to "EN",
+    "eng" to "EN",
+    "arabic" to "AR",
+    "arabe" to "AR",
+    "spanish" to "ES",
+    "español" to "ES",
+    "espanol" to "ES",
+    "german" to "DE",
+    "deutsch" to "DE",
+    "italian" to "IT",
+    "portuguese" to "PT",
+    "turkish" to "TR",
+    "russian" to "RU"
+).map { (key, label) ->
+    Regex("(?i)(?<![\\p{L}])" + Regex.escape(key) + "(?![\\p{L}])") to label
+}
+
+/** Codes courts isolés, précompilés. */
+private val DETECT_CODES: List<Pair<Regex, String>> = listOf(
+    "EN", "AR", "FR", "ES", "DE", "IT", "PT", "TR", "RU"
+).map { code ->
+    Regex("(?i)(?<![\\p{L}])" + code + "(?![\\p{L}])") to code
+}
+
+/** Cache des résultats par texte : les titres se répètent entre les rails. */
+private val DETECT_CACHE = java.util.concurrent.ConcurrentHashMap<String, String>()
+
 /**
  * Détecte la langue d'un titre VOD à partir de son nom et de sa catégorie.
  * Retourne un code court (VF, VOSTFR, VFF, EN, AR, FR, ES, DE, IT, PT, TR, RU)
@@ -204,37 +243,19 @@ fun searchScore(name: String, nq: String): Int {
  */
 fun detectLanguage(text: String): String {
     if (text.isBlank()) return ""
-    // Marqueurs les plus spécifiques en premier.
-    val markers = listOf(
-        "vostfr" to "VOSTFR",
-        "vff" to "VFF",
-        "vf" to "VF",
-        "vost" to "VOST",
-        "french" to "FR",
-        "français" to "FR",
-        "francais" to "FR",
-        "english" to "EN",
-        "eng" to "EN",
-        "arabic" to "AR",
-        "arabe" to "AR",
-        "spanish" to "ES",
-        "español" to "ES",
-        "espanol" to "ES",
-        "german" to "DE",
-        "deutsch" to "DE",
-        "italian" to "IT",
-        "portuguese" to "PT",
-        "turkish" to "TR",
-        "russian" to "RU"
-    )
-    for ((key, label) in markers) {
-        val regex = Regex("(?i)(?<![\\p{L}])" + Regex.escape(key) + "(?![\\p{L}])")
-        if (regex.containsMatchIn(text)) return label
+    DETECT_CACHE[text]?.let { return it }
+    for ((regex, label) in DETECT_MARKERS) {
+        if (regex.containsMatchIn(text)) {
+            DETECT_CACHE[text] = label
+            return label
+        }
     }
-    // Codes courts isolés.
-    for (code in listOf("EN", "AR", "FR", "ES", "DE", "IT", "PT", "TR", "RU")) {
-        val regex = Regex("(?i)(?<![\\p{L}])" + code + "(?![\\p{L}])")
-        if (regex.containsMatchIn(text)) return code
+    for ((regex, code) in DETECT_CODES) {
+        if (regex.containsMatchIn(text)) {
+            DETECT_CACHE[text] = code
+            return code
+        }
     }
+    DETECT_CACHE[text] = ""
     return ""
 }

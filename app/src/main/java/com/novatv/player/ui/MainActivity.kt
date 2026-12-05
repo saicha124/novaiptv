@@ -69,6 +69,10 @@ class MainActivity : AppCompatActivity() {
         const val MAX_PANE_LEVEL = 2
         /** Marqueur de langue française en mot entier : VF, VOSTFR, FRENCH, FRANÇAIS, FR. */
         val FRENCH_MARK = Regex("(?i)(?<!\\p{L})(vf|vff|vostfr|french|fran[cç]ais|fr)(?!\\p{L})")
+        /** Année d'un titre : précompilée pour éviter une compilation par carte. */
+        val YEAR_REGEX = Regex("(?:19|20)\\d{2}")
+        /** « Sport FR (8) » → « Sport FR » : compte déjà dans l'en-tête. */
+        val GROUP_COUNT_REGEX = Regex("\\s*\\(\\d+\\)$")
     }
 
     /**
@@ -976,7 +980,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Année d'un titre, qu'elle soit un millésime ou une date d'ajout du portail. */
     private fun vodYear(item: VodItem): Int =
-        Regex("(?:19|20)\\d{2}")
+        YEAR_REGEX
             .find(item.year.orEmpty())
             ?.value
             ?.toIntOrNull()
@@ -1910,7 +1914,7 @@ class MainActivity : AppCompatActivity() {
 
     /** « Sport FR (8) » → « Sport FR » : le compte est déjà dans l'en-tête. */
     private fun groupName(title: String): String =
-        title.replace(Regex("\\s*\\(\\d+\\)$"), "")
+        title.replace(GROUP_COUNT_REGEX, "")
 
     private fun applySearch(query: String, collapsePane: Boolean = false) {
         if (query.isBlank()) {
