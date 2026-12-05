@@ -33,10 +33,16 @@ class VodActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_KIND = "kind"
 
+        /** Catégorie à ouvrir dès l'arrivée sur l'écran. */
+        const val EXTRA_CATEGORY = "category"
+
+        /** Catégorie synthétique des titres téléchargés hors-ligne. */
+        const val CATEGORY_DOWNLOADS = "dl"
+
         /** Catégorie synthétique des films ou séries mis en favori. */
         private const val FAVORITES = "fav"
         /** Catégorie synthétique des titres téléchargés hors-ligne. */
-        private const val DOWNLOADS = "dl"
+        private const val DOWNLOADS = CATEGORY_DOWNLOADS
     }
 
     private lateinit var binding: ActivityVodBinding
@@ -52,6 +58,8 @@ class VodActivity : AppCompatActivity() {
     private var items: List<VodItem> = emptyList()
     private var query = ""
     private var sortMode = 0
+    /** Catégorie demandée par l'appelant, ouverte dès les catégories chargées. */
+    private var pendingCategory: String? = null
     private var loadJob: Job? = null
     private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val progressTick = object : Runnable {
@@ -181,6 +189,9 @@ class VodActivity : AppCompatActivity() {
         }
         binding.vodSort.setOnClickListener { chooseSort() }
 
+        pendingCategory = intent.getStringExtra(EXTRA_CATEGORY)
+        if (pendingCategory == DOWNLOADS) binding.vodTitle.text = "Téléchargements"
+
         loadedPlaylistId = repo.store.activePlaylistId
         loadCategories()
     }
@@ -269,6 +280,16 @@ class VodActivity : AppCompatActivity() {
                 }
             }
             binding.loadingPane.visibility = View.GONE
+            // Entrée de menu « Téléchargements » : on saute directement sur la
+            // catégorie hors-ligne, même sans catégorie de catalogue.
+            val requested = pendingCategory
+            if (requested != null) {
+                pendingCategory = null
+                buildCategories()
+                openCategory(requested)
+                loadCounts()
+                return@launch
+            }
             if (categories.isEmpty()) {
                 binding.vodCount.text = ""
                 binding.emptyPane.visibility = View.VISIBLE

@@ -1,11 +1,13 @@
 package com.novatv.player.ui
 
+import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.app.AlertDialog
@@ -21,6 +23,7 @@ import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityMainBinding
+import com.novatv.player.databinding.DialogSourcePickerBinding
 import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
 import com.novatv.player.model.Program
@@ -33,6 +36,8 @@ import com.novatv.player.ui.adapter.GroupAdapter
 import com.novatv.player.ui.adapter.HomeAdapter
 import com.novatv.player.ui.adapter.HomeCard
 import com.novatv.player.ui.adapter.HomeSection
+import com.novatv.player.ui.adapter.SourceCard
+import com.novatv.player.ui.adapter.SourceCardAdapter
 import com.novatv.player.util.Parental
 import com.novatv.player.util.Screen
 import com.novatv.player.util.TimingLog
@@ -445,7 +450,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupRail() {
         // Sur téléphone, le rail doit tenir entier en paysage : on retire le logo et le
-        // nom de l'app pour laisser la place aux dix destinations. La TV les conserve.
+        // nom de l'app pour laisser la place aux destinations. La TV les conserve.
         if (!Screen.isTelevision(this)) {
             binding.railBrand.visibility = View.GONE
             binding.railName.visibility = View.GONE
@@ -455,6 +460,7 @@ class MainActivity : AppCompatActivity() {
             showHome()
             focusHome()
         }
+        binding.navMyList.setOnClickListener { openMyList() }
         binding.navLive.setOnClickListener { openLiveTab() }
         // Le guide s'ouvre directement sur le tableau des chaînes par catégorie.
         binding.navGuide.setOnClickListener { openGuide() }
@@ -469,12 +475,17 @@ class MainActivity : AppCompatActivity() {
         binding.navRecordings.setOnClickListener {
             startActivity(Intent(this, RecordingsActivity::class.java))
         }
+        binding.navDownloads.setOnClickListener { openDownloads() }
+        binding.navSources.setOnClickListener {
+            startActivity(Intent(this, PlaylistsActivity::class.java))
+        }
         binding.navSearch.setOnClickListener { showSearch() }
         binding.navSettings.setOnClickListener { openSettings() }
 
         val railItems = listOf(
-            binding.navHome, binding.navLive, binding.navGuide, binding.navMovies,
-            binding.navSeries, binding.navReplay, binding.navMulti, binding.navRecordings,
+            binding.navHome, binding.navMyList, binding.navLive, binding.navGuide,
+            binding.navMovies, binding.navSeries, binding.navReplay, binding.navMulti,
+            binding.navRecordings, binding.navDownloads, binding.navSources,
             binding.navSearch, binding.navSettings
         )
         railItems.forEach { item ->
@@ -1051,24 +1062,118 @@ class MainActivity : AppCompatActivity() {
     private fun showSourcePicker() {
         val playlists = repo.store.playlists
         val activeId = repo.store.activePlaylistId
-        // Le nom de l'IPTV en tête de ligne, puis son serveur et son type.
-        val labels = playlists.map { playlist ->
-            val mark = if (playlist.id == activeId) "✓ " else "   "
-            val suffix = if (playlist.id == activeId) "  (active)" else ""
-            val nom = playlist.displayName()
-            val adresse = playlist.hostLabel()
-            val detail = if (adresse == nom) sourceTypeLabel(playlist)
-            else "$adresse · ${sourceTypeLabel(playlist)}"
-            "$mark$nom  ·  $detail$suffix"
-        } + "＋ Ajouter une playlist…"
+        val dialog = Dialog(this)
+        val picker = DialogSourcePickerBinding.inflate(layoutInflater)
+        dialog.setContentView(picker.root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val adapter = SourceCardAdapter(
+            onClick = { card ->
+                if (card.id == activeId) {
+                    android.widget.Toast.makeText(
+                        this,
+                        "Cette source est déjà active",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    dialog.dismiss()
+                    switchPlaylist(card.id)
+                }
+            },
+            onDelete = { card -> confirmDeleteSource(card, dialog) }
+        )
+        picker.sourceList.layoutManager = LinearLayoutManager(this)
+        picker.sourceList.adapter = adapter
+        adapter.submit(
+            playlists.map { playlist ->
+                SourceCard(
+                    id = playlist.id,
+                    name = playlist.displayName(),
+                    host = playlist.hostLabel().trimEnd('/'),
+                    type = sourceTypeLabel(playlist),
+                    active = playlist.id == activeId
+                )
+            }
+        )
+        val empty = playlists.isEmpty()
+        picker.sourceEmpty.visibility = if (empty) View.VISIBLE else View.GONE
+        picker.sourceList.visibility = if (empty) View.GONE else View.VISIBLE
+        picker.btnSourceAdd.setOnClickListener {
+            dialog.dismiss()
+            openNewPlaylist()
+        }
+        picker.btnSourceClose.setOnClickListener { dialog.dismiss() }
+
+        dialog.setOnShowListener {
+            // Largeur bornée à l'écran (téléphone paysage compris) et hauteur
+            // libre : la liste défile, les boutons restent visibles.
+            dialog.window?.setLayout(
+                minOf((resources.displayMetrics.widthPixels * 0.92f).toInt(), dp(560f).toInt()),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            if (empty) picker.btnSourceAdd.requestFocus()
+            else picker.sourceList.requestFocus()
+        }
+        dialog.show()
+    }
+
+    /** Suppression d'une IPTV depuis les cartes du sélecteur de source. */
+    private fun confirmDeleteSource(card: SourceCard, dialog: Dialog) {
         AlertDialog.Builder(this)
-            .setTitle("Source IPTV")
-            .setItems(labels.toTypedArray()) { _, which ->
-                val playlist = playlists.getOrNull(which)
-                if (playlist == null) openNewPlaylist() else switchPlaylist(playlist.id)
+            .setTitle("Supprimer cette IPTV ?")
+            .setMessage(
+                "« ${card.name} » et son cache (chaînes, guide, catalogue) seront supprimés."
+            )
+            .setPositiveButton(R.string.delete) { _, _ ->
+                dialog.dismiss()
+                val wasActive = card.id == repo.store.activePlaylistId
+                repo.store.deletePlaylist(card.id)
+                android.widget.Toast.makeText(
+                    this,
+                    "IPTV supprimée",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                if (!wasActive) return@setPositiveButton
+                // La playlist active a disparu : on repart sur le cache de
+                // celle qui a pris sa place, sans recharger toute l'activité.
+                repo.resetMemory()
+                resetSourceState()
+                loadedPlaylistId = repo.store.activePlaylistId
+                lifecycleScope.launch {
+                    val cached = withContext(Dispatchers.IO) {
+                        repo.loadFromCache()
+                        repo.cachedVod(VodItem.KIND_MOVIE) to
+                            repo.cachedVod(VodItem.KIND_SERIES)
+                    }
+                    homeMovies = cached.first
+                    homeSeries = cached.second
+                    homeSeeded = true
+                    onDataReady()
+                    if (homeTab && !isFinishing && !isDestroyed) {
+                        publishHome(homeMovies, homeSeries)
+                    }
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /** « Ma liste » : onglet TV ouvert sur les chaînes mises de côté. */
+    private fun openMyList() {
+        hideSearch()
+        currentGroupKey = "mylist"
+        refreshGroups()
+        showLive(collapse = false)
+        focusContent()
+    }
+
+    /** « Téléchargements » : catalogue Films ouvert sur les titres hors-ligne. */
+    private fun openDownloads() {
+        startActivity(
+            Intent(this, VodActivity::class.java)
+                .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+                .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_DOWNLOADS)
+        )
     }
 
     /** Ajout d'une nouvelle playlist sans quitter le direct. */

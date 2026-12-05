@@ -73,6 +73,20 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/navMyList"
+                    style="@style/RailItem">
+
+                    <ImageView
+                        style="@style/RailIcon"
+                        android:contentDescription="@string/nav_mylist"
+                        android:src="@drawable/ic_list" />
+
+                    <TextView
+                        style="@style/RailLabel"
+                        android:text="@string/nav_mylist" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/navLive"
                     style="@style/RailItem">
 
@@ -168,6 +182,34 @@
                     <TextView
                         style="@style/RailLabel"
                         android:text="@string/nav_recordings" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/navDownloads"
+                    style="@style/RailItem">
+
+                    <ImageView
+                        style="@style/RailIcon"
+                        android:contentDescription="@string/nav_downloads"
+                        android:src="@drawable/ic_download" />
+
+                    <TextView
+                        style="@style/RailLabel"
+                        android:text="@string/nav_downloads" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/navSources"
+                    style="@style/RailItem">
+
+                    <ImageView
+                        style="@style/RailIcon"
+                        android:contentDescription="@string/nav_sources"
+                        android:src="@drawable/ic_source" />
+
+                    <TextView
+                        style="@style/RailLabel"
+                        android:text="@string/nav_sources" />
                 </LinearLayout>
 
                 <View

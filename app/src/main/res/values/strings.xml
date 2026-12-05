@@ -3,6 +3,7 @@
     <string name="app_name">NovaTV</string>
 
     <string name="nav_home">Accueil</string>
+    <string name="nav_mylist">Ma liste</string>
     <string name="nav_live">TV</string>
     <string name="nav_guide">Guide</string>
     <string name="nav_movies">Films</string>
@@ -10,6 +11,8 @@
     <string name="nav_replay">Replay</string>
     <string name="nav_multi">Multi</string>
     <string name="nav_recordings">Enreg.</string>
+    <string name="nav_downloads">Téléch.</string>
+    <string name="nav_sources">Sources</string>
     <string name="nav_search">Recherche</string>
     <string name="nav_settings">Réglages</string>
 

@@ -1,7 +1,7 @@
 {
-  "versionCode": 160,
-  "versionName": "2.13.62",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.62.apk",
-  "changelog": "2.13.62 : octets téléchargés affichés (progression en Mo/Go), arrêt (pause) et suppression d'un téléchargement depuis la fiche et la catégorie.",
-  "sha256": "eaf96494641b4d9e5722cdd63aa358dc9422d0b93c826d3a097f0681431ce10a"
+  "versionCode": 161,
+  "versionName": "2.13.63",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.63.apk",
+  "changelog": "2.13.63 : sélecteur de source TV en cartes de playlists (type, hôte, active, suppression) et trois nouvelles entrées de menu (Ma liste, Téléchargements, Sources).",
+  "sha256": "e49083df010f0f778cb6b319097444fc065624af844ce574b7cc97c30ca73e4a"
 }
