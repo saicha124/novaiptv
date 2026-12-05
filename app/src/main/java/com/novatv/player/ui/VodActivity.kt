@@ -22,9 +22,11 @@ import androidx.media3.exoplayer.offline.Download
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.TimingLog
 import com.novatv.player.util.normalizeName
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @androidx.media3.common.util.UnstableApi
@@ -94,30 +96,32 @@ class VodActivity : AppCompatActivity() {
         ) {
             runOnUiThread {
                 if (currentCategory == DOWNLOADS) {
-                    items = downloadedItems()
-                    counts[DOWNLOADS] = items.size
-                    buildCategories()
-                    posterAdapter.submit(items)
-                    // À la fin d'un téléchargement, proposer la lecture ou la suppression.
-                    if (download.state == Download.STATE_COMPLETED &&
-                        !OfflineDownloads.isPrompted(this@VodActivity, download.request.id)
-                    ) {
-                        OfflineDownloads.markPrompted(this@VodActivity, download.request.id)
-                        val matched = items.firstOrNull { it.id == download.request.id }
-                        androidx.appcompat.app.AlertDialog.Builder(this@VodActivity)
-                            .setTitle("Téléchargement terminé")
-                            .setMessage("${matched?.name ?: "Le titre"} est prêt à être lu hors-ligne.")
-                            .setPositiveButton("Lire") { _, _ ->
-                                val intent = android.content.Intent(this@VodActivity, VodDetailActivity::class.java)
-                                if (matched != null) intent.putExtra(VodDetailActivity.EXTRA_ITEM, matched)
-                                intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
-                                startActivity(intent)
-                            }
-                            .setNegativeButton("Supprimer") { _, _ ->
-                                OfflineDownloads.remove(this@VodActivity, download.request.id)
-                            }
-                            .setNeutralButton("Fermer", null)
-                            .show()
+                    lifecycleScope.launch {
+                        items = downloadedItems()
+                        counts[DOWNLOADS] = items.size
+                        buildCategories()
+                        posterAdapter.submit(items)
+                        // À la fin d'un téléchargement, proposer la lecture ou la suppression.
+                        if (download.state == Download.STATE_COMPLETED &&
+                            !OfflineDownloads.isPrompted(this@VodActivity, download.request.id)
+                        ) {
+                            OfflineDownloads.markPrompted(this@VodActivity, download.request.id)
+                            val matched = items.firstOrNull { it.id == download.request.id }
+                            androidx.appcompat.app.AlertDialog.Builder(this@VodActivity)
+                                .setTitle("Téléchargement terminé")
+                                .setMessage("${matched?.name ?: "Le titre"} est prêt à être lu hors-ligne.")
+                                .setPositiveButton("Lire") { _, _ ->
+                                    val intent = android.content.Intent(this@VodActivity, VodDetailActivity::class.java)
+                                    if (matched != null) intent.putExtra(VodDetailActivity.EXTRA_ITEM, matched)
+                                    intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
+                                    startActivity(intent)
+                                }
+                                .setNegativeButton("Supprimer") { _, _ ->
+                                    OfflineDownloads.remove(this@VodActivity, download.request.id)
+                                }
+                                .setNeutralButton("Fermer", null)
+                                .show()
+                        }
                     }
                 } else {
                     posterAdapter.notifyDataSetChanged()
@@ -132,10 +136,12 @@ class VodActivity : AppCompatActivity() {
             runOnUiThread {
                 OfflineDownloads.clearPrompted(this@VodActivity, download.request.id)
                 if (currentCategory == DOWNLOADS) {
-                    items = downloadedItems()
-                    counts[DOWNLOADS] = items.size
-                    buildCategories()
-                    posterAdapter.submit(items)
+                    lifecycleScope.launch {
+                        items = downloadedItems()
+                        counts[DOWNLOADS] = items.size
+                        buildCategories()
+                        posterAdapter.submit(items)
+                    }
                 } else {
                     posterAdapter.notifyDataSetChanged()
                 }
@@ -239,24 +245,30 @@ class VodActivity : AppCompatActivity() {
         }
         // Un favori retiré depuis la fiche disparaît de la liste au retour.
         if (currentCategory == FAVORITES) {
-            items = favoriteItems()
-            counts[FAVORITES] = items.size
-            buildCategories()
-            render()
+            lifecycleScope.launch {
+                items = favoriteItems()
+                counts[FAVORITES] = items.size
+                buildCategories()
+                render()
+            }
             return
         }
         if (currentCategory == DOWNLOADS) {
-            items = downloadedItems()
-            counts[DOWNLOADS] = items.size
-            buildCategories()
-            render()
+            lifecycleScope.launch {
+                items = downloadedItems()
+                counts[DOWNLOADS] = items.size
+                buildCategories()
+                render()
+            }
             return
         }
         if (currentCategory == MYLIST) {
-            items = myListItems()
-            counts[MYLIST] = items.size
-            buildCategories()
-            render()
+            lifecycleScope.launch {
+                items = myListItems()
+                counts[MYLIST] = items.size
+                buildCategories()
+                render()
+            }
             return
         }
     }
@@ -306,7 +318,7 @@ class VodActivity : AppCompatActivity() {
             // Repli : si le portail ne renvoie aucune catégorie, on dérive les
             // catégories du catalogue déjà en cache pour ne pas laisser l'écran vide.
             if (categories.isEmpty()) {
-                val cached = repo.store.loadVod(kind)
+                val cached = withContext(Dispatchers.IO) { repo.store.loadVod(kind) }
                 val derived = cached.map { it.category.orEmpty() }.filter { it.isNotBlank() }.distinct().sorted()
                 if (derived.isNotEmpty()) {
                     categories = derived.map { VodCategory(it, it) }
@@ -328,9 +340,10 @@ class VodActivity : AppCompatActivity() {
                 binding.vodCount.text = ""
                 binding.emptyPane.visibility = View.VISIBLE
                 binding.emptyTitle.text = getString(R.string.vod_empty_title)
+                val cachedSize = withContext(Dispatchers.IO) { repo.store.loadVod(kind).size }
                 binding.emptyText.text =
                     getString(R.string.vod_empty_text) +
-                        " (source=${repo.store.sourceMode}, catalogue en cache : ${repo.store.loadVod(kind).size})"
+                        " (source=${repo.store.sourceMode}, catalogue en cache : $cachedSize)"
                 return@launch
             }
             buildCategories()
@@ -355,7 +368,7 @@ class VodActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildCategories() {
+    private suspend fun buildCategories() {
         val favorites = favoriteItems()
         val groups = ArrayList<GroupItem>()
         groups.add(
@@ -408,11 +421,12 @@ class VodActivity : AppCompatActivity() {
     }
 
     /** Films ou séries favoris, selon l'onglet ouvert. */
-    private fun favoriteItems(): List<VodItem> =
+    private suspend fun favoriteItems(): List<VodItem> = withContext(Dispatchers.IO) {
         repo.store.favoriteVod.filter { it.kind == kind }
+    }
 
     /** Titres téléchargés hors-ligne, selon l'onglet ouvert. */
-    private fun downloadedItems(): List<VodItem> {
+    private suspend fun downloadedItems(): List<VodItem> = withContext(Dispatchers.IO) {
         // L'entrée « Téléchargements » réunit films et séries ; les onglets
         // Films et Séries ne montrent que les téléchargements de leur type.
         val kinds = if (downloadsMixed) {
@@ -422,10 +436,10 @@ class VodActivity : AppCompatActivity() {
         }
         // Une seule lecture du gestionnaire de téléchargements : évite les
         // requêtes SQLite répétées sur le fil principal (lenteur sur box TV).
-        val allDownloads = OfflineDownloads.allDownloads(this)
+        val allDownloads = OfflineDownloads.allDownloads(this@VodActivity)
         val downloadIds = allDownloads.mapTo(HashSet()) { it.request.id }
         val seriesIds = allDownloads.mapNotNullTo(HashSet()) {
-            OfflineDownloads.seriesOf(this, it.request.id).takeIf { s -> s.isNotBlank() }
+            OfflineDownloads.seriesOf(this@VodActivity, it.request.id).takeIf { s -> s.isNotBlank() }
         }
         val result = ArrayList<VodItem>()
         val seen = HashSet<String>()
@@ -443,23 +457,23 @@ class VodActivity : AppCompatActivity() {
             }
             // Titres persistés au démarrage du téléchargement : toujours affichés,
             // même s'ils ne sont pas dans le catalogue mis en cache.
-            OfflineDownloads.downloadedVodItems(this, currentKind)
+            OfflineDownloads.downloadedVodItems(this@VodActivity, currentKind)
                 .filter { persisted ->
                     persisted.id in downloadIds ||
                         (persisted.kind == VodItem.KIND_SERIES && persisted.id in seriesIds) ||
                         allDownloads.any { d ->
-                            OfflineDownloads.seriesOf(this, d.request.id) == persisted.id
+                            OfflineDownloads.seriesOf(this@VodActivity, d.request.id) == persisted.id
                         }
                 }
                 .forEach { item ->
                     if (seen.add(item.id)) result.add(item)
                 }
         }
-        return result
+        result
     }
 
     /** Titres ajoutés à « Ma liste », selon l'onglet ouvert. */
-    private fun myListItems(): List<VodItem> {
+    private suspend fun myListItems(): List<VodItem> = withContext(Dispatchers.IO) {
         val ids = repo.store.myList
         val kinds = if (myListMixed) {
             listOf(VodItem.KIND_MOVIE, VodItem.KIND_SERIES)
@@ -474,7 +488,7 @@ class VodActivity : AppCompatActivity() {
                 if (seen.add(item.id)) result.add(item)
             }
         }
-        return result
+        result
     }
 
     /**
@@ -511,7 +525,7 @@ class VodActivity : AppCompatActivity() {
                 // confirmé la suppression sur le disque.
                 items = items.filterNot { it.id == item.id }
                 counts[DOWNLOADS] = items.size
-                buildCategories()
+                lifecycleScope.launch { buildCategories() }
                 render()
                 android.widget.Toast.makeText(this, "Téléchargement supprimé", android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -541,35 +555,41 @@ class VodActivity : AppCompatActivity() {
         categoryAdapter.setSelected("c:$id")
         loadJob?.cancel()
         if (id == FAVORITES) {
-            val favorites = favoriteItems()
-            items = favorites
-            counts[id] = favorites.size
-            binding.loadingPane.visibility = View.GONE
-            buildCategories()
-            render()
-            focusGridIfReady()
+            lifecycleScope.launch {
+                val favorites = favoriteItems()
+                items = favorites
+                counts[id] = favorites.size
+                binding.loadingPane.visibility = View.GONE
+                buildCategories()
+                render()
+                focusGridIfReady()
+            }
             return
         }
         if (id == MYLIST) {
-            val myList = myListItems()
-            items = myList
-            counts[id] = myList.size
-            binding.loadingPane.visibility = View.GONE
-            buildCategories()
-            render()
-            focusGridIfReady()
+            lifecycleScope.launch {
+                val myList = myListItems()
+                items = myList
+                counts[id] = myList.size
+                binding.loadingPane.visibility = View.GONE
+                buildCategories()
+                render()
+                focusGridIfReady()
+            }
             return
         }
         if (id == DOWNLOADS) {
-            val downloaded = downloadedItems()
-            items = downloaded
-            counts[id] = downloaded.size
-            binding.loadingPane.visibility = View.GONE
-            buildCategories()
-            render()
-            focusGridIfReady()
-            progressHandler.removeCallbacks(progressTick)
-            progressHandler.post(progressTick)
+            lifecycleScope.launch {
+                val downloaded = downloadedItems()
+                items = downloaded
+                counts[id] = downloaded.size
+                binding.loadingPane.visibility = View.GONE
+                buildCategories()
+                render()
+                focusGridIfReady()
+                progressHandler.removeCallbacks(progressTick)
+                progressHandler.post(progressTick)
+            }
             return
         }
         progressHandler.removeCallbacks(progressTick)
@@ -676,20 +696,24 @@ class VodActivity : AppCompatActivity() {
         // hors-ligne, films et séries confondus, et non sur le catalogue.
         if (currentCategory == DOWNLOADS) {
             searchJob = null
-            val local = downloadedItems()
-            searchScanned = local.size
-            searchTotal = local.size
-            searchResults = local.filter { normalizeName(it.name.orEmpty()).contains(needle) }
-            render()
+            lifecycleScope.launch {
+                val local = downloadedItems()
+                searchScanned = local.size
+                searchTotal = local.size
+                searchResults = local.filter { normalizeName(it.name.orEmpty()).contains(needle) }
+                render()
+            }
             return
         }
         if (currentCategory == MYLIST) {
             searchJob = null
-            val local = myListItems()
-            searchScanned = local.size
-            searchTotal = local.size
-            searchResults = local.filter { normalizeName(it.name.orEmpty()).contains(needle) }
-            render()
+            lifecycleScope.launch {
+                val local = myListItems()
+                searchScanned = local.size
+                searchTotal = local.size
+                searchResults = local.filter { normalizeName(it.name.orEmpty()).contains(needle) }
+                render()
+            }
             return
         }
         val catalog = categories

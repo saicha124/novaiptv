@@ -54,13 +54,23 @@ object CrashLog {
     @Volatile
     private var stallStack: Array<StackTraceElement>? = null
 
+    /** Dernière pile « active » (pas dans la boucle d'événements inactive). */
+    @Volatile
+    private var lastActiveStack: Array<StackTraceElement>? = null
+
+    @Volatile
+    private var lastActiveStackAt: Long = 0L
+
     /** Dernier signe de vie du fil principal, en millisecondes. */
     private val mainBeat = AtomicLong(0L)
 
     /** À appeler quand l'application passe au premier plan / en arrière-plan. */
     fun setForeground(value: Boolean) {
         foreground = value
-        if (!value) stallStack = null
+        if (!value) {
+            stallStack = null
+            lastActiveStack = null
+        }
     }
 
     /** À appeler une fois au démarrage, avant tout travail lourd. */
@@ -90,18 +100,31 @@ object CrashLog {
         handler.postDelayed(beat, 1_000L)
         Thread({
             while (true) {
-                Thread.sleep(2_000L)
-                val blocked = System.currentTimeMillis() - mainBeat.get()
+                Thread.sleep(1_000L)
+                val now = System.currentTimeMillis()
+                val blocked = now - mainBeat.get()
                 // On échantillonne la pile du fil principal tant qu'il est
-                // bloqué : au moment où il se débloque, la pile réelle du gel
-                // a disparu (le fil est de retour dans la boucle d'événements).
-                if (blocked >= 2_000L) {
-                    runCatching { stallStack = Looper.getMainLooper().thread.stackTrace }
+                // bloqué. On ne conserve que les piles « actives » (pas la
+                // boucle d'événements inactive nativePollOnce) : au moment où
+                // le fil se débloque, la pile réelle du gel a disparu et ne
+                // doit pas écraser la dernière pile active conservée.
+                if (blocked >= 1_000L) {
+                    val sampled = runCatching { Looper.getMainLooper().thread.stackTrace }.getOrNull()
+                    if (sampled != null && !isIdleStack(sampled)) {
+                        lastActiveStack = sampled
+                        lastActiveStackAt = now
+                    }
+                    stallStack = lastActiveStack ?: sampled ?: stallStack
                 } else {
-                    stallStack = null
+                    // Fil principal de retour à la vie : on conserve la
+                    // dernière pile active encore un court instant (au cas où
+                    // le rapport est déclenché juste après), puis on l'efface.
+                    if (now - lastActiveStackAt > 5_000L) {
+                        lastActiveStack = null
+                        stallStack = null
+                    }
                 }
                 if (blocked < STALL_MS) continue
-                val now = System.currentTimeMillis()
                 if (now - lastStall < STALL_COOLDOWN_MS) continue
                 // Ne signaler que si l'application est vraiment au premier
                 // plan et l'écran allumé : un gel de plusieurs minutes en
@@ -149,7 +172,10 @@ object CrashLog {
                 append(Log.getStackTraceString(error))
             } else {
                 append("\n--- pile du fil principal ---\n")
-                val stack = capturedStack ?: thread.stackTrace
+                val stack = capturedStack ?: lastActiveStack ?: thread.stackTrace
+                if (stack.isEmpty() || isIdleStack(stack)) {
+                    append("    (pile inactive : le gel s'est terminé avant l'écriture du rapport)\n")
+                }
                 stack.forEach { frame -> append("    at ").append(frame).append('\n') }
             }
             append("\n--- derniers repères (journal NovaTV) ---\n")
@@ -160,12 +186,26 @@ object CrashLog {
             SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
         val inDownloads = runCatching { writeDownload(context, name, body) }.getOrDefault(false)
         if (!inDownloads) {
-            runCatching {
-                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                    ?: context.filesDir
-                if (!dir.exists()) dir.mkdirs()
-                File(dir, name).writeText(body, Charsets.UTF_8)
+            // Fallback : dossier Download propre à l'application, puis dossier
+            // privé, puis tout répertoire accessible. On tente plusieurs
+            // emplacements pour ne pas perdre le rapport sur les box TV.
+            val candidates = listOfNotNull(
+                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                context.getExternalFilesDir(null),
+                File(context.filesDir, "Download"),
+                context.filesDir
+            )
+            for (dir in candidates) {
+                if (runCatching {
+                        if (!dir.exists()) dir.mkdirs()
+                        File(dir, name).writeText(body, Charsets.UTF_8)
+                    }.isSuccess) {
+                    TimingLog.log("ERREUR ($kind) enregistrée dans ${File(dir, name).absolutePath}")
+                    break
+                }
             }
+        } else {
+            TimingLog.log("ERREUR ($kind) enregistrée dans Download/$name")
         }
         runCatching { Log.e(TAG, "$kind · $name\n$body") }
         TimingLog.log("ERREUR ($kind) enregistrée dans $name")
@@ -208,6 +248,19 @@ object CrashLog {
     private fun deviceLabel(): String =
         "${Build.MANUFACTURER} ${Build.MODEL}".trim() +
             " · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+
+    /**
+     * Vrai si la pile correspond au fil principal inactif (boucle d'événements
+     * en attente), donc inutile pour nommer la cause d'un gel.
+     */
+    private fun isIdleStack(stack: Array<StackTraceElement>): Boolean {
+        if (stack.isEmpty()) return true
+        val head = stack.take(8).joinToString(" ") { it.toString() }
+        return head.contains("nativePollOnce") ||
+            head.contains("epoll_wait") ||
+            head.contains("MessageQueue.next") ||
+            head.contains("Looper.loop")
+    }
 
     private fun fullStamp(): String =
         SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US).format(Date())
