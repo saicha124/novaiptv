@@ -1001,39 +1001,69 @@ class Repo(context: Context) {
         val snapshot = sourceSnapshot()
         val playlistId = store.activePlaylistId
         if (genreId != "*") {
-            // Comme en 2.10.4 : une catégorie déjà en cache s'ouvre tout de suite,
-            // sans repaginer quoi que ce soit.
+            // Une catégorie déjà en cache s'ouvre tout de suite, sans repaginer.
+            // Mais on vérifie d'abord qu'elle est complète : si le nombre de
+            // titres en cache est inférieur au `total_items` annoncé par le
+            // portail, le cache est tronqué (ancienne version ou pagination
+            // interrompue) et on retélécharge au lieu de resservir une liste
+            // incomplète.
             val cached = store.loadVodCategory(kind, genreId)
-            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached, playlistId))
+            if (cached.isNotEmpty()) {
+                val rawCached = store.loadVodCategoryRaw(kind, genreId)
+                var total = store.loadVodCategoryTotal(kind, genreId, playlistId)
+                if (total <= 0) {
+                    total = runCatching {
+                        val session = ensureStalker()
+                        Stalker.vodCategoryTotal(http, session, kind, genreId)
+                    }.getOrDefault(0)
+                    if (total > 0) store.saveVodCategoryTotal(kind, genreId, total, playlistId)
+                }
+                if (total <= 0 || rawCached.size >= total) {
+                    return@withContext visibleVod(tagSource(cached, playlistId))
+                }
+            }
         }
         val session = runCatching { ensureStalker() }.getOrNull()
             ?: return@withContext emptyList()
         val label = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
         var complete = true
-        val list = runCatching {
-            if (genreId == "*") {
-                Stalker.vod(http, session, kind) { done, total ->
-                    onStatus(
-                        if (total > 0) "Catégories… $done / $total" else "Catégories… $done"
+        var list = emptyList<VodItem>()
+        var attempt = 0
+        while (true) {
+            attempt++
+            complete = true
+            val fetched = runCatching {
+                if (genreId == "*") {
+                    Stalker.vod(http, session, kind) { done, total ->
+                        onStatus(
+                            if (total > 0) "Catégories… $done / $total" else "Catégories… $done"
+                        )
+                    }
+                } else {
+                    Stalker.vodCategory(
+                        http,
+                        session,
+                        kind,
+                        genreId,
+                        name,
+                        onProgress = { loaded, total ->
+                            onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
+                        },
+                        onFirstPage = onPartial,
+                        onCoverage = { complete = it },
+                        onTotal = { total ->
+                            if (total > 0) store.saveVodCategoryTotal(kind, genreId, total, playlistId)
+                        }
                     )
                 }
-            } else {
-                Stalker.vodCategory(
-                    http,
-                    session,
-                    kind,
-                    genreId,
-                    name,
-                    onProgress = { loaded, total ->
-                        onStatus(if (total > 0) "$label… $loaded / $total" else "$label… $loaded")
-                    },
-                    onFirstPage = onPartial,
-                    onCoverage = { complete = it }
-                )
+            }.getOrElse { error ->
+                lastError = error.message
+                emptyList()
             }
-        }.getOrElse { error ->
-            lastError = error.message
-            emptyList()
+            if (fetched.isNotEmpty()) list = fetched
+            // On retente une fois si la pagination n'est pas allée au bout, pour
+            // ne pas laisser une catégorie tronquée (et non mise en cache).
+            if (complete || fetched.isEmpty() || attempt >= 2 || genreId == "*") break
         }
         // Une pagination interrompue n'est jamais écrite dans le cache : sa liste
         // partielle serait ensuite servie comme une catégorie entière. Le cache

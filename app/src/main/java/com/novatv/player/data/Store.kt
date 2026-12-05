@@ -1574,6 +1574,28 @@ class Store(context: Context) {
         emptyList()
     ).filterVisibleVod()
 
+    /** Version brute du cache de catégorie (sans filtre adulte), pour vérifier
+     *  la complétude contre le `total_items` du portail. */
+    fun loadVodCategoryRaw(kind: String, genreId: String): List<VodItem> = readJson<List<VodItem>>(
+        categoryCacheFile(kind, genreId),
+        object : TypeToken<List<VodItem>>() {}.type,
+        emptyList()
+    )
+
+    /** Enregistre le `total_items` annoncé par le portail pour une catégorie. */
+    fun saveVodCategoryTotal(kind: String, genreId: String, total: Int, playlistId: String = activePlaylistId) {
+        runCatching {
+            File(dir, categoryCacheFile(kind, genreId, playlistId).removeSuffix(".json") + ".total.json")
+                .writeText(total.toString())
+        }
+    }
+
+    /** Lit le `total_items` enregistré pour une catégorie (0 si absent). */
+    fun loadVodCategoryTotal(kind: String, genreId: String, playlistId: String = activePlaylistId): Int {
+        val base = categoryCacheFile(kind, genreId, playlistId).removeSuffix(".json")
+        return runCatching { File(dir, "$base.total.json").readText().trim().toInt() }.getOrDefault(0)
+    }
+
     /**
      * Efface une fois le cache de catégories des versions précédentes (2.10.15 à 2.10.17),
      * qui ont pu y laisser des listes tronquées resservies comme des catégories entières.

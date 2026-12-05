@@ -304,7 +304,8 @@ object Stalker {
         onProgress: ((Int, Int) -> Unit)? = null,
         sortby: String? = null,
         onFirstPage: ((List<JsonObject>) -> Unit)? = null,
-        onCoverage: ((Boolean) -> Unit)? = null
+        onCoverage: ((Boolean) -> Unit)? = null,
+        onTotal: ((Int) -> Unit)? = null
     ): List<JsonObject> {
         // Le tri est décidé une fois pour tout le catalogue : si le portail le
         // refuse, toutes les pages sont redemandées dans le même ordre. Mélanger
@@ -322,11 +323,14 @@ object Stalker {
         }
         val perPage = first.num("max_page_items").toInt().let { if (it in 1..500) it else 14 }
         val total = first.num("total_items").toInt()
+        onTotal?.invoke(total)
         val knownPages = if (total > 0) (total + perPage - 1) / perPage else 0
         val last = if (knownPages > 0) knownPages.coerceIn(1, MAX_PAGES) else MAX_PAGES
         val collected = ArrayList<JsonObject>(if (total in 1..400_000) total else 2048)
-        var pagesRead = 1
-
+        // Pages effectivement reçues (pour ne jamais ajouter deux fois la même
+        // page lors des reprises et pour savoir exactement ce qui manque).
+        val received = LinkedHashSet<Int>()
+        received.add(1)
         collected.addAll(first.arr("data")?.objects().orEmpty())
         // Première page livrée tout de suite : la grille s'affiche avec ses
         // premières affiches sans attendre la fin des centaines de pages.
@@ -353,7 +357,7 @@ object Stalker {
                         failed.add(page)
                         continue
                     }
-                    pagesRead++
+                    if (!received.add(page)) continue
                     val objects = json.arr("data")?.objects().orEmpty()
                     if (objects.isEmpty()) {
                         // Portail sans `total_items` : la première page vide termine la liste.
@@ -366,22 +370,45 @@ object Stalker {
                 if (reachedEnd) break
                 next = end + 1
             }
-            if (failed.isNotEmpty()) {
-                // Seconde chance, une page à la fois, pour les pages perdues en parallèle.
-                failed.toList().forEach { page ->
+            // Seconde chance, une page à la fois, pour les pages perdues en parallèle.
+            failed.toList().forEach { page ->
+                if (page in received) return@forEach
+                val json = orderedPage(http, session, type, genreId, page, order)
+                    ?: return@forEach
+                if (json.arr("data") == null) return@forEach
+                if (!received.add(page)) return@forEach
+                collected.addAll(json.arr("data")?.objects().orEmpty())
+            }
+            onProgress?.invoke(collected.size, total)
+
+            // Reprises supplémentaires : on redemande uniquement les pages qui
+            // manquent encore, jusqu'à ce que tout `total_items` soit atteint
+            // ou qu'aucun progrès ne soit fait. Évite les catégories tronquées
+            // silencieusement quand le portail perd des pages.
+            var round = 0
+            while (knownPages > 0 && received.size < knownPages && round < 3) {
+                round++
+                val missing = (2..last).filter { it !in received }
+                if (missing.isEmpty()) break
+                var progress = false
+                missing.forEach { page ->
+                    if (page in received) return@forEach
                     val json = orderedPage(http, session, type, genreId, page, order)
-                        ?: return@forEach
-                    pagesRead++
-                    collected.addAll(json.arr("data")?.objects().orEmpty())
+                    if (json?.arr("data") == null) return@forEach
+                    if (!received.add(page)) return@forEach
+                    val objects = json.arr("data")?.objects().orEmpty()
+                    if (objects.isNotEmpty()) collected.addAll(objects)
+                    progress = true
                 }
                 onProgress?.invoke(collected.size, total)
+                if (!progress) break
             }
         } finally {
             executor.shutdownNow()
         }
         // Une pagination interrompue (page perdue) ne doit pas être enregistrée
         // comme complète : le cache n'est rempli que si toutes les pages ont été lues.
-        onCoverage?.invoke(knownPages <= 0 || pagesRead >= knownPages)
+        onCoverage?.invoke(knownPages <= 0 || received.size >= knownPages)
         return collected
     }
 
@@ -450,6 +477,18 @@ object Stalker {
         return out.values.sortedBy { it.name.lowercase(Locale.ROOT) }
     }
 
+    /** Nombre d'éléments annoncé par le portail pour une catégorie (`total_items`). */
+    fun vodCategoryTotal(
+        http: OkHttpClient,
+        session: Session,
+        kind: String,
+        genreId: String
+    ): Int {
+        val type = vodType(kind)
+        return orderedPage(http, session, type, genreId, 1, "added")
+            ?.num("total_items")?.toInt() ?: 0
+    }
+
     /** Nombre d'éléments annoncé par le portail pour chaque catégorie (`total_items`). */
     fun vodCategoryCounts(
         http: OkHttpClient,
@@ -495,9 +534,9 @@ object Stalker {
         categoryName: String = "",
         onProgress: ((Int, Int) -> Unit)? = null,
         onFirstPage: ((List<VodItem>) -> Unit)? = null,
-        onCoverage: ((Boolean) -> Unit)? = null
+        onCoverage: ((Boolean) -> Unit)? = null,
+        onTotal: ((Int) -> Unit)? = null
     ): List<VodItem> {
-        val type = vodType(kind)
         val names = if (genreId == "*") {
             vodCategories(http, session, kind).associate { it.id to it.name }
         } else {
@@ -506,6 +545,7 @@ object Stalker {
         val fallback = categoryName.ifBlank {
             names[genreId].orEmpty().ifBlank { if (kind == VodItem.KIND_SERIES) "Séries" else "Films" }
         }
+        val type = vodType(kind)
         val raw = fetchOrderedPages(
             http,
             session,
@@ -513,6 +553,7 @@ object Stalker {
             genreId = genreId,
             onProgress = onProgress,
             sortby = "added",
+            onTotal = onTotal,
             onFirstPage = { first ->
                 if (onFirstPage != null) {
                     onFirstPage(toVodItems(session, first, kind, names, fallback))

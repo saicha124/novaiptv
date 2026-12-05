@@ -1,7 +1,7 @@
 {
-  "versionCode": 184,
-  "versionName": "2.13.86",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.86.apk",
-  "changelog": "2.13.86 : effacement unique du cache de catégories VOD (epoch 4) pour re-télécharger toutes les catégories (ex. Action) et ne plus servir de liste tronquée ; navigation D-pad inchangée (focus déjà géré).",
-  "sha256": "19d2cceb4c23c0b82d2c3a5ee6aaaafb5ce0b2db46b702fb96b2727b0be347e1"
+  "versionCode": 185,
+  "versionName": "2.13.87",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.87.apk",
+  "changelog": "2.13.87 : chargement des catégories VOD vérifié contre total_items : pagination reprise jusqu'à atteindre le total (pages perdues retentées), cache tronqué détecté et retéléchargé au lieu d'être resservi. Plus de films manquants (ex. Action).",
+  "sha256": "33c294586bc691d2ea71ed73a47421e208d30e1f4d019c57ae956583a88fdb39"
 }
