@@ -1104,6 +1104,22 @@ class MainActivity : AppCompatActivity() {
         }
         picker.btnSourceClose.setOnClickListener { dialog.dismiss() }
 
+        // L'app est en paysage : la hauteur utile ne fait que quelques centaines
+        // de dp. On mesure la fenêtre sans la liste, puis on donne à la liste
+        // exactement la place restante pour que les boutons restent visibles.
+        val listParams = picker.sourceList.layoutParams
+        listParams.height = 0
+        picker.sourceList.layoutParams = listParams
+        picker.root.measure(
+            View.MeasureSpec.makeMeasureSpec(dp(480f).toInt(), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val chromeHeight = picker.root.measuredHeight
+        val availableHeight = (resources.displayMetrics.heightPixels * 0.86f).toInt()
+        listParams.height = (availableHeight - chromeHeight)
+            .coerceIn(dp(88f).toInt(), dp(300f).toInt())
+        picker.sourceList.layoutParams = listParams
+
         dialog.setOnShowListener {
             // Largeur bornée à l'écran (téléphone paysage compris) et hauteur
             // libre : la liste défile, les boutons restent visibles.

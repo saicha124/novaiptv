@@ -60,6 +60,11 @@ class VodActivity : AppCompatActivity() {
     private var sortMode = 0
     /** Catégorie demandée par l'appelant, ouverte dès les catégories chargées. */
     private var pendingCategory: String? = null
+    /**
+     * Écran ouvert par l'entrée de menu « Téléchargements » : sa grille
+     * mélange les films et les séries déjà téléchargés.
+     */
+    private var downloadsMixed = false
     private var loadJob: Job? = null
     private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val progressTick = object : Runnable {
@@ -148,9 +153,9 @@ class VodActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         kind = intent.getStringExtra(EXTRA_KIND) ?: VodItem.KIND_MOVIE
-        binding.vodTitle.text = getString(
-            if (kind == VodItem.KIND_SERIES) R.string.series_title else R.string.movies_title
-        )
+        pendingCategory = intent.getStringExtra(EXTRA_CATEGORY)
+        downloadsMixed = pendingCategory == DOWNLOADS
+        updateTitle()
 
         categoryAdapter = GroupAdapter(onClick = { item ->
             val id = item.key.removePrefix("c:")
@@ -188,9 +193,6 @@ class VodActivity : AppCompatActivity() {
             }
         }
         binding.vodSort.setOnClickListener { chooseSort() }
-
-        pendingCategory = intent.getStringExtra(EXTRA_CATEGORY)
-        if (pendingCategory == DOWNLOADS) binding.vodTitle.text = "Téléchargements"
 
         loadedPlaylistId = repo.store.activePlaylistId
         loadCategories()
@@ -369,26 +371,50 @@ class VodActivity : AppCompatActivity() {
 
     /** Titres téléchargés hors-ligne, selon l'onglet ouvert. */
     private fun downloadedItems(): List<VodItem> {
-        val cached = repo.store.loadCachedVod(kind, repo.store.activePlaylistId)
-        val downloadIds = OfflineDownloads.allDownloads(this).map { it.request.id }.toSet()
-        val ids = if (kind == VodItem.KIND_SERIES) {
-            // Téléchargements hérités (sans association épisode→série) : on montre
-            // aussi tout titre dont l'id correspond directement à un téléchargement.
-            downloadIds + OfflineDownloads.seriesDownloadIds(this)
+        // L'entrée « Téléchargements » réunit films et séries ; les onglets
+        // Films et Séries ne montrent que les téléchargements de leur type.
+        val kinds = if (downloadsMixed) {
+            listOf(VodItem.KIND_MOVIE, VodItem.KIND_SERIES)
         } else {
-            downloadIds
+            listOf(kind)
         }
-        val cachedItems = cached.filter { it.id in ids }
-        // Titres persistés au démarrage du téléchargement : toujours affichés,
-        // même s'ils ne sont pas dans le catalogue mis en cache.
-        val persisted = OfflineDownloads.downloadedVodItems(this, kind)
-            .filter { OfflineDownloads.getDownloadForItem(this, it) != null }
+        val downloadIds = OfflineDownloads.allDownloads(this).map { it.request.id }.toSet()
+        val seriesIds = OfflineDownloads.seriesDownloadIds(this)
         val result = ArrayList<VodItem>()
         val seen = HashSet<String>()
-        (cachedItems + persisted).forEach { item ->
-            if (seen.add(item.id)) result.add(item)
+        kinds.forEach { currentKind ->
+            val cached = repo.store.loadCachedVod(currentKind, repo.store.activePlaylistId)
+            val ids = if (currentKind == VodItem.KIND_SERIES) {
+                // Téléchargements hérités (sans association épisode→série) : on montre
+                // aussi tout titre dont l'id correspond directement à un téléchargement.
+                downloadIds + seriesIds
+            } else {
+                downloadIds
+            }
+            cached.filter { it.id in ids }.forEach { item ->
+                if (seen.add(item.id)) result.add(item)
+            }
+            // Titres persistés au démarrage du téléchargement : toujours affichés,
+            // même s'ils ne sont pas dans le catalogue mis en cache.
+            OfflineDownloads.downloadedVodItems(this, currentKind)
+                .filter { OfflineDownloads.getDownloadForItem(this, it) != null }
+                .forEach { item ->
+                    if (seen.add(item.id)) result.add(item)
+                }
         }
         return result
+    }
+
+    /**
+     * Titre de l'écran : « Téléchargements » tant que la catégorie hors-ligne de
+     * l'entrée de menu est ouverte, sinon le titre normal (Films ou Séries).
+     */
+    private fun updateTitle() {
+        binding.vodTitle.text = when {
+            downloadsMixed && currentCategory == DOWNLOADS -> "Téléchargements"
+            kind == VodItem.KIND_SERIES -> getString(R.string.series_title)
+            else -> getString(R.string.movies_title)
+        }
     }
 
     /**
@@ -408,6 +434,7 @@ class VodActivity : AppCompatActivity() {
             binding.vodSearch.setText("")
         }
         currentCategory = id
+        updateTitle()
         items = emptyList()
         categoryAdapter.setSelected("c:$id")
         loadJob?.cancel()
