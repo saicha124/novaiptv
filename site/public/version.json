@@ -1,7 +1,7 @@
 {
-  "versionCode": 178,
-  "versionName": "2.13.80",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.80.apk",
-  "changelog": "2.13.80 : lastActiveStack réinitialisé après chaque rapport de gel.",
-  "sha256": "76e8cddf026b26b27b8cb955b3c307776ec719e97686714db50fff626dab9d50"
+  "versionCode": 179,
+  "versionName": "2.13.81",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.81.apk",
+  "changelog": "2.13.81 : reprise des téléchargements interrompus déplacée hors du fil principal (démarrage).",
+  "sha256": "1a062db337f35b13631733b7862f574882d7620263f069b9b090896abe072c9a"
 }

@@ -62,7 +62,9 @@ class App : Application() {
                 // Premier écran affiché : reprend les téléchargements laissés
                 // en attente par l'arrêt de l'application (le service ne
                 // redémarre pas tout seul avec le processus).
-                if (started == 1) OfflineDownloads.resumePending(this@App)
+                if (started == 1) Thread {
+                    runCatching { OfflineDownloads.resumePending(this@App) }
+                }.apply { isDaemon = true }.start()
             }
 
             override fun onActivityStopped(activity: Activity) {
