@@ -6,11 +6,13 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import com.novatv.player.App
 import com.novatv.player.R
 import com.novatv.player.databinding.ItemPosterBinding
 import com.novatv.player.model.VodItem
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.detectLanguage
+import com.novatv.player.util.formatDuration
 import com.novatv.player.util.highlightMatch
 import androidx.media3.exoplayer.offline.Download
 
@@ -88,10 +90,17 @@ class PosterAdapter(
                     binding.downloadPercent.visibility = View.GONE
                 }
                 download.state == Download.STATE_COMPLETED -> {
-                    binding.downloadProgress.visibility = View.VISIBLE
-                    binding.downloadProgress.progress = 100
+                    // Téléchargé : suit la position de lecture pour reprendre
+                    // exactement où le film ou l'épisode a été laissé.
+                    binding.downloadProgress.visibility = View.GONE
                     binding.downloadPercent.visibility = View.VISIBLE
-                    binding.downloadPercent.text = "Téléchargé"
+                    val position = (ctx.applicationContext as? App)?.repo?.store
+                        ?.vodPosition(item.id) ?: 0L
+                    binding.downloadPercent.text = if (position > 0L) {
+                        "Téléchargé · reprendre à ${formatDuration(position)}"
+                    } else {
+                        "Téléchargé"
+                    }
                 }
                 download.state == Download.STATE_DOWNLOADING ||
                     download.state == Download.STATE_QUEUED -> {

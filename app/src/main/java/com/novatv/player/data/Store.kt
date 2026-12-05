@@ -1301,6 +1301,16 @@ class Store(context: Context) {
         get() = bool("vodAutoplayNext", true)
         set(value) = putBool("vodAutoplayNext", value)
 
+    /** Ne lance les téléchargements que sur un réseau Wi-Fi (ou filaire). */
+    var downloadWifiOnly: Boolean
+        get() = bool("downloadWifiOnly", false)
+        set(value) = putBool("downloadWifiOnly", value)
+
+    /** Efface le fichier hors-ligne à la fin de la lecture. */
+    var vodDeleteAfterWatch: Boolean
+        get() = bool("vodDeleteAfterWatch", false)
+        set(value) = putBool("vodDeleteAfterWatch", value)
+
     /** Derniers titres lancés depuis la fiche, pour la rangée « Reprendre la lecture ». */
     /**
      * « Reprendre la lecture » de l'IPTV active uniquement : un film lancé

@@ -565,7 +565,9 @@ class VodActivity : AppCompatActivity() {
             binding.vodCount.text = if (items.isEmpty()) {
                 "Aucun téléchargement"
             } else {
-                "${items.size} téléchargement(s) · corbeille pour supprimer"
+                "${items.size} téléchargement(s) · " +
+                    "${OfflineDownloads.formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
+                    "${OfflineDownloads.formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres"
             }
             return
         }

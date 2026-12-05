@@ -509,6 +509,11 @@ class PlayerActivity : AppCompatActivity() {
                     updateDirectProgress()
                 }
                 if (state == Player.STATE_ENDED &&
+                    nextUrl.isBlank() && nextCmd.isBlank()
+                ) {
+                    endOfflinePlayback()
+                }
+                if (state == Player.STATE_ENDED &&
                     (nextUrl.isNotBlank() || nextCmd.isNotBlank())
                 ) {
                     val follow = nextUrl
@@ -1513,6 +1518,18 @@ class PlayerActivity : AppCompatActivity() {
                 formatDuration(position)
             }
         }
+    }
+
+    /**
+     * Fin d'un film ou d'un épisode téléchargé : le fichier hors-ligne est
+     * effacé si le réglage « Supprimer après lecture » est actif.
+     */
+    private fun endOfflinePlayback() {
+        if (!repo.store.vodDeleteAfterWatch) return
+        val id = vodId
+        if (id.isBlank() || !OfflineDownloads.isDownloaded(this, id)) return
+        OfflineDownloads.remove(this, id)
+        Toast.makeText(this, "Téléchargement supprimé après lecture", Toast.LENGTH_SHORT).show()
     }
 
     /** Mémorise la position pour que « Reprendre la lecture » reprenne vraiment. */

@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.MediaItem
@@ -256,7 +258,18 @@ object OfflineDownloads {
     fun download(context: Context, url: String, contentId: String = url, item: VodItem? = null) {
         if (url.isBlank() || contentId.isBlank()) return
         val appContext = context.applicationContext
-        val repo = (appContext as App).repo
+        val app = appContext as App
+        // Wi-Fi uniquement : sur le réseau mobile, le téléchargement n'est pas
+        // lancé (le réglage évite de consommer le forfait de l'abonnement).
+        if (app.repo.store.downloadWifiOnly && !isOnWifi(appContext)) {
+            android.widget.Toast.makeText(
+                appContext,
+                "Téléchargement en attente d'un réseau Wi-Fi",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val repo = app.repo
         val renderers = DefaultRenderersFactory(appContext)
         val upstream = OkHttpDataSource.Factory(repo.mediaClient())
         val mediaItem = MediaItem.fromUri(url)
@@ -299,6 +312,9 @@ object OfflineDownloads {
      */
     fun resumePending(context: Context) {
         val appContext = context.applicationContext
+        // Wi-Fi uniquement : on ne relance rien sur le réseau mobile ; la file
+        // repartira au prochain démarrage sur un réseau Wi-Fi.
+        if ((appContext as App).repo.store.downloadWifiOnly && !isOnWifi(appContext)) return
         val pending = runCatching {
             allDownloads(appContext).any {
                 it.stopReason == Download.STOP_REASON_NONE &&
@@ -334,6 +350,28 @@ object OfflineDownloads {
             false
         )
     }
+
+    /** Vrai si la connexion active est un réseau Wi-Fi (ou filaire). */
+    fun isOnWifi(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    /** Espace disque occupé par les téléchargements hors-ligne. */
+    fun cacheSizeBytes(context: Context): Long = runCatching {
+        File(context.applicationContext.filesDir, CACHE_DIR)
+            .walkTopDown()
+            .filter { it.isFile }
+            .sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    /** Espace disque encore disponible pour l'application. */
+    fun freeSpaceBytes(context: Context): Long =
+        runCatching { context.applicationContext.filesDir.usableSpace }.getOrDefault(0L)
 
     /** Formate un nombre d'octets en unité lisible (o, Ko, Mo, Go). */
     fun formatBytes(bytes: Long): String {

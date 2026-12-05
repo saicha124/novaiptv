@@ -26,8 +26,10 @@ import com.novatv.player.data.Profiles
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityPreferencesBinding
+import androidx.media3.exoplayer.offline.Download
 import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.Doh
+import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Updater
 import com.novatv.player.util.VodCache
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +42,7 @@ import kotlinx.coroutines.withContext
  * de réglages de référence : plus de menus imbriqués, tout est visible et
  * réglable sur la même page.
  */
+@androidx.media3.common.util.UnstableApi
 class PreferencesActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPreferencesBinding
@@ -441,6 +444,33 @@ class PreferencesActivity : AppCompatActivity() {
             toast(if (on) "Résolution chiffrée via Cloudflare" else "DNS de la box")
         }
 
+        // ------------------------------------------ Téléchargements hors-ligne
+        section("⬇", "Téléchargements hors-ligne")
+        switchRow(
+            "📶",
+            "Wi-Fi uniquement",
+            "Aucun téléchargement lancé sur le réseau mobile",
+            store.downloadWifiOnly
+        ) { on ->
+            store.downloadWifiOnly = on
+            if (on && !OfflineDownloads.isOnWifi(this)) toast("Reprise au prochain réseau Wi-Fi")
+        }
+        switchRow(
+            "🧹",
+            "Supprimer après lecture",
+            "Efface le fichier hors-ligne à la fin d'un film ou d'un épisode",
+            store.vodDeleteAfterWatch
+        ) { store.vodDeleteAfterWatch = it }
+        actionRow(
+            "💾",
+            "Espace de stockage",
+            "${formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
+                "${formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres"
+        ) { downloadStorage() }
+        actionRow("📋", "File de téléchargements", downloadQueueSummary()) {
+            downloadQueue()
+        }
+
         // ----------------------------------------------------------- Système
         section("🧹", "Système")
         switchRow("⏭", "Épisode suivant automatique", "Enchaîne les épisodes d'une série", store.vodAutoplayNext) {
@@ -737,6 +767,127 @@ class PreferencesActivity : AppCompatActivity() {
         bytes >= 1024L * 1024L ->
             String.format(java.util.Locale.FRANCE, "%.0f Mo", bytes / 1024.0 / 1024.0)
         else -> "${bytes / 1024} Ko"
+    }
+
+    // ------------------------------------------------ téléchargements hors-ligne
+
+    /** Nom lisible d'un téléchargement (film, épisode ou titre de la série). */
+    private fun downloadName(download: Download): String {
+        val items = OfflineDownloads.downloadedVodItemsAll(this)
+        val matched = items.firstOrNull { it.id == download.request.id }
+            ?: items.firstOrNull { OfflineDownloads.seriesOf(this, download.request.id) == it.id }
+        return matched?.name.orEmpty().ifBlank { download.request.id }
+    }
+
+    private fun downloadBytes(download: Download): Long =
+        if (download.contentLength > 0L) download.contentLength else download.getBytesDownloaded()
+
+    private fun downloadStateLabel(download: Download): String {
+        val pct = if (download.contentLength > 0L) {
+            ((download.getBytesDownloaded() * 100) / download.contentLength).toInt().coerceIn(0, 100)
+        } else 0
+        return when (download.state) {
+            Download.STATE_DOWNLOADING -> "en cours · $pct %"
+            Download.STATE_QUEUED -> "en attente"
+            Download.STATE_STOPPED -> "en pause · $pct %"
+            Download.STATE_FAILED -> "échec"
+            Download.STATE_COMPLETED -> "téléchargé"
+            else -> "—"
+        }
+    }
+
+    /** Résumé de la file : téléchargements en cours et en pause. */
+    private fun downloadQueueSummary(): String {
+        val queue = OfflineDownloads.downloadsByState(
+            this,
+            Download.STATE_DOWNLOADING,
+            Download.STATE_QUEUED,
+            Download.STATE_STOPPED,
+            Download.STATE_FAILED
+        )
+        if (queue.isEmpty()) return "Aucun téléchargement en cours"
+        val active = queue.count {
+            it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED
+        }
+        val paused = queue.size - active
+        return listOf(
+            if (active > 0) "$active en cours" else "",
+            if (paused > 0) "$paused en pause" else ""
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
+    /** File visible : choisir une ligne met le téléchargement en pause ou le reprend. */
+    private fun downloadQueue() {
+        val queue = OfflineDownloads.downloadsByState(
+            this,
+            Download.STATE_DOWNLOADING,
+            Download.STATE_QUEUED,
+            Download.STATE_STOPPED,
+            Download.STATE_FAILED
+        )
+        if (queue.isEmpty()) {
+            toast("Aucun téléchargement en cours")
+            return
+        }
+        val labels = queue.map { download ->
+            "${downloadName(download)} · ${downloadStateLabel(download)} · " +
+                formatBytes(downloadBytes(download))
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("File de téléchargements")
+            .setItems(labels) { _, which ->
+                val download = queue[which]
+                val running = download.state == Download.STATE_DOWNLOADING ||
+                    download.state == Download.STATE_QUEUED
+                if (running) {
+                    OfflineDownloads.stop(this, download.request.id)
+                    toast("Téléchargement mis en pause")
+                } else {
+                    OfflineDownloads.resume(this, download.request.id)
+                    toast("Téléchargement repris")
+                }
+                render(keepFocus = true)
+            }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    /** Espace disque : liste les téléchargements et permet d'en libérer. */
+    private fun downloadStorage() {
+        val downloads = OfflineDownloads.allDownloads(this)
+            .sortedByDescending { downloadBytes(it) }
+        if (downloads.isEmpty()) {
+            toast("Aucun téléchargement")
+            return
+        }
+        val labels = downloads.map { download ->
+            "${downloadName(download)} · ${formatBytes(downloadBytes(download))} · " +
+                downloadStateLabel(download)
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Espace de stockage")
+            .setMessage(
+                "${formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
+                    "${formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres\n" +
+                    "Choisissez un téléchargement pour le supprimer."
+            )
+            .setItems(labels) { _, which -> confirmRemoveDownload(downloads[which]) }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    private fun confirmRemoveDownload(download: Download) {
+        val name = downloadName(download)
+        AlertDialog.Builder(this)
+            .setTitle("Supprimer le téléchargement")
+            .setMessage("« $name » ne sera plus lisible hors-ligne.")
+            .setPositiveButton("Supprimer") { _, _ ->
+                OfflineDownloads.remove(this, download.request.id)
+                toast("Téléchargement supprimé")
+                render(keepFocus = true)
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 
     // --------------------------------------------------------------- actions
