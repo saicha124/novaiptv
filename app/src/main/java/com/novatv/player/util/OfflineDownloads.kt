@@ -111,6 +111,12 @@ object OfflineDownloads {
         return download != null && download.state == Download.STATE_COMPLETED
     }
 
+    /** Vrai si un téléchargement complet existe pour ce titre (recherche tolérante). */
+    fun isDownloadedAny(context: Context, contentId: String): Boolean {
+        val d = findDownload(context, contentId)
+        return d != null && d.state == Download.STATE_COMPLETED
+    }
+
     /** Téléchargements actuellement en cours/connus du gestionnaire (avec progression live). */
     fun currentDownloads(context: Context): List<Download> {
         return runCatching { downloadManager(context).currentDownloads }.getOrNull().orEmpty()
@@ -123,6 +129,25 @@ object OfflineDownloads {
         val live = currentDownloads(context).firstOrNull { it.request.id == contentId }
         if (live != null) return live
         return runCatching { downloadManager(context).downloadIndex.getDownload(contentId) }.getOrNull()
+    }
+
+    /**
+     * Recherche tolérante d'un téléchargement : par id direct, puis parmi tous
+     * les téléchargements liés à une série (seriesOf == contentId) ou dont
+     * l'identifiant contient le contentId. Évite les échecs de lecture hors
+     * ligne quand l'id du titre ne correspond pas exactement à l'id du
+     * téléchargement.
+     */
+    fun findDownload(context: Context, contentId: String): Download? {
+        if (contentId.isBlank()) return null
+        val direct = getDownload(context, contentId)
+        if (direct != null) return direct
+        val all = allDownloads(context)
+        // Série : tout téléchargement dont la série parente est contentId.
+        val bySeries = all.firstOrNull { seriesOf(context, it.request.id) == contentId }
+        if (bySeries != null) return bySeries
+        // Repli : identifiant qui contient le contentId (anciens téléchargements).
+        return all.firstOrNull { it.request.id.contains(contentId) || contentId.contains(it.request.id) }
     }
 
     /** Tous les téléchargements connus du gestionnaire. */
@@ -204,12 +229,11 @@ object OfflineDownloads {
     fun getDownloadForItem(context: Context, item: VodItem): Download? {
         return if (item.kind == VodItem.KIND_SERIES) {
             val episodes = episodesOfSeries(context, item.id)
-            // Téléchargements hérités (sans association épisode→série) : on tente
-            // aussi l'id de la série elle-même, pour les anciens téléchargements.
             val candidates = (episodes + item.id).distinct()
             candidates.firstNotNullOfOrNull { getDownload(context, it) }
+                ?: findDownload(context, item.id)
         } else {
-            getDownload(context, item.id)
+            getDownload(context, item.id) ?: findDownload(context, item.id)
         }
     }
 

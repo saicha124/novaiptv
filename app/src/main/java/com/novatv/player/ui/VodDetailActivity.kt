@@ -246,7 +246,7 @@ class VodDetailActivity : AppCompatActivity() {
         return if (current.kind == VodItem.KIND_SERIES) {
             OfflineDownloads.getDownloadForItem(this, current)
         } else {
-            OfflineDownloads.getDownload(this, current.id)
+            OfflineDownloads.findDownload(this, current.id)
         }
     }
 
@@ -257,7 +257,7 @@ class VodDetailActivity : AppCompatActivity() {
         val last = item?.let { repo.store.lastEpisodeId(it.id) }.orEmpty()
         // Depuis la catégorie Téléchargements (ou hors-ligne), on joue l'épisode
         // effectivement téléchargé plutôt qu'un épisode non disponible.
-        val downloaded = flat.firstOrNull { OfflineDownloads.isDownloaded(this, it.id) }
+        val downloaded = flat.firstOrNull { OfflineDownloads.isDownloadedAny(this, it.id) }
         return when {
             fromDownloads && downloaded != null -> downloaded
             last.isNotBlank() -> flat.firstOrNull { it.id == last } ?: flat.first()
@@ -291,7 +291,7 @@ class VodDetailActivity : AppCompatActivity() {
 
     /** Téléchargement terminé du film ou de l'épisode visé (lecture hors-ligne). */
     private fun offlineDownload(id: String): Download? =
-        OfflineDownloads.getDownload(this, id)?.takeIf { it.state == Download.STATE_COMPLETED }
+        OfflineDownloads.findDownload(this, id)?.takeIf { it.state == Download.STATE_COMPLETED }
 
     /** Met à jour le libellé du bouton de téléchargement selon l'état. */
     private fun updateDownloadButton() {

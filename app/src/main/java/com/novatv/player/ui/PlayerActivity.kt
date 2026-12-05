@@ -311,7 +311,8 @@ class PlayerActivity : AppCompatActivity() {
         val downloadId = intent.getStringExtra(EXTRA_VOD_ID).orEmpty()
         val cacheable = !directUrl.isNullOrBlank() && repo.store.vodCache
         val downloaded = !directUrl.isNullOrBlank() &&
-            OfflineDownloads.isDownloaded(this, downloadId)
+            (OfflineDownloads.isDownloaded(this, downloadId) ||
+                OfflineDownloads.isDownloadedAny(this, downloadId))
         setupPlayer(cacheable, downloaded)
         setupDrawer()
         setupOverlayButtons()
@@ -1028,8 +1029,15 @@ class PlayerActivity : AppCompatActivity() {
         stallLastPosition = 0L
         stallLastMove = System.currentTimeMillis()
         stallHold = false
-        val downloaded = OfflineDownloads.getDownload(this, vodId)?.request?.toMediaItem()
-        val item = downloaded ?: if (OfflineDownloads.isDownloaded(this, vodId)) {
+        var resolvedVodId = vodId
+        var found = OfflineDownloads.getDownload(this, vodId)
+        if (found == null) {
+            found = OfflineDownloads.findDownload(this, vodId)
+            if (found != null) resolvedVodId = found.request.id
+        }
+        vodId = resolvedVodId
+        val downloaded = found?.request?.toMediaItem()
+        val item = downloaded ?: if (OfflineDownloads.isDownloadedAny(this, vodId)) {
             // Téléchargement annoncé complet mais requête introuvable : on évite
             // de retomber sur une URL de portail potentiellement expirée.
             Toast.makeText(this, "Téléchargement introuvable", Toast.LENGTH_SHORT).show()
