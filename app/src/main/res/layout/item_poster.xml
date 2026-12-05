@@ -27,6 +27,20 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <ImageButton
+        android:id="@+id/downloadDelete"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_gravity="top|start"
+        android:layout_margin="6dp"
+        android:background="@drawable/bg_button_selector"
+        android:contentDescription="Supprimer le téléchargement"
+        android:focusable="true"
+        android:padding="8dp"
+        android:src="@drawable/ic_delete"
+        android:tint="@color/textDim"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/poster"
         android:layout_width="match_parent"

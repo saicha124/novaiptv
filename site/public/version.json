@@ -1,7 +1,7 @@
 {
-  "versionCode": 163,
-  "versionName": "2.13.65",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.65.apk",
-  "changelog": "2.13.65 : la recherche de l'écran Téléchargements porte aussi sur les séries hors-ligne, et un appui long sur un titre permet de le supprimer même si son téléchargement est incomplet.",
-  "sha256": "a0b85eb4531aff93ce4e3522b99ad76700bc396d19a3f8887761b49ff6b97901"
+  "versionCode": 164,
+  "versionName": "2.13.66",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.66.apk",
+  "changelog": "2.13.66 : une corbeille visible sur chaque affiche de l'écran Téléchargements permet de supprimer le film ou la série téléchargé, même incomplet.",
+  "sha256": "58df7be6769d932ee0a9a3d1cc13c852ec64ef0b7fe20cd7209e2dfa4899e69d"
 }

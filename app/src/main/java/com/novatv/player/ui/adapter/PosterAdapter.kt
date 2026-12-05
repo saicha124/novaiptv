@@ -18,10 +18,21 @@ import androidx.media3.exoplayer.offline.Download
 class PosterAdapter(
     /** Appui long (facultatif) : renvoie true si l'événement est consommé. */
     private val onLongClick: ((VodItem) -> Boolean)? = null,
+    /** Corbeille visible sur l'affiche (facultative), utilisée pour les téléchargements. */
+    private val onDelete: ((VodItem) -> Unit)? = null,
     private val onClick: (VodItem) -> Unit
 ) : RecyclerView.Adapter<PosterAdapter.Holder>() {
 
     private val items = ArrayList<VodItem>()
+
+    /** Affiche la corbeille sur chaque affiche (écran « Téléchargements »). */
+    var showDelete: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     /** Requête courante pour mise en évidence dans les titres. */
     var highlightQuery: String = ""
@@ -119,6 +130,11 @@ class PosterAdapter(
                 }
             }
 
+            binding.downloadDelete.visibility = if (showDelete) View.VISIBLE else View.GONE
+            if (showDelete) {
+                binding.downloadDelete.contentDescription = "Supprimer le téléchargement de ${item.name.orEmpty()}"
+                binding.downloadDelete.setOnClickListener { onDelete?.invoke(item) }
+            }
             binding.root.setOnClickListener { onClick(item) }
             binding.root.setOnLongClickListener { onLongClick?.invoke(item) ?: false }
         }

@@ -179,6 +179,8 @@ class VodActivity : AppCompatActivity() {
                     false
                 }
             },
+            // Corbeille visible sur chaque affiche (écran « Téléch. »).
+            onDelete = { item -> confirmRemoveDownload(item) },
             onClick = { item ->
                 val intent = Intent(this, VodDetailActivity::class.java)
                 intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
@@ -563,7 +565,7 @@ class VodActivity : AppCompatActivity() {
             binding.vodCount.text = if (items.isEmpty()) {
                 "Aucun téléchargement"
             } else {
-                "${items.size} téléchargement(s) · appui long pour supprimer"
+                "${items.size} téléchargement(s) · corbeille pour supprimer"
             }
             return
         }
@@ -623,6 +625,8 @@ class VodActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        // Corbeille sur les affiches uniquement dans l'écran « Téléch. ».
+        posterAdapter.showDelete = currentCategory == DOWNLOADS
         val searching = query.isNotBlank()
         val list = sort(if (searching) searchResults else items)
         posterAdapter.submit(list)
