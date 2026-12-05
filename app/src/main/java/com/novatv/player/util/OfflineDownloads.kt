@@ -415,13 +415,24 @@ object OfflineDownloads {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
+    // Cache court pour éviter de reparcourir le dossier à chaque rendu.
+    @Volatile private var cachedSizeBytes: Long = -1L
+    @Volatile private var cachedSizeAt: Long = 0L
+
     /** Espace disque occupé par les téléchargements hors-ligne. */
-    fun cacheSizeBytes(context: Context): Long = runCatching {
-        File(context.applicationContext.filesDir, CACHE_DIR)
-            .walkTopDown()
-            .filter { it.isFile }
-            .sumOf { it.length() }
-    }.getOrDefault(0L)
+    fun cacheSizeBytes(context: Context): Long {
+        val now = System.currentTimeMillis()
+        if (cachedSizeBytes >= 0L && now - cachedSizeAt < 2_000L) return cachedSizeBytes
+        val computed = runCatching {
+            File(context.applicationContext.filesDir, CACHE_DIR)
+                .walkTopDown()
+                .filter { it.isFile }
+                .sumOf { it.length() }
+        }.getOrDefault(0L)
+        cachedSizeBytes = computed
+        cachedSizeAt = now
+        return computed
+    }
 
     /** Espace disque encore disponible pour l'application. */
     fun freeSpaceBytes(context: Context): Long =

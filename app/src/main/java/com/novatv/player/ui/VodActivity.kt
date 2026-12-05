@@ -420,8 +420,13 @@ class VodActivity : AppCompatActivity() {
         } else {
             listOf(kind)
         }
-        val downloadIds = OfflineDownloads.allDownloads(this).map { it.request.id }.toSet()
-        val seriesIds = OfflineDownloads.seriesDownloadIds(this)
+        // Une seule lecture du gestionnaire de téléchargements : évite les
+        // requêtes SQLite répétées sur le fil principal (lenteur sur box TV).
+        val allDownloads = OfflineDownloads.allDownloads(this)
+        val downloadIds = allDownloads.mapTo(HashSet()) { it.request.id }
+        val seriesIds = allDownloads.mapNotNullTo(HashSet()) {
+            OfflineDownloads.seriesOf(this, it.request.id).takeIf { s -> s.isNotBlank() }
+        }
         val result = ArrayList<VodItem>()
         val seen = HashSet<String>()
         kinds.forEach { currentKind ->
@@ -439,7 +444,13 @@ class VodActivity : AppCompatActivity() {
             // Titres persistés au démarrage du téléchargement : toujours affichés,
             // même s'ils ne sont pas dans le catalogue mis en cache.
             OfflineDownloads.downloadedVodItems(this, currentKind)
-                .filter { OfflineDownloads.getDownloadForItem(this, it) != null }
+                .filter { persisted ->
+                    persisted.id in downloadIds ||
+                        (persisted.kind == VodItem.KIND_SERIES && persisted.id in seriesIds) ||
+                        allDownloads.any { d ->
+                            OfflineDownloads.seriesOf(this, d.request.id) == persisted.id
+                        }
+                }
                 .forEach { item ->
                     if (seen.add(item.id)) result.add(item)
                 }

@@ -1,7 +1,7 @@
 {
-  "versionCode": 175,
-  "versionName": "2.13.77",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.77.apk",
-  "changelog": "2.13.77 : lecture hors-ligne depuis Téléchargements robuste (films et séries), recherche tolérante des téléchargements.",
-  "sha256": "08004a7aa098a3a95baa6d8779e109e7a8775b22926ec2066a6e9235d2b95152"
+  "versionCode": 176,
+  "versionName": "2.13.78",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.78.apk",
+  "changelog": "2.13.78 : stabilité et fluidité renforcées (Mi Box et autres) — mémoire accrue, lectures disque réduites, cache des téléchargements.",
+  "sha256": "2a6dc5a73501baa28440c12c6b2ef3da90b7dd737fe9ed7e1b255b5c2c30439c"
 }
