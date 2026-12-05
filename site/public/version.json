@@ -1,7 +1,7 @@
 {
-  "versionCode": 169,
-  "versionName": "2.13.71",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.71.apk",
-  "changelog": "2.13.71 : les dialogues Espace de stockage et File de téléchargements affichent les épisodes sous la forme « Série · S1E2 » au lieu d'un identifiant technique.",
-  "sha256": "5f8282bc6653a57721748a7924cf9f71ad12f3e4ca0eedf862b0ce580f51570e"
+  "versionCode": 170,
+  "versionName": "2.13.72",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.72.apk",
+  "changelog": "2.13.72 : le rapport de gel capture maintenant la pile du fil principal pendant le blocage (et non plus après), et n'est plus déclenché en veille ou en arrière-plan.",
+  "sha256": "1cdef1ec624552c641dd3989255d6890ebc43273e2d52049efc1bfb0712f5494"
 }

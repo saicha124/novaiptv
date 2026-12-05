@@ -58,6 +58,7 @@ class App : Application() {
 
             override fun onActivityStarted(activity: Activity) {
                 started += 1
+                if (started == 1) CrashLog.setForeground(true)
                 // Premier écran affiché : reprend les téléchargements laissés
                 // en attente par l'arrêt de l'application (le service ne
                 // redémarre pas tout seul avec le processus).
@@ -66,6 +67,7 @@ class App : Application() {
 
             override fun onActivityStopped(activity: Activity) {
                 started = (started - 1).coerceAtLeast(0)
+                if (started == 0) CrashLog.setForeground(false)
                 // Sécurité : la télécommande web ne survit pas à la fermeture de
                 // l'application, elle est rouverte à la demande depuis Playlists.
                 if (started == 0) RemoteServer.stop()

@@ -46,8 +46,22 @@ object CrashLog {
     @Volatile
     private var lastStall = 0L
 
+    /** L'application est-elle au premier plan (au moins un écran visible) ? */
+    @Volatile
+    private var foreground = false
+
+    /** Pile du fil principal capturée pendant le gel (avant qu'il ne se débloque). */
+    @Volatile
+    private var stallStack: Array<StackTraceElement>? = null
+
     /** Dernier signe de vie du fil principal, en millisecondes. */
     private val mainBeat = AtomicLong(0L)
+
+    /** À appeler quand l'application passe au premier plan / en arrière-plan. */
+    fun setForeground(value: Boolean) {
+        foreground = value
+        if (!value) stallStack = null
+    }
 
     /** À appeler une fois au démarrage, avant tout travail lourd. */
     fun install(context: Context) {
@@ -78,19 +92,42 @@ object CrashLog {
             while (true) {
                 Thread.sleep(2_000L)
                 val blocked = System.currentTimeMillis() - mainBeat.get()
+                // On échantillonne la pile du fil principal tant qu'il est
+                // bloqué : au moment où il se débloque, la pile réelle du gel
+                // a disparu (le fil est de retour dans la boucle d'événements).
+                if (blocked >= 2_000L) {
+                    runCatching { stallStack = Looper.getMainLooper().thread.stackTrace }
+                } else {
+                    stallStack = null
+                }
                 if (blocked < STALL_MS) continue
                 val now = System.currentTimeMillis()
                 if (now - lastStall < STALL_COOLDOWN_MS) continue
-                lastStall = now
+                // Ne signaler que si l'application est vraiment au premier
+                // plan et l'écran allumé : un gel de plusieurs minutes en
+                // arrière-plan est le plus souvent l'appareil en veille (Doze),
+                // pas un vrai blocage.
                 val context = app ?: continue
+                if (!foreground) continue
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                if (pm != null && !pm.isInteractive) continue
+                lastStall = now
+                val captured = stallStack
                 runCatching {
-                    report(context, "gel de $blocked ms", Looper.getMainLooper().thread, null)
+                    report(context, "gel de $blocked ms", Looper.getMainLooper().thread, null, captured)
                 }
+                stallStack = null
             }
         }, "NovaTV-watchdog").apply { isDaemon = true }.start()
     }
 
-    private fun report(context: Context, kind: String, thread: Thread, error: Throwable?) {
+    private fun report(
+        context: Context,
+        kind: String,
+        thread: Thread,
+        error: Throwable?,
+        capturedStack: Array<StackTraceElement>? = null
+    ) {
         val body = buildString {
             append("NovaTV — rapport d'erreur\n")
             append("type    : ").append(kind).append('\n')
@@ -112,7 +149,8 @@ object CrashLog {
                 append(Log.getStackTraceString(error))
             } else {
                 append("\n--- pile du fil principal ---\n")
-                thread.stackTrace.forEach { frame -> append("    at ").append(frame).append('\n') }
+                val stack = capturedStack ?: thread.stackTrace
+                stack.forEach { frame -> append("    at ").append(frame).append('\n') }
             }
             append("\n--- derniers repères (journal NovaTV) ---\n")
             append(TimingLog.snapshot(context).takeLast(30_000).ifBlank { "(journal vide)" })
