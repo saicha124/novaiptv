@@ -137,6 +137,8 @@ class PlayerActivity : AppCompatActivity() {
     private var stallLastPosition = 0L
     private var stallLastMove = 0L
     private var stallHold = false
+    /** Instant où le buffering a commencé, pour relancer si ça dure trop. */
+    private var bufferingStart = 0L
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -166,11 +168,21 @@ class PlayerActivity : AppCompatActivity() {
             // Pendant le buffering initial, la position reste à 0 : on ne doit
             // pas déclencher de relance tant que le flux n'a pas commencé.
             if (exo.playbackState == Player.STATE_BUFFERING) {
-                stallLastMove = System.currentTimeMillis()
+                val nowBuf = System.currentTimeMillis()
+                if (bufferingStart == 0L) bufferingStart = nowBuf
+                stallLastMove = nowBuf
                 stallLastPosition = exo.currentPosition
+                // Si le buffering dure trop longtemps (lien mort, 401 en boucle),
+                // on relance avec un lien frais au lieu de laisser le cercle tourner.
+                if (nowBuf - bufferingStart >= 20_000L && !stallHold) {
+                    stallHold = true
+                    bufferingStart = 0L
+                    handler.post(reconnectNow)
+                }
                 handler.postDelayed(this, WATCH_MS)
                 return
             }
+            bufferingStart = 0L
             val pos = exo.currentPosition
             val now = System.currentTimeMillis()
             if (pos != stallLastPosition) {
@@ -426,8 +438,10 @@ class PlayerActivity : AppCompatActivity() {
         // Appareils à mémoire limitée (ex. Mi Box S 1re gen, 2 Go RAM) : on
         // renforce le tampon et on plafonne la qualité pour absorber les
         // coupures d'un réseau bridé ou d'un fournisseur IPTV saturé.
-        val lowEnd = isLowEndDevice()
-        val bufferSecAdj = if (lowEnd) bufferSec + 30 else bufferSec
+        // Tampon supplémentaire désactivé : sur les box à mémoire limitée
+        // (Mi Box et équivalents), les +30 s retardaient le démarrage de la
+        // lecture et faisaient tourner le cercle de chargement sans image.
+        val bufferSecAdj = bufferSec
         // Mode heures chargées (18 h–00 h) : tampon renforcé pour absorber la charge.
         val evening = repo.store.eveningMode || isEveningHours()
         val effectiveBuffer = if (evening) maxOf(bufferSecAdj, 90) else bufferSecAdj
@@ -453,7 +467,10 @@ class PlayerActivity : AppCompatActivity() {
         // Heures chargées : plafond 720p si la qualité est automatique (origine).
         // Appareil à mémoire limitée : plafond 720p en auto pour soulager le
         // décodage et la bande passante (Mi Box S et équivalents).
-        val (capWidth, capHeight) = if ((evening || lowEnd) && maxWidth == 0) 1280 to 720 else maxWidth to maxHeight
+        // Ne pas plafonner la qualité en automatique : un film servi dans un
+        // seul flux (souvent 1080p) était exclu par le plafond 720p, ce qui
+        // empêchait la lecture sur Mi Box (et le soir pour tous les appareils).
+        val (capWidth, capHeight) = maxWidth to maxHeight
         if (capWidth > 0) {
             tracks.setParameters(
                 tracks.buildUponParameters().setMaxVideoSize(capWidth, capHeight).build()
@@ -502,6 +519,7 @@ class PlayerActivity : AppCompatActivity() {
                     stallLastMove = System.currentTimeMillis()
                     stallLastPosition = player?.currentPosition ?: 0L
                     stallHold = false
+                    bufferingStart = 0L
                 }
                 if (state == Player.STATE_READY && pendingSeek > 0L) {
                     val target = pendingSeek
@@ -1551,24 +1569,6 @@ class PlayerActivity : AppCompatActivity() {
                 repo.store.setVodPosition(vodId, 0L)
             position > 20_000L -> repo.store.setVodPosition(vodId, position)
         }
-    }
-
-    /**
-     * Appareil à mémoire limitée (ex. Mi Box S 1re gen, 2 Go RAM) : on adapte
-     * le tampon et la qualité pour réduire les coupures sur réseaux bridés.
-     */
-    private fun isLowEndDevice(): Boolean {
-        // Réglage explicite de l'utilisateur.
-        if (repo.store.lowEndMode) return true
-        // Détection ciblée de la Mi Box S (1re génération) et équivalents.
-        val model = (android.os.Build.MODEL ?: "").lowercase()
-        val device = (android.os.Build.DEVICE ?: "").lowercase()
-        if (model.contains("mibox") || model.contains("mi box") ||
-            device.contains("mibox") || device.contains("miboxs")
-        ) {
-            return true
-        }
-        return false
     }
 
     /** Heures chargées : 18 h à minuit (inclus 18, exclus 00). */

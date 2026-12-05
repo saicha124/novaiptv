@@ -1,7 +1,7 @@
 {
-  "versionCode": 186,
-  "versionName": "2.13.88",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.88.apk",
-  "changelog": "2.13.88 : vérification du cache VOD par drapeau « complet » (plus de comparaison au total_items) ; navigation D-pad améliorée entre les rails et les vignettes sur Mi Box.",
-  "sha256": "ed0883c387c3e3fdd36b301ca925e6a55ac4c4798fc7c6988754780cc24af029"
+  "versionCode": 187,
+  "versionName": "2.13.89",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.89.apk",
+  "changelog": "2.13.89 : lecture VOD corrigée sur Mi Box (suppression du plafond 720p automatique et du tampon supplémentaire qui bloquaient le démarrage) ; relance automatique si le buffering dure plus de 20 s.",
+  "sha256": "b700920dfcec99f591b464d9812a68aab55e469ed5e5884479dd4f2bbd7efe1b"
 }

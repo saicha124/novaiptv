@@ -229,9 +229,6 @@ class PreferencesActivity : AppCompatActivity() {
                 render(index)
             }
         }
-        switchRow("🪶", "Mode appareil basse mémoire", "Tampon renforcé et plafond 720p", store.lowEndMode) {
-            store.lowEndMode = it
-        }
         switchRow("💾", "Cache vidéo (Films & Séries)", "800 Mo maximum sur le disque", store.vodCache) {
             store.vodCache = it
             toast(if (it) "Les films seront mis en cache" else "Plus de cache disque pour les films")
