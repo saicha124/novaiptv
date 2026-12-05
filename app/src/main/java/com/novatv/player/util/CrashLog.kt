@@ -61,6 +61,10 @@ object CrashLog {
     @Volatile
     private var lastActiveStackAt: Long = 0L
 
+    /** Instant de l'installation, pour ne pas ignorer un gel de démarrage. */
+    @Volatile
+    private var installTime: Long = 0L
+
     /** Dernier signe de vie du fil principal, en millisecondes. */
     private val mainBeat = AtomicLong(0L)
 
@@ -77,6 +81,7 @@ object CrashLog {
     fun install(context: Context) {
         if (app != null) return
         app = context.applicationContext
+        installTime = System.currentTimeMillis()
         mainBeat.set(System.currentTimeMillis())
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
@@ -131,9 +136,13 @@ object CrashLog {
                 // arrière-plan est le plus souvent l'appareil en veille (Doze),
                 // pas un vrai blocage.
                 val context = app ?: continue
-                if (!foreground) continue
+                // Au démarrage (2 min), on rapporte même si le premier écran
+                // n'est pas encore compté comme « au premier plan » : c'est
+                // précisément là que les crashs de la box se produisent.
+                val startupWindow = System.currentTimeMillis() - installTime < 120_000L
+                if (!foreground && !startupWindow) continue
                 val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-                if (pm != null && !pm.isInteractive) continue
+                if (pm != null && !pm.isInteractive && !startupWindow) continue
                 lastStall = now
                 val captured = stallStack
                 runCatching {
@@ -186,31 +195,38 @@ object CrashLog {
         }
         val name = "NovaTV-erreur-" +
             SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
-        val inDownloads = runCatching { writeDownload(context, name, body) }.getOrDefault(false)
-        if (!inDownloads) {
-            // Fallback : dossier Download propre à l'application, puis dossier
-            // privé, puis tout répertoire accessible. On tente plusieurs
-            // emplacements pour ne pas perdre le rapport sur les box TV.
-            val candidates = listOfNotNull(
-                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
-                context.getExternalFilesDir(null),
-                File(context.filesDir, "Download"),
-                context.filesDir
-            )
-            for (dir in candidates) {
-                if (runCatching {
-                        if (!dir.exists()) dir.mkdirs()
-                        File(dir, name).writeText(body, Charsets.UTF_8)
-                    }.isSuccess) {
-                    TimingLog.log("ERREUR ($kind) enregistrée dans ${File(dir, name).absolutePath}")
-                    break
-                }
-            }
-        } else {
-            TimingLog.log("ERREUR ($kind) enregistrée dans Download/$name")
+        // Écriture dans le plus d'emplacements possible, pour qu'au moins un
+        // rapport survive sur les box TV (Mi Box) où MediaStore/Download public
+        // peuvent être refusés. On ne s'arrête pas au premier succès.
+        val writtenPaths = mutableListOf<String>()
+        // 1. MediaStore (Download public, visible par l'utilisateur).
+        runCatching {
+            if (writeDownload(context, name, body)) writtenPaths.add("Download/$name (MediaStore)")
         }
+        // 2. Dossier privé de l'application (toujours accessible, garanti).
+        val privateDir = File(context.filesDir, "Download").apply { if (!exists()) mkdirs() }
+        runCatching {
+            File(privateDir, name).writeText(body, Charsets.UTF_8)
+            writtenPaths.add(File(privateDir, name).absolutePath)
+        }
+        // 3. Dossiers externes de l'application.
+        val candidates = listOfNotNull(
+            context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+            context.getExternalFilesDir(null),
+            context.filesDir
+        )
+        for (dir in candidates) {
+            runCatching {
+                if (!dir.exists()) dir.mkdirs()
+                File(dir, name).writeText(body, Charsets.UTF_8)
+                writtenPaths.add(File(dir, name).absolutePath)
+            }
+        }
+        // 4. Logcat : toujours disponible, même si aucun fichier n'a pu être écrit.
         runCatching { Log.e(TAG, "$kind · $name\n$body") }
-        TimingLog.log("ERREUR ($kind) enregistrée dans $name")
+        val summary = if (writtenPaths.isEmpty()) "AUCUN FICHIER ÉCRIT" else writtenPaths.joinToString(" ; ")
+        TimingLog.log("ERREUR ($kind) enregistrée dans $name :: $summary")
+        writtenPaths.forEach { TimingLog.log("ERREUR ($kind) chemin: $it") }
     }
 
     /**

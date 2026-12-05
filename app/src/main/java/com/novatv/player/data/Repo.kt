@@ -27,10 +27,12 @@ class Repo(context: Context) {
     init {
         // Les caches de catégories écrits par une version qui interrompait sa
         // pagination contiennent des listes tronquées : on les jette une fois.
-        runCatching { store.migrateCategoryCache() }
-        // Favoris, historique, noms de chaînes et catégories masquées passent
-        // sous l'IPTV active : les sources ne partagent plus ces listes.
-        runCatching { store.migrateScopedContent() }
+        // Ces migrations lisent le disque : on les déplace hors du fil principal
+        // pour ne pas bloquer (ni planter) le démarrage sur les box TV.
+        Thread {
+            runCatching { store.migrateCategoryCache() }
+            runCatching { store.migrateScopedContent() }
+        }.apply { isDaemon = true; name = "novatv-migrate" }.start()
     }
 
     /**
