@@ -52,6 +52,7 @@ class VodDetailActivity : AppCompatActivity() {
         ) {
             runOnUiThread {
                 updateDownloadButton()
+                updatePlayButton()
                 // À la fin d'un téléchargement, proposer la lecture ou la suppression.
                 val current = item ?: return@runOnUiThread
                 val target = targetEpisode(details)
@@ -80,7 +81,10 @@ class VodDetailActivity : AppCompatActivity() {
             manager: androidx.media3.exoplayer.offline.DownloadManager,
             download: Download
         ) {
-            runOnUiThread { updateDownloadButton() }
+            runOnUiThread {
+                updateDownloadButton()
+                updatePlayButton()
+            }
         }
     }
 
@@ -254,12 +258,15 @@ class VodDetailActivity : AppCompatActivity() {
     private fun updatePlayButton(info: VodDetails? = details) {
         val current = item ?: return
         val target = targetEpisode(info)
+        // Titre déjà téléchargé : la lecture se fait depuis le disque, sans réseau.
+        val offline = offlineDownload(target?.id ?: current.id) != null
         val resume = if (target != null) {
             repo.store.vodPosition(target.id)
         } else {
             repo.store.vodPosition(current.id)
         }
         binding.btnPlay.text = when {
+            offline -> "Lire hors ligne"
             target != null && resume > 20_000L ->
                 getString(R.string.resume_episode, target.season, target.number)
             target != null ->
@@ -269,6 +276,10 @@ class VodDetailActivity : AppCompatActivity() {
         }
     }
 
+    /** Téléchargement terminé du film ou de l'épisode visé (lecture hors-ligne). */
+    private fun offlineDownload(id: String): Download? =
+        OfflineDownloads.getDownload(this, id)?.takeIf { it.state == Download.STATE_COMPLETED }
+
     /** Met à jour le libellé du bouton de téléchargement selon l'état. */
     private fun updateDownloadButton() {
         val current = item ?: return
@@ -276,7 +287,7 @@ class VodDetailActivity : AppCompatActivity() {
         val id = target?.id ?: current.id
         val download = OfflineDownloads.getDownload(this, id)
         binding.btnDownload.text = when {
-            download?.state == Download.STATE_COMPLETED -> "Téléchargé"
+            download?.state == Download.STATE_COMPLETED -> "Supprimer"
             download != null &&
                 (download.state == Download.STATE_DOWNLOADING ||
                     download.state == Download.STATE_QUEUED) -> {
@@ -364,7 +375,9 @@ class VodDetailActivity : AppCompatActivity() {
         val current = item ?: return
         repo.store.addVodRecent(current)
         lifecycleScope.launch {
-            val url = repo.vodUrl(current).ifBlank { details?.url.orEmpty() }
+            // Téléchargé : on joue depuis le disque, sans demander de lien au portail.
+            val url = offlineDownload(current.id)?.request?.uri?.toString()
+                ?: repo.vodUrl(current).ifBlank { details?.url.orEmpty() }
             if (url.isBlank()) {
                 Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT)
                     .show()
@@ -428,9 +441,12 @@ class VodDetailActivity : AppCompatActivity() {
         updatePlayButton()
         val base = item?.name.orEmpty()
         lifecycleScope.launch {
-            binding.loading.visibility = View.VISIBLE
-            val url = repo.episodeUrl(episode)
-            val follow = nextEpisode(episode)
+            // Téléchargé : on joue depuis le disque, sans demander de lien au portail.
+            val downloaded = offlineDownload(episode.id)
+            if (downloaded == null) binding.loading.visibility = View.VISIBLE
+            val url = downloaded?.request?.uri?.toString() ?: repo.episodeUrl(episode)
+            // Pas de réseau : l'épisode suivant n'est proposé que s'il est téléchargé.
+            val follow = if (downloaded == null) nextEpisode(episode) else null
             binding.loading.visibility = View.GONE
             if (url.isBlank()) {
                 Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT)
