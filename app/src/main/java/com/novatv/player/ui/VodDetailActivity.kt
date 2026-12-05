@@ -235,6 +235,16 @@ class VodDetailActivity : AppCompatActivity() {
         }
     }
 
+    /** Téléchargement représentatif du titre (film ou série) pour la lecture hors-ligne. */
+    private fun representativeDownload(): Download? {
+        val current = item ?: return null
+        return if (current.kind == VodItem.KIND_SERIES) {
+            OfflineDownloads.getDownloadForItem(this, current)
+        } else {
+            OfflineDownloads.getDownload(this, current.id)
+        }
+    }
+
     /** Épisode visé par « Regarder » : le dernier lancé, sinon le premier. */
     private fun targetEpisode(info: VodDetails?): VodEpisode? {
         val flat = info?.seasons.orEmpty().flatMap { it.episodes }
@@ -255,7 +265,9 @@ class VodDetailActivity : AppCompatActivity() {
         val current = item ?: return
         val target = targetEpisode(info)
         // Titre déjà téléchargé : la lecture se fait depuis le disque, sans réseau.
-        val offline = offlineDownload(target?.id ?: current.id) != null
+        val offlineId = target?.id ?: representativeDownload()?.request?.id ?: current.id
+        val offline = offlineDownload(offlineId) != null ||
+            (target == null && representativeDownload()?.state == Download.STATE_COMPLETED)
         val resume = if (target != null) {
             repo.store.vodPosition(target.id)
         } else {
@@ -280,8 +292,11 @@ class VodDetailActivity : AppCompatActivity() {
     private fun updateDownloadButton() {
         val current = item ?: return
         val target = targetEpisode(details)
-        val id = target?.id ?: current.id
-        val download = OfflineDownloads.getDownload(this, id)
+        val download = if (target != null) {
+            OfflineDownloads.getDownload(this, target.id)
+        } else {
+            representativeDownload()
+        }
         binding.btnDownload.text = when {
             download?.state == Download.STATE_COMPLETED -> "Supprimer"
             download != null &&
@@ -306,8 +321,9 @@ class VodDetailActivity : AppCompatActivity() {
     private fun downloadTarget() {
         val current = item ?: return
         val target = targetEpisode(details)
-        val id = target?.id ?: current.id
+        val id = target?.id ?: representativeDownload()?.request?.id ?: current.id
         val existing = OfflineDownloads.getDownload(this, id)
+            ?: if (target == null) representativeDownload() else null
         // Arrêter un téléchargement en cours.
         if (existing != null &&
             (existing.state == Download.STATE_DOWNLOADING ||
@@ -380,6 +396,33 @@ class VodDetailActivity : AppCompatActivity() {
 
     private fun playMain() {
         val info = details
+        val current = item ?: return
+        // Série téléchargée ouverte depuis l'écran « Téléchargements » (ou hors
+        // ligne) : on joue directement l'épisode disponible sur le disque, sans
+        // dépendre des saisons du portail.
+        if (current.kind == VodItem.KIND_SERIES &&
+            (info == null || info.seasons.isEmpty())
+        ) {
+            val download = representativeDownload()
+            if (download != null && download.state == Download.STATE_COMPLETED) {
+                val label = OfflineDownloads.episodeLabel(this, download.request.id)
+                val title = if (label.isNotBlank()) {
+                    "${current.name} · $label"
+                } else {
+                    current.name.orEmpty()
+                }
+                repo.store.addVodRecent(current)
+                startActivity(
+                    Intent(this, PlayerActivity::class.java)
+                        .putExtra(PlayerActivity.EXTRA_URL, download.request.uri.toString())
+                        .putExtra(PlayerActivity.EXTRA_TITLE, title)
+                        .putExtra(PlayerActivity.EXTRA_VOD_ID, download.request.id)
+                        .putExtra(PlayerActivity.EXTRA_SERIES_ID, current.id)
+                        .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(download.request.id))
+                )
+                return
+            }
+        }
         if (info != null && info.seasons.isNotEmpty()) {
             val target = targetEpisode(info)
             if (target != null) {
@@ -389,7 +432,6 @@ class VodDetailActivity : AppCompatActivity() {
             }
             return
         }
-        val current = item ?: return
         repo.store.addVodRecent(current)
         lifecycleScope.launch {
             // Téléchargé : on joue depuis le disque, sans demander de lien au portail.

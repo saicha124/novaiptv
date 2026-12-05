@@ -1,7 +1,7 @@
 {
-  "versionCode": 171,
-  "versionName": "2.13.73",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.73.apk",
-  "changelog": "2.13.73 : après l'import d'une liste IPTV (JSON/TXT), proposition de charger et mettre à jour les chaînes TV des listes importées.",
-  "sha256": "abaae6b25cb0d8c9aff0684e2f33ea20ce4fc043bbe407a2ecc274b993a062ca"
+  "versionCode": 172,
+  "versionName": "2.13.74",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.74.apk",
+  "changelog": "2.13.74 : l'écran « Téléchargements » du menu montre films et séries téléchargés, permet de les lancer hors ligne (y compris les séries) et de les supprimer.",
+  "sha256": "f327a8acb15fd89e35b3b8af37f240f153ac8e8b5574502e9d73aab3df7e9734"
 }
