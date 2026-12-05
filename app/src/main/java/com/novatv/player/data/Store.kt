@@ -1579,11 +1579,11 @@ class Store(context: Context) {
      * qui ont pu y laisser des listes tronquées resservies comme des catégories entières.
      */
     fun migrateCategoryCache() {
-        if (int("categoryCacheEpoch", 0) >= 3) return
+        if (int("categoryCacheEpoch", 0) >= 4) return
         dir.listFiles()?.forEach { file ->
             if (file.name.startsWith("vodcat_")) runCatching { file.delete() }
         }
-        putInt("categoryCacheEpoch", 3)
+        putInt("categoryCacheEpoch", 4)
     }
 
     /** Le cache disque ne doit jamais ressortir de titre adulte quand l'option est active. */
