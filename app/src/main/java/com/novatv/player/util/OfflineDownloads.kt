@@ -289,6 +289,26 @@ object OfflineDownloads {
         })
     }
 
+    /**
+     * Reprend les téléchargements interrompus par l'arrêt de l'application.
+     *
+     * Le service de téléchargement ne redémarre pas tout seul après la fin du
+     * processus : les téléchargements restent alors bloqués en file. Démarrer le
+     * service suffit à les reprendre (ceux arrêtés volontairement, dont le
+     * `stopReason` n'est pas nul, restent arrêtés).
+     */
+    fun resumePending(context: Context) {
+        val appContext = context.applicationContext
+        val pending = runCatching {
+            allDownloads(appContext).any {
+                it.stopReason == Download.STOP_REASON_NONE &&
+                    (it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED)
+            }
+        }.getOrDefault(false)
+        if (!pending) return
+        runCatching { DownloadService.start(appContext, NovaDownloadService::class.java) }
+    }
+
     /** Arrête (met en pause) un téléchargement en cours sans le supprimer. */
     fun stop(context: Context, contentId: String) {
         if (contentId.isBlank()) return

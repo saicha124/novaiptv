@@ -8,6 +8,7 @@ import coil.ImageLoader
 import com.novatv.player.data.Repo
 import com.novatv.player.remote.RemoteServer
 import com.novatv.player.util.CrashLog
+import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Screen
 import com.novatv.player.util.TimingLog
 
@@ -57,6 +58,10 @@ class App : Application() {
 
             override fun onActivityStarted(activity: Activity) {
                 started += 1
+                // Premier écran affiché : reprend les téléchargements laissés
+                // en attente par l'arrêt de l'application (le service ne
+                // redémarre pas tout seul avec le processus).
+                if (started == 1) OfflineDownloads.resumePending(this@App)
             }
 
             override fun onActivityStopped(activity: Activity) {
