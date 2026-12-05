@@ -11,6 +11,10 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_marginLeft="@dimen/overscan_left"
+        android:layout_marginTop="@dimen/overscan_top"
+        android:layout_marginRight="@dimen/overscan_right"
+        android:layout_marginBottom="@dimen/overscan_bottom"
         android:orientation="horizontal">
 
         <ScrollView

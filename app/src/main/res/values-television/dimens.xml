@@ -9,7 +9,7 @@
     <dimen name="rail_brand_pad">11dp</dimen>
     <dimen name="rail_item_height">58dp</dimen>
     <dimen name="rail_item_gap">4dp</dimen>
-    <dimen name="rail_icon">22dp</dimen>
+    <dimen name="rail_icon">26dp</dimen>
     <dimen name="rail_icon_gap">0dp</dimen>
     <dimen name="rail_divider_top">12dp</dimen>
     <dimen name="rail_divider_bottom">10dp</dimen>
@@ -52,4 +52,10 @@
     <!-- Aperçu de la chaîne survolée dans l'onglet TV. -->
     <dimen name="preview_width">400dp</dimen>
     <dimen name="preview_video_height">225dp</dimen>
+
+    <!-- Marge de sécurité overscan (5 % du cadre 960x540, ~48/27 dp). -->
+    <dimen name="overscan_left">48dp</dimen>
+    <dimen name="overscan_top">27dp</dimen>
+    <dimen name="overscan_right">48dp</dimen>
+    <dimen name="overscan_bottom">27dp</dimen>
 </resources>

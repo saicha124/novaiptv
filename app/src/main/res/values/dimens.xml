@@ -48,4 +48,10 @@
     <!-- Aperçu de la chaîne survolée dans l'onglet TV. -->
     <dimen name="preview_width">260dp</dimen>
     <dimen name="preview_video_height">146dp</dimen>
+
+    <!-- Marge de sécurité overscan (0 sur téléphone). -->
+    <dimen name="overscan_left">0dp</dimen>
+    <dimen name="overscan_top">0dp</dimen>
+    <dimen name="overscan_right">0dp</dimen>
+    <dimen name="overscan_bottom">0dp</dimen>
 </resources>
