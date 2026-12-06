@@ -9,6 +9,7 @@ import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import okhttp3.Call
 import okhttp3.Request
 import kotlin.concurrent.thread
 
@@ -45,6 +46,8 @@ object LiveDvr {
     private var writerThread: Thread? = null
     @Volatile
     private var acceptThread: Thread? = null
+    @Volatile
+    private var currentCall: Call? = null
 
     val isActive: Boolean get() = running
     val writePosBytes: Long get() = writePos
@@ -57,8 +60,46 @@ object LiveDvr {
         val client = repo.mediaClient()
         val delay = delaySec.coerceIn(30, 300)
         delayBytes = delay * BYTES_PER_SEC
-        capacity = ((delay + MARGIN_SEC) * BYTES_PER_SEC).toInt()
-        val buf = ByteArray(capacity)
+        // Budget mémoire pour le tampon DVR : on borne la taille à la mémoire
+        // réelle de l'appareil, comme pour la réserve ExoPlayer, afin d'éviter
+        // les OOM lors du zapping de chaînes. Le retard demandé (delayBytes)
+        // doit toujours tenir dans le tampon, on ne le réduit donc jamais.
+        val lowEnd = (context.applicationContext as? App)?.repo?.store?.let {
+            it.lowEndMode || it.ecoMode
+        } ?: false
+        val divisor = if (lowEnd) 4L else 3L
+        val wantedCapacity = (delay + MARGIN_SEC) * BYTES_PER_SEC
+        val heapBudget = (Runtime.getRuntime().maxMemory() / divisor)
+            .coerceAtLeast(delayBytes)
+        val boundedCapacity = minOf(wantedCapacity, heapBudget)
+            .coerceAtLeast(delayBytes)
+        // Allocation défensive : si même la taille bornée échoue, on réduit
+        // progressivement (sans jamais descendre sous delayBytes).
+        var cap = boundedCapacity
+        var buf: ByteArray? = null
+        var lastCap = -1L
+        while (cap >= delayBytes && cap != lastCap) {
+            lastCap = cap
+            try {
+                buf = ByteArray(cap.toInt())
+                break
+            } catch (e: OutOfMemoryError) {
+                TimingLog.log("dvr: OOM à ${cap / (1024 * 1024)} Mo · réduction")
+                cap = (cap * 3 / 4).coerceAtLeast(delayBytes)
+            }
+        }
+        if (buf == null) {
+            // Dernier recours : allocation exacte du retard.
+            try {
+                buf = ByteArray(delayBytes.toInt())
+                cap = delayBytes
+            } catch (e: OutOfMemoryError) {
+                running = false
+                TimingLog.log("dvr: impossible d'allouer le tampon · ${e.message}")
+                return ""
+            }
+        }
+        capacity = cap.toInt()
         buffer = buf
         writePos = 0L
         finished = false
@@ -94,12 +135,19 @@ object LiveDvr {
 
     fun stop() {
         running = false
+        runCatching { currentCall?.cancel() }
+        currentCall = null
         runCatching { server?.close() }
-        server = null
+        // On attend la fin des fils avant de libérer le tampon, pour qu'aucun
+        // gros tableau ne reste référencé lors de la prochaine allocation (évite
+        // les OOM lors du zapping de chaînes).
         writerThread?.interrupt()
         acceptThread?.interrupt()
+        runCatching { writerThread?.join(2000) }
+        runCatching { acceptThread?.join(2000) }
         writerThread = null
         acceptThread = null
+        server = null
         buffer = null
         writePos = 0L
         finished = false
@@ -109,7 +157,9 @@ object LiveDvr {
     private fun writerLoop(client: okhttp3.OkHttpClient, sourceUrl: String, buf: ByteArray, cap: Int) {
         try {
             val request = Request.Builder().url(sourceUrl).build()
-            client.newCall(request).execute().use { response ->
+            val call = client.newCall(request)
+            currentCall = call
+            call.execute().use { response ->
                 if (!response.isSuccessful) {
                     downloadError = "HTTP ${response.code}"
                     finished = true
@@ -146,6 +196,8 @@ object LiveDvr {
         } catch (e: Exception) {
             if (running) downloadError = e.message
             finished = true
+        } finally {
+            currentCall = null
         }
         TimingLog.log("dvr: écriture terminée · ${writePos / (1024 * 1024)} Mo" +
             (downloadError?.let { " · erreur=$it" } ?: ""))
@@ -235,7 +287,7 @@ object LiveDvr {
                 }
             }
             if (rangeStart != null) {
-                while (running && !finished && rangeStart!! >= writePos) {
+                while (running && !finished && rangeStart >= writePos) {
                     Thread.sleep(50)
                     waited += 50
                     if (waited > FIRST_FRAME_WAIT_MS) break

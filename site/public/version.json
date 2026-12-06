@@ -1,8 +1,8 @@
 {
-  "versionCode": 209,
-  "versionName": "2.13.111",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.111.apk",
-  "changelog": "2.13.111 : le tampon local (DVR) s'applique aussi aux chaînes TV en direct (flux HTTP non-HLS), pour la même protection contre les coupures que les films et les séries.",
-  "sha256": "1bfb217f5f6ac61ef08492eb5abd7f8aca349e9d0eb738d7aeb589bfc179de6e",
-  "size": 7221990
+  "versionCode": 210,
+  "versionName": "2.13.112",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.112.apk",
+  "changelog": "2.13.112 : le tampon DVR est borné à la mémoire disponible de l'appareil (évite les OOM lors du zapping de chaînes) ; annulation propre du téléchargement précédent et libération du tampon avant nouvelle allocation ; repli direct si la source se termine avant la cible de rechargement.",
+  "sha256": "67f7ba3e29ddec1fa26f6b09255f04efa6665c12463fb5a50c71d85f72c6616e",
+  "size": 7223561
 }

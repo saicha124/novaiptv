@@ -1070,10 +1070,20 @@ class PlayerActivity : AppCompatActivity() {
         binding.preloadBar.progress = pct
         binding.preloadText.text = "Chargement du tampon… $pct %"
         if (wp >= dvrRebufferTarget || LiveDvr.isFinished) {
-            // Assez de données (ou source terminée) : on relit depuis le tampon.
             dvrRebuffering = false
             binding.buffering.visibility = View.GONE
             pendingSeek = dvrRebufferSeekMs
+            if (LiveDvr.isFinished && wp < dvrRebufferTarget) {
+                // Source terminée avant la cible : repli en lecture directe.
+                TimingLog.log("dvr: source terminée avant la cible (${wp / (1024 * 1024)} Mo), repli direct")
+                dvrDisabled = true
+                dvrFallbackInProgress = true
+                LiveDvr.stop()
+                dvrSourceUrl = ""
+                dvrLocalUrl = ""
+                handler.postDelayed({ playUrl(currentUrl) }, 300L)
+                return
+            }
             TimingLog.log("dvr: tampon prêt (${wp / (1024 * 1024)} Mo), reprise")
             playUrl(currentUrl)
             return
