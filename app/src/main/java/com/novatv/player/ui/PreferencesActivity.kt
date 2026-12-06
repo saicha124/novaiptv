@@ -163,12 +163,31 @@ class PreferencesActivity : AppCompatActivity() {
         // -------------------------------------------------- Lecture vidéo
         section("▶️", "Lecture vidéo")
         val buffers = arrayOf("30 s", "60 s", "90 s", "120 s")
-        valueRow("⏱", "Buffer anti-coupure", buffers[store.bufferLevel.coerceIn(0, 3)]) { index ->
+        valueRow("⏱", "Buffer anti-coupure", buffers[store.bufferLevel.coerceIn(0, 3)], "Retard avant la première image pour absorber les coupures") { index ->
             choose("Tampon anti-coupure", buffers, store.bufferLevel.coerceIn(0, 3)) { pick ->
                 store.bufferLevel = pick
                 toast("Appliqué à la prochaine lecture")
                 render(index)
             }
+        }
+        actionRow("ℹ️", "Comprendre le tampon de sécurité", "Pourquoi l'écran affiche un chargement au démarrage") {
+            AlertDialog.Builder(this)
+                .setTitle("Tampon de sécurité")
+                .setMessage(
+                    "Au démarrage d'un direct ou d'un film, NovaTV remplit d'abord un tampon " +
+                        "de sécurité (la réserve choisie : 30, 60, 90 ou 120 s). Pendant ce temps " +
+                        "la barre de progression s'affiche : c'est normal, la lecture commence " +
+                        "dès que la réserve est prête. Ce retard protège contre les coupures : si " +
+                        "le réseau se coupe, le lecteur continue avec ce qui est déjà en tampon.\n\n" +
+                        "Vous pouvez ignorer l'attente avec « Lire maintenant » ; la protection " +
+                        "sera désactivée pour cette lecture."
+                )
+                .setPositiveButton("OK", null)
+                .show()
+        }
+        switchRow("⏭", "Ignorer l'attente du tampon", "Lecture directe sans tampon de sécurité", store.skipBufferWait) { on ->
+            store.skipBufferWait = on
+            toast(if (on) "Tampon désactivé pour les prochaines lectures" else "Tampon réactivé")
         }
         valueRow("🎞", "Qualité vidéo", videoQualityLabel(store.videoQuality)) { index ->
             choose(

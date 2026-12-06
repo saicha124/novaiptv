@@ -1,8 +1,8 @@
 {
-  "versionCode": 211,
-  "versionName": "2.13.113",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.113.apk",
-  "changelog": "2.13.113 : barre de progression du remplissage initial du tampon DVR (live et films) pour expliquer l'attente au lancement ; masquage dès la première image.",
-  "sha256": "3676d888acd9aff764518795bfdfa0995f25a789d1b8508a29b72cf7eb2105ed",
-  "size": 7224507
+  "versionCode": 212,
+  "versionName": "2.13.114",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.114.apk",
+  "changelog": "2.13.114 : correction de la boucle DVR→416→direct (dvrFailedUrl, désactivation par flux), désarmement du chien de garde jusqu'à la première image après remplissage, réserve DVR dynamique selon le réglage utilisateur, barre de progression initiale avec ETA/débit, bouton « Lire maintenant », repli automatique après 15 s sans progrès, préférence « Ignorer l'attente du tampon », accessibilité.",
+  "sha256": "1e6196958e3c8659cbaa8f43ca98f17c79dde7e2e7bf7aa954dc6c653be045d9",
+  "size": 7227576
 }

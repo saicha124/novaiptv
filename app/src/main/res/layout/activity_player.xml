@@ -49,6 +49,17 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:textColor="@color/textDim"
+            android:textSize="13sp"
+            android:accessibilityLiveRegion="polite" />
+
+        <Button
+            android:id="@+id/skipBufferButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="@color/accent"
+            android:text="Lire maintenant"
+            android:textColor="@android:color/white"
             android:textSize="13sp" />
     </LinearLayout>
 

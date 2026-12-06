@@ -117,8 +117,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val POSITION_SAVE_MS = 15_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
-        /** Retard DVR appliqué aux films/séries (secondes). */
-        private const val DVR_DELAY_SEC = 90
+        /** Retard DVR par défaut (secondes) si la réserve n'est pas encore connue. */
+        private const val DVR_DELAY_SEC_DEFAULT = 90
     }
 
     private lateinit var binding: ActivityPlayerBinding
@@ -215,15 +215,28 @@ class PlayerActivity : AppCompatActivity() {
     private var dvrSourceUrl = ""
     /** URL locale du tampon DVR (http://127.0.0.1:port/). */
     private var dvrLocalUrl = ""
-    /** Désactive le DVR pour cette lecture après un échec du proxy local. */
-    private var dvrDisabled = false
-    private var dvrFallbackInProgress = false
+    /** URL du flux qui a échoué en DVR : tant qu'on rejoue ce même URL, le
+     *  DVR reste désactivé (url == dvrFailedUrl) pour éviter la boucle. */
+    private var dvrFailedUrl = ""
+    /** Le tampon initial a été rempli mais la première image n'est pas encore
+     *  rendue : on garde le chien de garde anti-gel désarmé pendant ce temps.
+     *  La date limite évite de rester bloqué si la première image n'arrive jamais. */
+    private var dvrAwaitingFirstFrame = false
+    private var dvrAwaitingFirstFrameDeadline = 0L
     private var dvrRebuffering = false
     private var dvrRebufferTarget = 0L
     private var dvrRebufferSeekMs = 0L
     /** Chargement initial du tampon DVR (retard de DVR_DELAY_SEC) : barre de
      *  progression affichée pour expliquer l'attente à l'utilisateur. */
     private var dvrInitialBuffering = false
+    /** Retard DVR réellement utilisé pour cette lecture (réserve configurée par
+     *  l'utilisateur, éventuellement relevée en heures chargées). */
+    private var DVR_DELAY_SEC: Int = DVR_DELAY_SEC_DEFAULT
+    /** Suivi du débit de remplissage du tampon DVR pour l'ETA. */
+    private var dvrLastPollWritePos: Long = 0L
+    private var dvrLastPollTime: Long = 0L
+    private var dvrPollRateBps: Long = 0L
+    private var dvrNoProgressSince: Long = 0L
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -243,6 +256,16 @@ class PlayerActivity : AppCompatActivity() {
             if (dvrRebuffering || dvrInitialBuffering) {
                 handler.postDelayed(this, WATCH_MS)
                 return
+            }
+            if (dvrAwaitingFirstFrame) {
+                if (System.currentTimeMillis() < dvrAwaitingFirstFrameDeadline) {
+                    handler.postDelayed(this, WATCH_MS)
+                    return
+                }
+                // Délai expiré sans première image : on laisse le chien de garde
+                // reprendre la main pour éviter de rester bloqué.
+                dvrAwaitingFirstFrame = false
+                dvrAwaitingFirstFrameDeadline = 0L
             }
             val exo = player
             if (exo == null) {
@@ -482,6 +505,7 @@ class PlayerActivity : AppCompatActivity() {
         setupQuickMenu()
         setupSeekBar()
         registerPlayerReceiver()
+        binding.skipBufferButton.setOnClickListener { skipBufferWait() }
 
         nextUrl = intent.getStringExtra(EXTRA_NEXT_URL).orEmpty()
         nextTitle = intent.getStringExtra(EXTRA_NEXT_TITLE).orEmpty()
@@ -634,8 +658,6 @@ class PlayerActivity : AppCompatActivity() {
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
         // vite, quitte à repasser par un court temps de chargement.
         val lowLatency = repo.store.livePriority == "low"
-        val reserveSec = plan.appliedSec
-        val wantedReserveSec = plan.wantedSec
         val startReserveSec = plan.startSec
         val maxReserveSec = plan.maxSec
         val maxBytes = plan.budgetBytes
@@ -832,7 +854,11 @@ class PlayerActivity : AppCompatActivity() {
                     binding.errorText.visibility = View.GONE
                     binding.buffering.visibility = View.VISIBLE
                     binding.preloadBar.progress = 0
-                    binding.preloadText.text = "Chargement du tampon… 0 %"
+                    binding.preloadText.text = "Rechargement du tampon de sécurité… 0 %"
+                    dvrLastPollWritePos = 0L
+                    dvrLastPollTime = 0L
+                    dvrPollRateBps = 0L
+                    dvrNoProgressSince = 0L
                     TimingLog.log("dvr: 416, rechargement du tampon depuis ${posMs / 1000}s")
                     handler.removeCallbacks(reconnectNow)
                     startDvrRebufferPoll()
@@ -879,6 +905,8 @@ class PlayerActivity : AppCompatActivity() {
                     handler.removeCallbacks(dvrInitialRunnable)
                     binding.buffering.visibility = View.GONE
                 }
+                dvrAwaitingFirstFrame = false
+                dvrAwaitingFirstFrameDeadline = 0L
                 if (!firstFrameLogged && playStartedAt > 0L) {
                     firstFrameLogged = true
                     val video = player?.videoFormat
@@ -1065,6 +1093,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!dvrInitialBuffering) return
         if (!LiveDvr.isActive) {
             dvrInitialBuffering = false
+            dvrAwaitingFirstFrame = false
             binding.buffering.visibility = View.GONE
             return
         }
@@ -1073,20 +1102,63 @@ class PlayerActivity : AppCompatActivity() {
         val pct = if (target > 0L) {
             ((wp * 100L) / target).toInt().coerceIn(0, 100)
         } else 0
+        // Débit de remplissage observé + ETA.
+        val now = System.currentTimeMillis()
+        if (dvrLastPollTime > 0L && now > dvrLastPollTime) {
+            val db = wp - dvrLastPollWritePos
+            if (db > 0L) {
+                dvrPollRateBps = (db * 1000L) / (now - dvrLastPollTime)
+            }
+        }
+        // Suivi d'un blocage : si aucun octet n'arrive pendant 15 s, on
+        // abandonne le tampon et on passe en lecture directe.
+        if (dvrLastPollTime > 0L && wp <= dvrLastPollWritePos) {
+            if (dvrNoProgressSince == 0L) dvrNoProgressSince = now
+        } else {
+            dvrNoProgressSince = 0L
+        }
+        dvrLastPollWritePos = wp
+        dvrLastPollTime = now
+        val etaSec = if (dvrPollRateBps > 0L && wp < target) {
+            ((target - wp) / dvrPollRateBps).toInt().coerceAtLeast(0)
+        } else 0
+        val rateMo = dvrPollRateBps / (1024L * 1024L)
         binding.preloadBar.progress = pct
-        binding.preloadText.text = "Chargement du tampon… $pct % (${DVR_DELAY_SEC} s)"
+        binding.preloadText.text = buildString {
+            append("Remplissage du tampon de sécurité… $pct %")
+            if (etaSec > 0) append(" · encore ~${etaSec} s")
+            append("\n(${DVR_DELAY_SEC} s de réserve — protège contre les coupures")
+            if (rateMo > 0) append(" · ${rateMo} Mo/s")
+            append(")")
+        }
+        binding.preloadText.contentDescription =
+            "Remplissage du tampon de sécurité $pct pour cent, ${DVR_DELAY_SEC} secondes de réserve"
+        if (dvrNoProgressSince > 0L && now - dvrNoProgressSince >= 15_000L) {
+            dvrInitialBuffering = false
+            binding.buffering.visibility = View.GONE
+            TimingLog.log("dvr: aucun progrès pendant 15 s, repli direct")
+            dvrFailedUrl = if (dvrSourceUrl.isNotBlank()) dvrSourceUrl else currentUrl
+            val fallbackUrl = dvrFailedUrl
+            dvrAwaitingFirstFrame = false
+            LiveDvr.stop()
+            dvrSourceUrl = ""
+            dvrLocalUrl = ""
+            handler.postDelayed({ if (fallbackUrl.isNotBlank()) playUrl(fallbackUrl) }, 300L)
+            return
+        }
         if (wp >= target || LiveDvr.isFinished) {
             dvrInitialBuffering = false
             binding.buffering.visibility = View.GONE
             if (LiveDvr.isFinished && wp < target) {
                 // Source terminée avant la réserve : repli en lecture directe.
                 TimingLog.log("dvr: source terminée avant la réserve initiale (${wp / (1024 * 1024)} Mo), repli direct")
-                dvrDisabled = true
-                dvrFallbackInProgress = true
+                dvrFailedUrl = if (dvrSourceUrl.isNotBlank()) dvrSourceUrl else currentUrl
+                val fallbackUrl2 = dvrFailedUrl
+                dvrAwaitingFirstFrame = false
                 LiveDvr.stop()
                 dvrSourceUrl = ""
                 dvrLocalUrl = ""
-                handler.postDelayed({ playUrl(currentUrl) }, 300L)
+                handler.postDelayed({ if (fallbackUrl2.isNotBlank()) playUrl(fallbackUrl2) }, 300L)
                 return
             }
             TimingLog.log("dvr: tampon initial prêt (${wp / (1024 * 1024)} Mo)")
@@ -1105,20 +1177,39 @@ class PlayerActivity : AppCompatActivity() {
         if (!LiveDvr.isActive) {
             // Tampon arrêté : on abandonne et on repasse en direct.
             dvrRebuffering = false
-            dvrDisabled = true
+            dvrFailedUrl = if (dvrSourceUrl.isNotBlank()) dvrSourceUrl else currentUrl
+            val fallbackUrl = dvrFailedUrl
+            dvrAwaitingFirstFrame = false
             LiveDvr.stop()
             dvrSourceUrl = ""
             dvrLocalUrl = ""
             binding.buffering.visibility = View.GONE
-            handler.postDelayed({ playUrl(currentUrl) }, 300L)
+            handler.postDelayed({ if (fallbackUrl.isNotBlank()) playUrl(fallbackUrl) }, 300L)
             return
         }
         val wp = LiveDvr.writePosBytes
         val pct = if (dvrRebufferTarget > 0L) {
             ((wp * 100L) / dvrRebufferTarget).toInt().coerceIn(0, 100)
         } else 0
+        val now = System.currentTimeMillis()
+        if (dvrLastPollTime > 0L && now > dvrLastPollTime) {
+            val db = wp - dvrLastPollWritePos
+            if (db > 0L) dvrPollRateBps = (db * 1000L) / (now - dvrLastPollTime)
+        }
+        dvrLastPollWritePos = wp
+        dvrLastPollTime = now
+        val etaSec = if (dvrPollRateBps > 0L && wp < dvrRebufferTarget) {
+            ((dvrRebufferTarget - wp) / dvrPollRateBps).toInt().coerceAtLeast(0)
+        } else 0
+        val rateMo = dvrPollRateBps / (1024L * 1024L)
         binding.preloadBar.progress = pct
-        binding.preloadText.text = "Chargement du tampon… $pct %"
+        binding.preloadText.text = buildString {
+            append("Rechargement du tampon de sécurité… $pct %")
+            if (etaSec > 0) append(" · encore ~${etaSec} s")
+            if (rateMo > 0) append(" · ${rateMo} Mo/s")
+        }
+        binding.preloadText.contentDescription =
+            "Rechargement du tampon de sécurité $pct pour cent"
         if (wp >= dvrRebufferTarget || LiveDvr.isFinished) {
             dvrRebuffering = false
             binding.buffering.visibility = View.GONE
@@ -1126,19 +1217,37 @@ class PlayerActivity : AppCompatActivity() {
             if (LiveDvr.isFinished && wp < dvrRebufferTarget) {
                 // Source terminée avant la cible : repli en lecture directe.
                 TimingLog.log("dvr: source terminée avant la cible (${wp / (1024 * 1024)} Mo), repli direct")
-                dvrDisabled = true
-                dvrFallbackInProgress = true
+                 dvrFailedUrl = if (dvrSourceUrl.isNotBlank()) dvrSourceUrl else currentUrl
+                 val fallbackUrl = dvrFailedUrl
+                 dvrAwaitingFirstFrame = false
                 LiveDvr.stop()
                 dvrSourceUrl = ""
                 dvrLocalUrl = ""
-                handler.postDelayed({ playUrl(currentUrl) }, 300L)
+                handler.postDelayed({ if (fallbackUrl.isNotBlank()) playUrl(fallbackUrl) }, 300L)
                 return
             }
             TimingLog.log("dvr: tampon prêt (${wp / (1024 * 1024)} Mo), reprise")
+            dvrAwaitingFirstFrame = true
+            dvrAwaitingFirstFrameDeadline = System.currentTimeMillis() + 30_000L
             playUrl(currentUrl)
             return
         }
         handler.postDelayed(dvrRebufferRunnable, 1000L)
+    }
+
+    private fun skipBufferWait() {
+        // Ne désactive le tampon que pour cette lecture : la préférence
+        // permanente (réglages) reste inchangée.
+        dvrInitialBuffering = false
+        dvrRebuffering = false
+        val target = if (currentUrl.isNotBlank()) currentUrl else dvrSourceUrl
+        dvrFailedUrl = target
+        dvrAwaitingFirstFrame = false
+        LiveDvr.stop()
+        dvrSourceUrl = ""
+        dvrLocalUrl = ""
+        binding.buffering.visibility = View.GONE
+        handler.postDelayed({ if (target.isNotBlank()) playUrl(target) }, 300L)
     }
 
     private fun httpStatus(error: Throwable): Int {
@@ -1747,7 +1856,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun playUrl(url: String) {
         handler.removeCallbacks(dvrInitialRunnable)
         dvrInitialBuffering = false
-        if (!dvrFallbackInProgress) dvrDisabled = false
+        // On ne réactive le DVR que pour un flux différent de celui qui a
+        // échoué : évite la boucle DVR → 416 → direct → DVR. L'état
+        // « désactivé » se déduit de (url == dvrFailedUrl).
         // Films et séries : on lit depuis le tampon local (DVR) pour éviter les
         // coupures ; le flux est téléchargé en continu en arrière-plan.
         var playbackUrl = url
@@ -1757,7 +1868,7 @@ class PlayerActivity : AppCompatActivity() {
         // Le tampon local (DVR) s'applique aussi aux chaînes TV en direct (flux
         // HTTP non-HLS) : même protection contre les coupures que pour les films
         // et séries, au prix du retard habituel (DVR_DELAY_SEC).
-        if (!dvrDisabled && !downloadedPlayback && !LiveDvr.isHls(url) && url.isNotBlank() &&
+        if (!repo.store.skipBufferWait && url != dvrFailedUrl && !downloadedPlayback && !LiveDvr.isHls(url) && url.isNotBlank() &&
             url.startsWith("http", ignoreCase = true)) {
             if (dvrSourceUrl == url && LiveDvr.isActive && dvrLocalUrl.isNotBlank()) {
                 playbackUrl = dvrLocalUrl
@@ -1765,11 +1876,23 @@ class PlayerActivity : AppCompatActivity() {
                 LiveDvr.stop()
                 dvrSourceUrl = ""
                 dvrLocalUrl = ""
+                // Le retard DVR suit la réserve configurée par l'utilisateur
+                // (30/60/90/120 s), relevée à 90 s minimum en heures chargées,
+                // afin que le nombre affiché corresponde au tampon réellement
+                // rempli.
+                DVR_DELAY_SEC = if (repo.store.eveningMode || isEveningHours()) {
+                    maxOf(bufferSeconds(), 90)
+                } else {
+                    bufferSeconds()
+                }.coerceIn(30, 300)
                 val local = LiveDvr.start(this, url, DVR_DELAY_SEC)
                 if (local.isNotBlank()) {
                     dvrSourceUrl = url
                     dvrLocalUrl = local
                     playbackUrl = local
+                    dvrFailedUrl = ""
+                    dvrAwaitingFirstFrame = true
+                    dvrAwaitingFirstFrameDeadline = System.currentTimeMillis() + 30_000L
                     TimingLog.log(
                         "dvr: lecture depuis le tampon local (${DVR_DELAY_SEC}s) · «$streamLabel»"
                     )
@@ -1779,7 +1902,11 @@ class PlayerActivity : AppCompatActivity() {
                     dvrInitialBuffering = true
                     binding.buffering.visibility = View.VISIBLE
                     binding.preloadBar.progress = 0
-                    binding.preloadText.text = "Chargement du tampon… 0 % (${DVR_DELAY_SEC} s)"
+                    binding.preloadText.text = "Remplissage du tampon de sécurité… 0 %\n(${DVR_DELAY_SEC} s de réserve — protège contre les coupures)"
+                    dvrLastPollWritePos = 0L
+                    dvrLastPollTime = 0L
+                    dvrPollRateBps = 0L
+                    dvrNoProgressSince = 0L
                     startDvrInitialPoll()
                 } else {
                     TimingLog.log("dvr: échec, lecture directe · «$streamLabel»")
@@ -1791,7 +1918,6 @@ class PlayerActivity : AppCompatActivity() {
             dvrSourceUrl = ""
             dvrLocalUrl = ""
         }
-        dvrFallbackInProgress = false
         currentUrl = url
         binding.errorText.visibility = View.GONE
         // Le chien de garde ne doit pas déclencher de relance pendant le
