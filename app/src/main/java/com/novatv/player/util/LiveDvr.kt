@@ -4,33 +4,21 @@ import android.content.Context
 import com.novatv.player.App
 
 import java.io.BufferedOutputStream
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URL
 import okhttp3.Request
 import kotlin.concurrent.thread
 
-/**
- * Tampon local de type DVR : télécharge un flux live en continu dans un fichier
- * circulaire et le ressert au lecteur avec un retard configurable (90 s par
- * défaut). Les données déjà lues sont écrasées par l'anneau, donc le disque
- * reste borné. Une coupure réseau n'interrompt plus la lecture : le lecteur
- * continue de lire ce qui est déjà dans le tampon pendant que le téléchargement
- * reprend.
- *
- * Limité aux flux directs (TS progressif). Les flux HLS (.m3u8) ne sont pas
- * proxifiés en v1 : ils gardent le comportement précédent.
- */
 @androidx.media3.common.util.UnstableApi
 object LiveDvr {
 
-    /** Débit estimé d'un flux HD (octets/s). */
     private const val BYTES_PER_SEC = 1_100_000L
-    /** Marge au-delà du retard, pour absorber les variations de débit. */
     private const val MARGIN_SEC = 60L
-    /** Taille des chunks lus/écrits. */
     private const val CHUNK = 64 * 1024
+    private const val FIRST_FRAME_WAIT_MS = 60_000L
 
     @Volatile
     private var running = false
@@ -48,17 +36,16 @@ object LiveDvr {
     private var downloadError: String? = null
     @Volatile
     private var delayBytes = 0L
+    @Volatile
+    private var contentType = "video/mp2t"
 
+    @Volatile
     private var writerThread: Thread? = null
+    @Volatile
     private var acceptThread: Thread? = null
 
-    /** Vrai si un DVR est actuellement actif. */
     val isActive: Boolean get() = running
 
-    /**
-     * Démarre le tampon sur [sourceUrl] avec un retard de [delaySec] secondes.
-     * Renvoie l'URL locale à donner au lecteur, ou "" en cas d'échec.
-     */
     fun start(context: Context, sourceUrl: String, delaySec: Int): String {
         if (sourceUrl.isBlank()) return ""
         stop()
@@ -67,11 +54,13 @@ object LiveDvr {
         val delay = delaySec.coerceIn(30, 300)
         delayBytes = delay * BYTES_PER_SEC
         capacity = ((delay + MARGIN_SEC) * BYTES_PER_SEC).toInt()
-        buffer = ByteArray(capacity)
+        val buf = ByteArray(capacity)
+        buffer = buf
         writePos = 0L
         finished = false
         downloadError = null
         running = true
+        contentType = "video/mp2t"
 
         val sock = ServerSocket()
         sock.reuseAddress = true
@@ -88,17 +77,16 @@ object LiveDvr {
         val localUrl = "http://127.0.0.1:$port/"
 
         writerThread = thread(name = "LiveDvr-writer", isDaemon = true) {
-            writerLoop(client, sourceUrl)
+            writerLoop(client, sourceUrl, buf, capacity)
         }
         acceptThread = thread(name = "LiveDvr-accept", isDaemon = true) {
-            acceptLoop(sock, delayBytes)
+            acceptLoop(sock)
         }
 
         TimingLog.log("dvr: démarré · retard=${delay}s · tampon=${capacity / (1024 * 1024)} Mo · url=$localUrl")
         return localUrl
     }
 
-    /** Arrête le tampon et libère les ressources. */
     fun stop() {
         running = false
         runCatching { server?.close() }
@@ -113,7 +101,7 @@ object LiveDvr {
         downloadError = null
     }
 
-    private fun writerLoop(client: okhttp3.OkHttpClient, sourceUrl: String) {
+    private fun writerLoop(client: okhttp3.OkHttpClient, sourceUrl: String, buf: ByteArray, cap: Int) {
         try {
             val request = Request.Builder().url(sourceUrl).build()
             client.newCall(request).execute().use { response ->
@@ -122,14 +110,17 @@ object LiveDvr {
                     finished = true
                     return
                 }
+                response.body?.contentType()?.toString()?.let { ct ->
+                    if (ct.isNotBlank()) contentType = ct
+                }
                 val input = response.body?.byteStream() ?: run {
                     downloadError = "corps vide"
                     finished = true
                     return
                 }
-                val buf = ByteArray(CHUNK)
+                val chunk = ByteArray(CHUNK)
                 while (running) {
-                    val n = input.read(buf)
+                    val n = input.read(chunk)
                     if (n < 0) {
                         finished = true
                         break
@@ -137,10 +128,10 @@ object LiveDvr {
                     if (n == 0) continue
                     var off = 0
                     while (off < n && running) {
-                        val pos = (writePos % capacity).toInt()
-                        val space = capacity - pos
+                        val pos = (writePos % cap).toInt()
+                        val space = cap - pos
                         val toWrite = minOf(n - off, space)
-                        System.arraycopy(buf, off, buffer!!, pos, toWrite)
+                        System.arraycopy(chunk, off, buf, pos, toWrite)
                         off += toWrite
                         writePos += toWrite
                     }
@@ -154,53 +145,156 @@ object LiveDvr {
             (downloadError?.let { " · erreur=$it" } ?: ""))
     }
 
-    private fun acceptLoop(sock: ServerSocket, delay: Long) {
+    private fun acceptLoop(sock: ServerSocket) {
         while (running && !sock.isClosed) {
             val client = runCatching { sock.accept() }.getOrNull() ?: break
             thread(name = "LiveDvr-serve", isDaemon = true) {
-                runCatching { serveClient(client, delay) }
+                runCatching { serveClient(client) }
             }
         }
     }
 
-    private fun serveClient(client: Socket, delay: Long) {
+    private data class HttpRequest(
+        val method: String,
+        val path: String,
+        val headers: Map<String, String>
+    )
+
+    private fun readRequest(input: java.io.InputStream): HttpRequest? {
+        val reader = BufferedReader(InputStreamReader(input, Charsets.US_ASCII))
+        val requestLine = runCatching { reader.readLine() }.getOrNull() ?: return null
+        if (requestLine.isNullOrBlank()) return null
+        val parts = requestLine.split(" ", limit = 3)
+        if (parts.size < 2) return null
+        val method = parts[0]
+        val path = parts[1]
+        val headers = LinkedHashMap<String, String>()
+        var count = 0
+        while (count < 256) {
+            val line = runCatching { reader.readLine() }.getOrNull() ?: break
+            if (line.isEmpty()) break
+            val idx = line.indexOf(':')
+            if (idx > 0) {
+                val key = line.substring(0, idx).trim().lowercase()
+                val value = line.substring(idx + 1).trim()
+                headers[key] = value
+            }
+            count++
+        }
+        return HttpRequest(method, path, headers)
+    }
+
+    private fun serveClient(client: Socket) {
         client.use { c ->
+            c.soTimeout = 15_000
+            val req = readRequest(c.getInputStream()) ?: return
             c.soTimeout = 0
-            val input = c.getInputStream()
-            // Lire la requête HTTP (on l'ignore, on sert tout le tampon).
-            readRequest(input)
             val out = BufferedOutputStream(c.getOutputStream())
-            val contentType = "video/mp2t"
-            val header = "HTTP/1.1 200 OK\r\n" +
-                "Content-Type: $contentType\r\n" +
-                "Cache-Control: no-store\r\n" +
-                "Connection: close\r\n\r\n"
+            val method = req.method.uppercase()
+            val rangeHeader = req.headers["range"]
+
+            var rangeStart: Long? = null
+            var rangeEnd: Long? = null
+            if (rangeHeader != null) {
+                val m = Regex("bytes=(\\d+)-(\\d*)", RegexOption.IGNORE_CASE).find(rangeHeader.trim())
+                if (m != null) {
+                    rangeStart = m.groupValues[1].toLongOrNull()
+                    val endStr = m.groupValues[2]
+                    if (endStr.isNotBlank()) rangeEnd = endStr.toLongOrNull()
+                }
+            }
+
+            var waited = 0L
+            while (running && !finished && writePos < delayBytes && rangeStart == null) {
+                Thread.sleep(200)
+                waited += 200
+                if (waited > FIRST_FRAME_WAIT_MS) break
+            }
+            if (rangeStart != null) {
+                while (running && !finished && rangeStart >= writePos) {
+                    Thread.sleep(50)
+                    waited += 50
+                    if (waited > FIRST_FRAME_WAIT_MS) break
+                }
+            }
+
+            val oldest = (writePos - capacity).coerceAtLeast(0L)
+            var start: Long = rangeStart ?: (writePos - delayBytes).coerceAtLeast(0L)
+            // Une plage demandée avant le plus vieil octet encore disponible
+            // (déjà écrasé par l'anneau) est ramenée au plus vieil octet
+            // disponible plutôt que de refuser la requête : le lecteur reprend
+            // alors au plus loin possible dans le tampon.
+            if (start < oldest) start = oldest
+            if (rangeStart != null) rangeStart = start
+
+            if (start > writePos) {
+                val h = "HTTP/1.1 416 Range Not Satisfiable\r\n" +
+                    "Content-Type: $contentType\r\n" +
+                    "Content-Range: bytes */*\r\n" +
+                    "Connection: close\r\n\r\n"
+                out.write(h.toByteArray(Charsets.US_ASCII))
+                out.flush()
+                return
+            }
+
+            if (method == "HEAD") {
+                val status = if (rangeStart != null) "206 Partial Content" else "200 OK"
+                val h = "HTTP/1.1 $status\r\n" +
+                    "Content-Type: $contentType\r\n" +
+                    "Cache-Control: no-store\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    "Connection: close\r\n\r\n"
+                out.write(h.toByteArray(Charsets.US_ASCII))
+                out.flush()
+                return
+            }
+
+            val status = if (rangeStart != null) "206 Partial Content" else "200 OK"
+            val endForHeader = if (rangeEnd != null) {
+                minOf(rangeEnd, writePos - 1).coerceAtLeast(start)
+            } else {
+                (writePos - 1).coerceAtLeast(start)
+            }
+            val header = if (rangeStart != null) {
+                "HTTP/1.1 $status\r\n" +
+                    "Content-Type: $contentType\r\n" +
+                    "Cache-Control: no-store\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    "Content-Range: bytes $start-$endForHeader/*\r\n" +
+                    "Connection: close\r\n\r\n"
+            } else {
+                "HTTP/1.1 $status\r\n" +
+                    "Content-Type: $contentType\r\n" +
+                    "Cache-Control: no-store\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    "Connection: close\r\n\r\n"
+            }
             out.write(header.toByteArray(Charsets.US_ASCII))
             out.flush()
 
-            // Attendre que le tampon ait accumulé le retard demandé.
-            var waited = 0L
-            while (running && writePos < delay && !finished) {
-                Thread.sleep(200)
-                waited += 200
-                if (waited > 60_000L) break
-            }
-
-            // Point de départ avec retard.
-            var readPos = (writePos - delay).coerceAtLeast(0L)
+            var readPos = start
             while (running) {
-                // Attendre des données disponibles.
+                val oldestNow = (writePos - capacity).coerceAtLeast(0L)
+                if (readPos < oldestNow) {
+                    readPos = oldestNow
+                    TimingLog.log("dvr: lecteur rattrapé par l'anneau · saut en avant")
+                }
                 while (running && readPos >= writePos && !finished) {
                     Thread.sleep(50)
                 }
                 if (!running) break
-                val available = (writePos - readPos).toInt().coerceAtMost(CHUNK)
+                var available = (writePos - readPos).coerceAtLeast(0L).toInt().coerceAtMost(CHUNK)
                 if (available <= 0) {
                     if (finished) break
                     continue
                 }
-                var off = 0
+                if (rangeEnd != null) {
+                    val remaining = (rangeEnd - readPos + 1)
+                    if (remaining <= 0) break
+                    available = available.coerceAtMost(remaining.toInt().coerceAtMost(CHUNK))
+                }
                 val buf = buffer ?: break
+                var off = 0
                 while (off < available) {
                     val idx = ((readPos + off) % capacity).toInt()
                     val chunk = minOf(available - off, capacity - idx)
@@ -209,27 +303,13 @@ object LiveDvr {
                 }
                 readPos += available
                 out.flush()
-                // Si le flux est terminé et qu'on a tout lu, sortir.
+                if (rangeEnd != null && readPos > rangeEnd) break
                 if (finished && readPos >= writePos) break
             }
             out.flush()
         }
     }
 
-    private fun readRequest(input: java.io.InputStream) {
-        val head = StringBuilder()
-        var last4 = ""
-        while (head.length < 8192) {
-            val b = runCatching { input.read() }.getOrNull() ?: break
-            if (b < 0) break
-            val ch = b.toChar()
-            head.append(ch)
-            last4 = (last4 + ch).takeLast(4)
-            if (last4 == "\r\n\r\n") break
-        }
-    }
-
-    /** Vrai si l'URL ressemble à un flux HLS (non proxifié en v1). */
     fun isHls(url: String): Boolean {
         val lower = url.lowercase()
         return lower.contains(".m3u8") || lower.contains("m3u8")
