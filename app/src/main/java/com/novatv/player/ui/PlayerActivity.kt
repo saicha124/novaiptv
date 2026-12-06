@@ -472,7 +472,10 @@ class PlayerActivity : AppCompatActivity() {
         // Toucher, comme YouTube : un appui affiche ou masque les commandes ;
         // un double appui à gauche ou à droite recule ou avance de 10 s.
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapUp(e: MotionEvent): Boolean {
+            // onSingleTapConfirmed n'arrive qu'une fois le délai de double appui
+            // écoulé : le premier appui d'un double appui n'affiche donc plus le
+            // menu avant le saut.
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (directMode) toggleOverlay() else toggleQuick()
                 return true
             }
@@ -480,7 +483,8 @@ class PlayerActivity : AppCompatActivity() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (!directMode) return false
                 val leftSide = e.x < binding.root.width / 2f
-                seekBy(if (leftSide) -10_000L else 10_000L)
+                val step = repo.store.skipSec.coerceIn(3, 120) * 1000L
+                seekBy(if (leftSide) -step else step)
                 return true
             }
 

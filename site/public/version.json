@@ -1,7 +1,7 @@
 {
-  "versionCode": 194,
-  "versionName": "2.13.96",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.96.apk",
-  "changelog": "2.13.96 : commandes centrales dans le lecteur pour les films et séries, façon YouTube — retour, lecture/pause et avance au centre de l'écran, double appui à gauche ou à droite pour reculer ou avancer.",
-  "sha256": "5065215da9276a169fa615349bf89dba6670bf2eaca71aed6dfe3470652abf17"
+  "versionCode": 195,
+  "versionName": "2.13.97",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.97.apk",
+  "changelog": "2.13.97 : le double appui ne fait plus clignoter le menu — il recule ou avance directement du pas réglé dans les options (10 s par défaut) ; l'appui simple reste seul à afficher ou masquer les commandes.",
+  "sha256": "b00ce0a8c83e5cdd5d690f94228805e326678c28ea56391a0b589bcc2b259a23"
 }
