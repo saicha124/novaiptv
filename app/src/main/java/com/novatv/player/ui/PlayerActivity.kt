@@ -21,7 +21,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.util.TypedValue
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
@@ -467,13 +469,26 @@ class PlayerActivity : AppCompatActivity() {
         if (directMode) handler.postDelayed(savePositionRunnable, POSITION_SAVE_MS)
 
         binding.root.requestFocus()
-        binding.root.setOnClickListener {
-            if (directMode) toggleOverlay() else toggleQuick()
-        }
-        binding.root.setOnLongClickListener {
-            showOverlay()
-            true
-        }
+        // Toucher, comme YouTube : un appui affiche ou masque les commandes ;
+        // un double appui à gauche ou à droite recule ou avance de 10 s.
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (directMode) toggleOverlay() else toggleQuick()
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!directMode) return false
+                val leftSide = e.x < binding.root.width / 2f
+                seekBy(if (leftSide) -10_000L else 10_000L)
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                showOverlay()
+            }
+        })
+        binding.root.setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
         // Aucun menu au démarrage : ils n'apparaissent qu'après OK (menus rapides)
         // ou un appui long (toutes les options).
     }
@@ -1035,6 +1050,10 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnFavorite.setOnClickListener { toggleFavorite() }
         binding.btnRew.setOnClickListener { seekBy(-repo.store.skipSec * 1000L) }
         binding.btnFwd.setOnClickListener { seekBy(repo.store.skipSec * 1000L) }
+        // Commandes centrales du film ou de l'épisode (façon YouTube).
+        binding.btnCenterRew.setOnClickListener { seekBy(-repo.store.skipSec * 1000L) }
+        binding.btnCenterFwd.setOnClickListener { seekBy(repo.store.skipSec * 1000L) }
+        binding.btnCenterPlay.setOnClickListener { togglePause() }
         binding.btnChannels.setOnClickListener {
             if (drawerVisible) closeDrawer() else openDrawer()
         }
@@ -1135,6 +1154,15 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnQuickPause.text = label
         // Même action dans le menu complet d'un film ou d'un épisode.
         binding.btnPause.text = label
+        // Commandes centrales : icône lecture/pause et pas de saut réel.
+        val playing = player?.isPlaying == true
+        binding.btnCenterPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        binding.btnCenterPlay.contentDescription = if (playing) "Pause" else "Lecture"
+        val step = repo.store.skipSec.coerceIn(3, 120)
+        binding.centerRewLabel.text = "$step s"
+        binding.centerFwdLabel.text = "$step s"
+        binding.btnRew.text = "◀ $step s"
+        binding.btnFwd.text = "$step s ▶"
     }
 
     /** Revenir au direct (quitte le replay en cours). */
@@ -1224,6 +1252,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnPause.visibility = View.VISIBLE
         binding.btnRew.visibility = View.VISIBLE
         binding.btnFwd.visibility = View.VISIBLE
+        binding.centerControls.visibility = View.VISIBLE
         binding.btnReplay.visibility = View.GONE
         binding.btnRecord.visibility = View.GONE
         binding.btnFavorite.visibility = View.GONE
@@ -1240,6 +1269,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnPause.visibility = View.GONE
         binding.btnRew.visibility = View.GONE
         binding.btnFwd.visibility = View.GONE
+        binding.centerControls.visibility = View.GONE
         binding.channelLogo.visibility = View.VISIBLE
         binding.nowTitle.visibility = View.VISIBLE
         binding.nowTime.visibility = View.VISIBLE
@@ -1985,6 +2015,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Pose le focus sur le premier bouton visible du menu (lecture ou film). */
     private fun focusOverlayActions() {
         val buttons = arrayOf(
+            binding.btnCenterPlay,
+            binding.btnCenterRew,
+            binding.btnCenterFwd,
             binding.btnPause,
             binding.btnRew,
             binding.btnFavorite,

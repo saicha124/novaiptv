@@ -1,7 +1,7 @@
 {
-  "versionCode": 193,
-  "versionName": "2.13.95",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.95.apk",
-  "changelog": "2.13.95 : écran Téléchargements sous forme de cartes, avec icône d'état, titre, progression et octets reçus / taille, bouton arrêter, reprendre après échec et corbeille, sous-titre « N élément(s) disponible(s) hors-ligne ».",
-  "sha256": "e7de92a47cf12d7296fa863f8a91c0fc9dda7baaf87ab38cb98ed62009e5ff1d"
+  "versionCode": 194,
+  "versionName": "2.13.96",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.96.apk",
+  "changelog": "2.13.96 : commandes centrales dans le lecteur pour les films et séries, façon YouTube — retour, lecture/pause et avance au centre de l'écran, double appui à gauche ou à droite pour reculer ou avancer.",
+  "sha256": "5065215da9276a169fa615349bf89dba6670bf2eaca71aed6dfe3470652abf17"
 }

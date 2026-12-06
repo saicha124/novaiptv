@@ -121,10 +121,90 @@
                 android:textSize="20sp" />
         </LinearLayout>
 
-        <View
+        <!-- Commandes centrales, façon YouTube : retour, lecture/pause, avance
+             pour un film ou un épisode (masquées en direct). -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/centerControls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageButton
+                        android:id="@+id/btnCenterRew"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:background="@drawable/bg_button_selector"
+                        android:contentDescription="Reculer"
+                        android:focusable="true"
+                        android:padding="16dp"
+                        android:src="@drawable/ic_replay"
+                        android:tint="@color/text" />
+
+                    <TextView
+                        android:id="@+id/centerRewLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="10 s"
+                        android:textColor="@color/textDim"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/btnCenterPlay"
+                    android:layout_width="78dp"
+                    android:layout_height="78dp"
+                    android:layout_marginLeft="28dp"
+                    android:layout_marginRight="28dp"
+                    android:background="@drawable/bg_play_button_selector"
+                    android:contentDescription="Lecture"
+                    android:focusable="true"
+                    android:padding="22dp"
+                    android:src="@drawable/ic_play"
+                    android:tint="@color/bg" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageButton
+                        android:id="@+id/btnCenterFwd"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:background="@drawable/bg_button_selector"
+                        android:contentDescription="Avancer"
+                        android:focusable="true"
+                        android:padding="16dp"
+                        android:src="@drawable/ic_retry"
+                        android:tint="@color/text" />
+
+                    <TextView
+                        android:id="@+id/centerFwdLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="10 s"
+                        android:textColor="@color/textDim"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
