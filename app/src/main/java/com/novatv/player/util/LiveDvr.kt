@@ -38,6 +38,8 @@ object LiveDvr {
     private var delayBytes = 0L
     @Volatile
     private var contentType = "video/mp2t"
+    @Volatile
+    private var sourceContentLength = -1L
 
     @Volatile
     private var writerThread: Thread? = null
@@ -61,6 +63,7 @@ object LiveDvr {
         downloadError = null
         running = true
         contentType = "video/mp2t"
+        sourceContentLength = -1L
 
         val sock = ServerSocket()
         sock.reuseAddress = true
@@ -113,6 +116,7 @@ object LiveDvr {
                 response.body?.contentType()?.toString()?.let { ct ->
                     if (ct.isNotBlank()) contentType = ct
                 }
+                sourceContentLength = response.body?.contentLength() ?: -1L
                 val input = response.body?.byteStream() ?: run {
                     downloadError = "corps vide"
                     finished = true
@@ -204,14 +208,32 @@ object LiveDvr {
                 }
             }
 
+            // Flux live (pas de taille connue / TS) : démarrage avec retard de
+            // delayBytes pour garder un tampon en avance. Flux VOD (taille connue
+            // ou conteneur fichier) : démarrage à l'octet 0 pour conserver les
+            // en-têtes du conteneur, le tampon restant en avance.
+            val liveMode = (sourceContentLength <= 0L) ||
+                contentType.contains("mp2t", ignoreCase = true) ||
+                contentType.contains("mpeg", ignoreCase = true)
+
             var waited = 0L
-            while (running && !finished && writePos < delayBytes && rangeStart == null) {
-                Thread.sleep(200)
-                waited += 200
-                if (waited > FIRST_FRAME_WAIT_MS) break
+            if (rangeStart == null) {
+                if (liveMode) {
+                    while (running && !finished && writePos < delayBytes) {
+                        Thread.sleep(200)
+                        waited += 200
+                        if (waited > FIRST_FRAME_WAIT_MS) break
+                    }
+                } else {
+                    while (running && !finished && writePos == 0L) {
+                        Thread.sleep(200)
+                        waited += 200
+                        if (waited > FIRST_FRAME_WAIT_MS) break
+                    }
+                }
             }
             if (rangeStart != null) {
-                while (running && !finished && rangeStart >= writePos) {
+                while (running && !finished && rangeStart!! >= writePos) {
                     Thread.sleep(50)
                     waited += 50
                     if (waited > FIRST_FRAME_WAIT_MS) break
@@ -219,7 +241,11 @@ object LiveDvr {
             }
 
             val oldest = (writePos - capacity).coerceAtLeast(0L)
-            var start: Long = rangeStart ?: (writePos - delayBytes).coerceAtLeast(0L)
+            var start: Long = rangeStart ?: if (liveMode) {
+                (writePos - delayBytes).coerceAtLeast(0L)
+            } else {
+                0L
+            }
             // Une plage demandée avant le plus vieil octet encore disponible
             // (déjà écrasé par l'anneau) est ramenée au plus vieil octet
             // disponible plutôt que de refuser la requête : le lecteur reprend
@@ -255,12 +281,13 @@ object LiveDvr {
             } else {
                 (writePos - 1).coerceAtLeast(start)
             }
+            val totalStr = if (sourceContentLength > 0L) sourceContentLength.toString() else "*"
             val header = if (rangeStart != null) {
                 "HTTP/1.1 $status\r\n" +
                     "Content-Type: $contentType\r\n" +
                     "Cache-Control: no-store\r\n" +
                     "Accept-Ranges: bytes\r\n" +
-                    "Content-Range: bytes $start-$endForHeader/*\r\n" +
+                    "Content-Range: bytes $start-$endForHeader/$totalStr\r\n" +
                     "Connection: close\r\n\r\n"
             } else {
                 "HTTP/1.1 $status\r\n" +

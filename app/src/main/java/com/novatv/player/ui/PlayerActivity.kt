@@ -808,10 +808,20 @@ class PlayerActivity : AppCompatActivity() {
                 )
                 if (retryThroughPortal(status)) return
                 if (quickSameUrlRetry(status)) return
-                // Échec du proxy DVR local (ex. HTTP 416) : on ne désactive pas le
-                // tampon, on laisse la relance réutiliser le proxy existant (qui
-                // continue de télécharger) afin de garder la protection contre
-                // les coupures.
+                // Échec du proxy DVR local (ex. HTTP 416, position au-delà du
+                // tampon) : on abandonne le tampon et on lit le flux directement.
+                if (errHost == "127.0.0.1" && dvrSourceUrl.isNotBlank()) {
+                    dvrDisabled = true
+                    LiveDvr.stop()
+                    dvrSourceUrl = ""
+                    dvrLocalUrl = ""
+                    binding.errorText.visibility = View.GONE
+                    binding.buffering.visibility = View.VISIBLE
+                    TimingLog.log("dvr: échec proxy local ($status), repli sur lecture directe")
+                    handler.removeCallbacks(reconnectNow)
+                    handler.postDelayed({ playUrl(currentUrl) }, 300L)
+                    return
+                }
                 if (autoFailover(status)) return
                 binding.buffering.visibility = View.GONE
                 val (host, _) = httpInfo(error)
