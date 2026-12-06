@@ -66,6 +66,7 @@ import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
 import com.novatv.player.util.AudioRenderersFactory
 import com.novatv.player.util.DecoderSelector
+import com.novatv.player.util.LiveDvr
 import com.novatv.player.util.MediaHttp
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Parental
@@ -116,6 +117,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val POSITION_SAVE_MS = 15_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
+        /** Retard DVR appliqué aux films/séries (secondes). */
+        private const val DVR_DELAY_SEC = 90
     }
 
     private lateinit var binding: ActivityPlayerBinding
@@ -204,6 +207,11 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Lien de l'épisode suivant résolu juste avant la fin, pour enchaîner sans attente. */
     private var nextPrepared = false
+
+    /** URL source actuellement bufferisée par le DVR local. */
+    private var dvrSourceUrl = ""
+    /** URL locale du tampon DVR (http://127.0.0.1:port/). */
+    private var dvrLocalUrl = ""
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -561,6 +569,9 @@ class PlayerActivity : AppCompatActivity() {
         pipReceiver = null
         saveVodPosition()
         commitWatchTime()
+        LiveDvr.stop()
+        dvrSourceUrl = ""
+        dvrLocalUrl = ""
         player?.release()
         player = null
         super.onDestroy()
@@ -1572,6 +1583,34 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playUrl(url: String) {
+        // Films et séries : on lit depuis le tampon local (DVR) pour éviter les
+        // coupures ; le flux est téléchargé en continu en arrière-plan.
+        var playbackUrl = url
+        if (directMode && !downloadedPlayback && !LiveDvr.isHls(url) && url.isNotBlank()) {
+            if (dvrSourceUrl == url && LiveDvr.isActive && dvrLocalUrl.isNotBlank()) {
+                playbackUrl = dvrLocalUrl
+            } else {
+                LiveDvr.stop()
+                dvrSourceUrl = ""
+                dvrLocalUrl = ""
+                val local = LiveDvr.start(this, url, DVR_DELAY_SEC)
+                if (local.isNotBlank()) {
+                    dvrSourceUrl = url
+                    dvrLocalUrl = local
+                    playbackUrl = local
+                    TimingLog.log(
+                        "dvr: lecture depuis le tampon local (${DVR_DELAY_SEC}s) · «$streamLabel»"
+                    )
+                } else {
+                    TimingLog.log("dvr: échec, lecture directe · «$streamLabel»")
+                }
+            }
+        } else if (dvrSourceUrl.isNotBlank()) {
+            // Changement de source hors DVR : on libère le tampon.
+            LiveDvr.stop()
+            dvrSourceUrl = ""
+            dvrLocalUrl = ""
+        }
         currentUrl = url
         binding.errorText.visibility = View.GONE
         // Le chien de garde ne doit pas déclencher de relance pendant le
@@ -1593,7 +1632,7 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Téléchargement introuvable", Toast.LENGTH_SHORT).show()
             return
         } else {
-            MediaItem.Builder().setUri(url).build()
+            MediaItem.Builder().setUri(playbackUrl).build()
         }
         player?.let { exo ->
             streamLabel = if (directMode) {

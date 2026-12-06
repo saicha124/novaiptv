@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.104 — Ralentissement continu sur fenêtre courte</title>
+<title>NovaTV 2.13.105 — Tampon local DVR pour films et séries</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.104</h1>
-  <p class="lead">versionCode 202, minSdk 21, cible Android 14. 2.13.104 : sur un flux à fenêtre courte (moins de 30 s), ralentissement continu à 0,90× pour maximiser le tampon ; la fenêtre réelle détectée est affichée dans le journal.</p>
+    <h1>NovaTV 2.13.105</h1>
+  <p class="lead">versionCode 203, minSdk 21, cible Android 14. 2.13.105 : tampon local de type DVR pour les films et séries — le flux est téléchargé en continu dans un anneau borné et lu avec 90 s de retard, les données déjà lues sont écrasées.</p>
 
-    <a class="dl" href="/NovaTV-2.13.104.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.104.apk</span><span>7 211 639 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.105.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.105.apk</span><span>7 215 471 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.104.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.105.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.105</h2>
+  <ul>
+    <li><strong>Tampon local de type DVR (films et séries).</strong> Le flux est téléchargé en continu dans un anneau borné (90 s de retard + 60 s de marge) et lu depuis ce tampon local ; les données déjà lues sont écrasées, donc le disque reste borné. Une coupure réseau ne coupe plus la lecture : le lecteur continue de lire ce qui est déjà dans le tampon pendant que le téléchargement reprend.</li>
+    <li><strong>Retard configurable.</strong> 90 s par défaut, borné entre 30 et 300 s, avec repli sur la lecture directe si le tampon local ne peut pas démarrer.</li>
+    <li><strong>Flux HLS non proxifié.</strong> Les flux HLS (.m3u8) gardent le comportement précédent (cache live + ralentissement).</li>
+  </ul>
 
   <h2>Nouveautés 2.13.104</h2>
   <ul>
