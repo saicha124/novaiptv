@@ -221,6 +221,9 @@ class PlayerActivity : AppCompatActivity() {
     private var dvrRebuffering = false
     private var dvrRebufferTarget = 0L
     private var dvrRebufferSeekMs = 0L
+    /** Chargement initial du tampon DVR (retard de DVR_DELAY_SEC) : barre de
+     *  progression affichée pour expliquer l'attente à l'utilisateur. */
+    private var dvrInitialBuffering = false
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -237,7 +240,7 @@ class PlayerActivity : AppCompatActivity() {
      */
     private val stallWatchdog = object : Runnable {
         override fun run() {
-            if (dvrRebuffering) {
+            if (dvrRebuffering || dvrInitialBuffering) {
                 handler.postDelayed(this, WATCH_MS)
                 return
             }
@@ -869,6 +872,13 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onRenderedFirstFrame() {
                 applyVideoFrameRate()
+                // Le tampon initial du DVR est prêt : on masque la barre de
+                // chargement dès que la première image s'affiche.
+                if (dvrInitialBuffering) {
+                    dvrInitialBuffering = false
+                    handler.removeCallbacks(dvrInitialRunnable)
+                    binding.buffering.visibility = View.GONE
+                }
                 if (!firstFrameLogged && playStartedAt > 0L) {
                     firstFrameLogged = true
                     val video = player?.videoFormat
@@ -1044,6 +1054,46 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Code HTTP réel de l'erreur de lecture, pour diagnostiquer un refus du portail. */
     private val dvrRebufferRunnable = Runnable { pollDvrRebuffer() }
+    private val dvrInitialRunnable = Runnable { pollDvrInitial() }
+
+    private fun startDvrInitialPoll() {
+        handler.removeCallbacks(dvrInitialRunnable)
+        handler.postDelayed(dvrInitialRunnable, 500L)
+    }
+
+    private fun pollDvrInitial() {
+        if (!dvrInitialBuffering) return
+        if (!LiveDvr.isActive) {
+            dvrInitialBuffering = false
+            binding.buffering.visibility = View.GONE
+            return
+        }
+        val target = DVR_DELAY_SEC * LiveDvr.BYTES_PER_SEC
+        val wp = LiveDvr.writePosBytes
+        val pct = if (target > 0L) {
+            ((wp * 100L) / target).toInt().coerceIn(0, 100)
+        } else 0
+        binding.preloadBar.progress = pct
+        binding.preloadText.text = "Chargement du tampon… $pct % (${DVR_DELAY_SEC} s)"
+        if (wp >= target || LiveDvr.isFinished) {
+            dvrInitialBuffering = false
+            binding.buffering.visibility = View.GONE
+            if (LiveDvr.isFinished && wp < target) {
+                // Source terminée avant la réserve : repli en lecture directe.
+                TimingLog.log("dvr: source terminée avant la réserve initiale (${wp / (1024 * 1024)} Mo), repli direct")
+                dvrDisabled = true
+                dvrFallbackInProgress = true
+                LiveDvr.stop()
+                dvrSourceUrl = ""
+                dvrLocalUrl = ""
+                handler.postDelayed({ playUrl(currentUrl) }, 300L)
+                return
+            }
+            TimingLog.log("dvr: tampon initial prêt (${wp / (1024 * 1024)} Mo)")
+            return
+        }
+        handler.postDelayed(dvrInitialRunnable, 500L)
+    }
 
     private fun startDvrRebufferPoll() {
         handler.removeCallbacks(dvrRebufferRunnable)
@@ -1695,6 +1745,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playUrl(url: String) {
+        handler.removeCallbacks(dvrInitialRunnable)
+        dvrInitialBuffering = false
         if (!dvrFallbackInProgress) dvrDisabled = false
         // Films et séries : on lit depuis le tampon local (DVR) pour éviter les
         // coupures ; le flux est téléchargé en continu en arrière-plan.
@@ -1721,6 +1773,14 @@ class PlayerActivity : AppCompatActivity() {
                     TimingLog.log(
                         "dvr: lecture depuis le tampon local (${DVR_DELAY_SEC}s) · «$streamLabel»"
                     )
+                    // Barre de progression du remplissage initial du tampon, pour
+                    // expliquer à l'utilisateur pourquoi il attend (retard de
+                    // DVR_DELAY_SEC secondes).
+                    dvrInitialBuffering = true
+                    binding.buffering.visibility = View.VISIBLE
+                    binding.preloadBar.progress = 0
+                    binding.preloadText.text = "Chargement du tampon… 0 % (${DVR_DELAY_SEC} s)"
+                    startDvrInitialPoll()
                 } else {
                     TimingLog.log("dvr: échec, lecture directe · «$streamLabel»")
                 }
