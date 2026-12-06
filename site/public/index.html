@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.89 — Téléchargement</title>
+<title>NovaTV 2.13.90 — Téléchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.89</h1>
-  <p class="lead">versionCode 187, minSdk 21, cible Android 14. 2.13.89 : lecture VOD corrigée sur Mi Box (suppression du plafond 720p automatique et du tampon supplémentaire qui bloquaient le démarrage) ; relance automatique si le buffering dure plus de 20 s.</p>
+    <h1>NovaTV 2.13.90</h1>
+  <p class="lead">versionCode 188, minSdk 21, cible Android 14. 2.13.90 : journal de lecture détaillé (coupures datées : heure, hôte, code HTTP, réseau, débit) et moins de coupures le soir — reprise immédiate du flux après une micro-coupure et nouvelles tentatives automatiques du lecteur.</p>
 
-    <a class="dl" href="/NovaTV-2.13.89.apk" download>⬇ Télécharger l'APK (6,8 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.89.apk</span><span>7 151 326 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.90.apk" download>⬇ Télécharger l'APK (6,8 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.90.apk</span><span>7 155 321 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.89.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.90.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.90</h2>
+  <ul>
+    <li><strong>Journal de lecture.</strong> Chaque démarrage, changement d'état, première image, mise en mémoire tampon, gel et coupure est daté dans le journal avec le titre, l'hôte du flux, le code HTTP, le type de réseau, le débit et la réserve de tampon. Réglages → Exporter le journal produit le fichier à envoyer.</li>
+    <li><strong>Reprise immédiate.</strong> Une micro-coupure réseau ne provoque plus 2 à 30 s d'écran noir : le même lien est rejoué après 0,5 s, deux fois de suite si besoin, avant les relances espacées.</li>
+    <li><strong>Tentatives du lecteur.</strong> ExoPlayer réessaie désormais six fois un segment qui échoue (délai croissant) au lieu d'afficher « Lecture impossible » dès la première erreur : les à-coups du soir sont absorbés sans interrompre le film ou la série.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.70</h2>
   <ul>
@@ -695,7 +702,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 2a214d49b09a71292b554b80731b02134b57efb4554a8ad860990a95208f6821<br>
+    APK — SHA-256 : 8a1bbe91ad0cdfa5b7178f38ff4b6bf7cac9f97a3c4e3355eb1e87400666d3a7<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.

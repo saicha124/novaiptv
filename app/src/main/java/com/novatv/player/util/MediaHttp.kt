@@ -6,6 +6,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.novatv.player.App
 import com.novatv.player.util.OfflineDownloads
 
@@ -17,6 +18,18 @@ import com.novatv.player.util.OfflineDownloads
  * `BAD_HTTP_STATUS`.
  */
 object MediaHttp {
+
+    /**
+     * Tentatives internes d'ExoPlayer avant d'abandonner un segment : au lieu
+     * de remonter une erreur dès la première coupure réseau (puis d'afficher
+     * « Lecture impossible » et de relancer tout le flux), le lecteur réessaie
+     * le même segment avec un délai croissant. C'est ce qui absorbe les micro-
+     * coupures des heures chargées (18 h–00 h).
+     */
+    private const val MEDIA_RETRY_COUNT = 6
+
+    private fun retryPolicy(): DefaultLoadErrorHandlingPolicy =
+        DefaultLoadErrorHandlingPolicy(MEDIA_RETRY_COUNT)
 
     /**
      * Source média pour un titre téléchargé hors-ligne : lecture depuis le cache
@@ -31,6 +44,7 @@ object MediaHttp {
             .setUpstreamDataSourceFactory(http)
             .setCacheWriteDataSinkFactory(null)
         return DefaultMediaSourceFactory(dataSource)
+            .setLoadErrorHandlingPolicy(retryPolicy())
     }
 
     fun mediaSourceFactory(context: Context, cacheable: Boolean = false): DefaultMediaSourceFactory {
@@ -47,6 +61,7 @@ object MediaHttp {
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         }
         return DefaultMediaSourceFactory(dataSource)
+            .setLoadErrorHandlingPolicy(retryPolicy())
     }
 
     /**
@@ -59,5 +74,6 @@ object MediaHttp {
         val http = OkHttpDataSource.Factory(repo.mediaFanoutClient())
         val dataSource = DefaultDataSource.Factory(context.applicationContext, http)
         return DefaultMediaSourceFactory(dataSource)
+            .setLoadErrorHandlingPolicy(retryPolicy())
     }
 }

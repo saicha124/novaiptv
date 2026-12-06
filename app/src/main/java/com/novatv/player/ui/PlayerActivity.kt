@@ -2,8 +2,11 @@ package com.novatv.player.ui
 
 import android.app.ActivityManager
 import android.app.PictureInPictureParams
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -52,6 +55,7 @@ import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.MediaHttp
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Parental
+import com.novatv.player.util.TimingLog
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatDuration
 import com.novatv.player.util.formatTime
@@ -140,6 +144,14 @@ class PlayerActivity : AppCompatActivity() {
     /** Instant où le buffering a commencé, pour relancer si ça dure trop. */
     private var bufferingStart = 0L
 
+    /** Journal de lecture : titre en cours, début et dernière mesure périodique. */
+    private var streamLabel = ""
+    private var playStartedAt = 0L
+    private var lastStreamLog = 0L
+    private var firstFrameLogged = false
+    /** Reprises immédiates du même lien avant les relances espacées. */
+    private var sameUrlRetries = 0
+
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
         override fun run() {
@@ -177,6 +189,10 @@ class PlayerActivity : AppCompatActivity() {
                 if (nowBuf - bufferingStart >= 20_000L && !stallHold) {
                     stallHold = true
                     bufferingStart = 0L
+                    TimingLog.log(
+                        "lecture: buffering de 20 s sans image · «$streamLabel»" +
+                            " · pos=${(exo.currentPosition) / 1000}s · relance"
+                    )
                     handler.post(reconnectNow)
                 }
                 handler.postDelayed(this, WATCH_MS)
@@ -199,6 +215,10 @@ class PlayerActivity : AppCompatActivity() {
                 if (directMode) pendingSeek = exo.currentPosition else pendingSeek = 0L
                 stallHold = true
                 stallLastMove = now
+                TimingLog.log(
+                    "lecture: image figée depuis ${STALL_MS / 1000}s · «$streamLabel»" +
+                        " · pos=${exo.currentPosition / 1000}s · ${streamConfigLabel()}"
+                )
                 scheduleReconnect("Image figée")
             }
             handler.postDelayed(this, WATCH_MS)
@@ -239,8 +259,11 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    /** Une lecture saine d'une minute remet le compteur de relances à zéro. */
-    private val reconnectHealthy = Runnable { reconnectAttempts = 0 }
+    /** Une lecture saine d'une minute remet les compteurs de relances à zéro. */
+    private val reconnectHealthy = Runnable {
+        reconnectAttempts = 0
+        sameUrlRetries = 0
+    }
     private var seekThumb: android.graphics.drawable.Drawable? = null
 
     private var nextUrl: String = ""
@@ -276,6 +299,14 @@ class PlayerActivity : AppCompatActivity() {
             updateMediaInfo()
             updateRecordButton()
             if (quickVisible) updateQuickLabels()
+            // Toutes les 30 s : position, réserve et débit réels, pour dater
+            // précisément une coupure dans le journal. L'écriture du journal est
+            // faite sur un fil à part, elle ne gêne pas la lecture.
+            val nowStream = System.currentTimeMillis()
+            if (nowStream - lastStreamLog >= 30_000L) {
+                lastStreamLog = nowStream
+                logStreamHealth()
+            }
             handler.postDelayed(this, 1000L)
         }
     }
@@ -429,12 +460,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun setupPlayer(cacheable: Boolean = false, downloaded: Boolean = false) {
         // Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge.
-        val bufferSec = when (repo.store.bufferLevel) {
-            0 -> 30
-            2 -> 90
-            3 -> 120
-            else -> 60
-        }
+        val bufferSec = bufferSeconds()
         // Appareils à mémoire limitée (ex. Mi Box S 1re gen, 2 Go RAM) : on
         // renforce le tampon et on plafonne la qualité pour absorber les
         // coupures d'un réseau bridé ou d'un fournisseur IPTV saturé.
@@ -506,6 +532,11 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 // Le chien de garde ne doit pas reconnecter pendant le buffering.
                 if (state == Player.STATE_BUFFERING) stallLastMove = System.currentTimeMillis()
+                TimingLog.log(
+                    "lecture: état=${playerStateName(state)} · «$streamLabel»" +
+                        " · pos=${(player?.currentPosition ?: 0L) / 1000}s" +
+                        " · ${streamConfigLabel()}"
+                )
                 binding.buffering.visibility =
                     if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
                 if (state == Player.STATE_READY) {
@@ -573,7 +604,18 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onPlayerError(error: PlaybackException) {
                 val status = httpStatus(error)
+                val (errHost, _) = httpInfo(error)
+                TimingLog.log(
+                    "lecture: ERREUR «$streamLabel» · ${error.errorCodeName}" +
+                        (if (status > 0) " · HTTP $status" else "") +
+                        (if (errHost.isNotBlank()) " · hôte=$errHost" else "") +
+                        " · ${error.cause?.javaClass?.simpleName ?: "?"}" +
+                        (error.cause?.message?.take(160)?.let { " · $it" } ?: "") +
+                        " · pos=${(player?.currentPosition ?: 0L) / 1000}s" +
+                        " · ${streamConfigLabel()}"
+                )
                 if (retryThroughPortal(status)) return
+                if (quickSameUrlRetry(status)) return
                 binding.buffering.visibility = View.GONE
                 val (host, _) = httpInfo(error)
                 val reason = buildString {
@@ -594,6 +636,15 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onRenderedFirstFrame() {
                 applyVideoFrameRate()
+                if (!firstFrameLogged && playStartedAt > 0L) {
+                    firstFrameLogged = true
+                    val video = player?.videoFormat
+                    TimingLog.log(
+                        "lecture: première image après ${System.currentTimeMillis() - playStartedAt} ms" +
+                            " · «$streamLabel»" +
+                            if (video != null && video.width > 0) " · ${video.width}×${video.height}" else ""
+                    )
+                }
             }
         })
         exo.addAnalyticsListener(object : AnalyticsListener {
@@ -633,6 +684,10 @@ class PlayerActivity : AppCompatActivity() {
         val maxDelay = if (isEveningHours()) 60_000L else 30_000L
         val delayMs = minOf(maxDelay, 2_000L shl (reconnectAttempts - 1).coerceAtMost(4))
         val total = if (limit > 0) "$reconnectAttempts/$limit" else "$reconnectAttempts"
+        TimingLog.log(
+            "lecture: relance $total dans ${delayMs / 1000} s · raison=$reason" +
+                " · «$streamLabel» · ${streamConfigLabel()}"
+        )
         binding.errorText.text = "$reason\nNouvelle tentative $total dans ${delayMs / 1000} s"
         binding.buffering.visibility = View.VISIBLE
         handler.removeCallbacks(reconnectNow)
@@ -1064,10 +1119,99 @@ class PlayerActivity : AppCompatActivity() {
             MediaItem.Builder().setUri(url).build()
         }
         player?.let { exo ->
+            streamLabel = if (directMode) {
+                binding.channelName.text?.toString().orEmpty()
+            } else {
+                current?.name ?: binding.channelName.text?.toString().orEmpty()
+            }
+            playStartedAt = System.currentTimeMillis()
+            lastStreamLog = playStartedAt
+            firstFrameLogged = false
+            TimingLog.log(
+                "lecture: démarrage «$streamLabel» · ${if (directMode) "film/série" else "direct"}" +
+                    " · hôte=${uriHost(url)}" +
+                    (if (downloaded != null) " · hors-ligne" else "") +
+                    " · ${streamConfigLabel()}"
+            )
             exo.setMediaItem(item)
             exo.prepare()
             exo.playWhenReady = true
         }
+    }
+
+    /**
+     * Reprise immédiate du même lien après une micro-coupure réseau (500 ms)
+     * avant d'afficher une erreur et d'entamer les relances espacées : une
+     * coupure d'un instant repartait sinon après 2 à 30 s d'écran noir.
+     */
+    private fun quickSameUrlRetry(status: Int): Boolean {
+        if (!repo.store.reconnectAuto || currentUrl.isBlank()) return false
+        if (OfflineDownloads.isDownloaded(this, vodId)) return false
+        val denied = status == 401 || status == 403 || status == 405
+        if (denied || sameUrlRetries >= 2) return false
+        sameUrlRetries++
+        binding.errorText.visibility = View.GONE
+        binding.buffering.visibility = View.VISIBLE
+        handler.removeCallbacks(reconnectNow)
+        handler.postDelayed(reconnectNow, 500L)
+        TimingLog.log("lecture: reprise immédiate $sameUrlRetries/2 après coupure · «$streamLabel»")
+        return true
+    }
+
+    /** Mesure périodique de la lecture : c'est elle qui date les coupures. */
+    private fun logStreamHealth() {
+        val exo = player ?: return
+        val buffered = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        TimingLog.log(
+            "lecture: «$streamLabel» état=${playerStateName(exo.playbackState)}" +
+                " · pos=${exo.currentPosition / 1000}s" +
+                " · réserve=${buffered / 1000}s" +
+                " · débit=${if (estimatedBitsPerSec > 0L) formatBitrate(estimatedBitsPerSec) else "?"}" +
+                " · ${streamConfigLabel()}"
+        )
+    }
+
+    /** Réglages appliqués au flux, pour comparer deux journaux. */
+    private fun streamConfigLabel(): String {
+        val evening = repo.store.eveningMode || isEveningHours()
+        val buffer = bufferSeconds()
+        val applied = if (evening) maxOf(buffer, 90) else buffer
+        return "tampon=${applied}s · soirée=$evening · réseau=${networkLabel()}"
+    }
+
+    /** Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge. */
+    private fun bufferSeconds(): Int = when (repo.store.bufferLevel) {
+        0 -> 30
+        2 -> 90
+        3 -> 120
+        else -> 60
+    }
+
+    /** Type de réseau actif, pour distinguer une coupure Wi-Fi d'une coupure serveur. */
+    private fun networkLabel(): String {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return "?"
+        val network = manager.activeNetwork ?: return "hors ligne"
+        val caps = manager.getNetworkCapabilities(network) ?: return "inconnu"
+        val label = when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+            else -> "autre"
+        }
+        val kbps = caps.linkDownstreamBandwidthKbps
+        return if (kbps > 0) "$label ${kbps / 1000} Mb/s" else label
+    }
+
+    private fun uriHost(url: String): String =
+        runCatching { URL(url).host.orEmpty() }.getOrDefault("")
+
+    private fun playerStateName(state: Int): String = when (state) {
+        Player.STATE_IDLE -> "arrêt"
+        Player.STATE_BUFFERING -> "chargement"
+        Player.STATE_READY -> "lecture"
+        Player.STATE_ENDED -> "fin"
+        else -> "état $state"
     }
 
     private fun tune(position: Int, showZap: Boolean = true) {
