@@ -1,7 +1,7 @@
 {
-  "versionCode": 192,
-  "versionName": "2.13.94",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.94.apk",
-  "changelog": "2.13.94 : journal lisible et copiable dans l'app (écriture directe dans Download, export garanti), santé du fournisseur par hôte et par heure, bascule automatique de source, test de débit avant lecture, reprise ou recommencer, sous-titres mémorisés et .srt externe, mini-player avec pause, téléchargements par saison avec estimation et vérification, support clé USB, modes mémoire/économie.",
-  "sha256": "742fc262b5d5317324508a9f23c36acb7e5208c04ba36bc5a42374e51fe8b698"
+  "versionCode": 193,
+  "versionName": "2.13.95",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.95.apk",
+  "changelog": "2.13.95 : écran Téléchargements sous forme de cartes, avec icône d'état, titre, progression et octets reçus / taille, bouton arrêter, reprendre après échec et corbeille, sous-titre « N élément(s) disponible(s) hors-ligne ».",
+  "sha256": "e7de92a47cf12d7296fa863f8a91c0fc9dda7baaf87ab38cb98ed62009e5ff1d"
 }

@@ -17,6 +17,8 @@ import com.novatv.player.databinding.ActivityVodBinding
 import com.novatv.player.model.GroupItem
 import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodItem
+import com.novatv.player.ui.adapter.DownloadAdapter
+import com.novatv.player.ui.adapter.DownloadRow
 import com.novatv.player.ui.adapter.GroupAdapter
 import com.novatv.player.ui.adapter.PosterAdapter
 import androidx.media3.exoplayer.offline.Download
@@ -58,6 +60,7 @@ class VodActivity : AppCompatActivity() {
 
     private lateinit var categoryAdapter: GroupAdapter
     private lateinit var posterAdapter: PosterAdapter
+    private lateinit var downloadAdapter: DownloadAdapter
 
     private var kind = VodItem.KIND_MOVIE
     private var categories: List<VodCategory> = emptyList()
@@ -83,7 +86,7 @@ class VodActivity : AppCompatActivity() {
     private val progressTick = object : Runnable {
         override fun run() {
             if (currentCategory == DOWNLOADS) {
-                posterAdapter.notifyDataSetChanged()
+                renderDownloads()
                 progressHandler.postDelayed(this, 1000L)
             }
         }
@@ -101,7 +104,7 @@ class VodActivity : AppCompatActivity() {
                         items = downloadedItems()
                         counts[DOWNLOADS] = items.size
                         buildCategories()
-                        posterAdapter.submit(items)
+                        renderDownloads()
                         // À la fin d'un téléchargement, proposer la lecture ou la suppression.
                         if (download.state == Download.STATE_COMPLETED &&
                             !OfflineDownloads.isPrompted(this@VodActivity, download.request.id)
@@ -141,7 +144,7 @@ class VodActivity : AppCompatActivity() {
                         items = downloadedItems()
                         counts[DOWNLOADS] = items.size
                         buildCategories()
-                        posterAdapter.submit(items)
+                        renderDownloads()
                     }
                 } else {
                     posterAdapter.notifyDataSetChanged()
@@ -201,9 +204,18 @@ class VodActivity : AppCompatActivity() {
             onDelete = { item -> confirmRemoveDownload(item) },
             onClick = { item -> openDetail(item) }
         )
-        OfflineDownloads.downloadManager(this).addListener(downloadListener)
         binding.posterGrid.layoutManager = GridLayoutManager(this, 6)
         binding.posterGrid.adapter = posterAdapter
+
+        downloadAdapter = DownloadAdapter(
+            onOpen = { row -> openDownload(row) },
+            onCancel = { row -> cancelDownload(row) },
+            onRetry = { row -> retryDownload(row) },
+            onDelete = { row -> confirmRemoveDownloadRow(row) }
+        )
+        binding.downloadList.layoutManager = LinearLayoutManager(this)
+        binding.downloadList.adapter = downloadAdapter
+        OfflineDownloads.downloadManager(this).addListener(downloadListener)
 
         binding.vodSearch.doAfterTextChanged { text ->
             val typed = text?.toString().orEmpty()
@@ -398,16 +410,26 @@ class VodActivity : AppCompatActivity() {
                 kind = GroupItem.Kind.GROUP
             )
         }
-        val keepGridFocus = binding.posterGrid.hasFocus()
+        val keepGridFocus = binding.posterGrid.hasFocus() || binding.downloadList.hasFocus()
         categoryAdapter.submit(groups, if (currentCategory.isBlank()) "" else "c:$currentCategory")
         updateCountsLabel()
         // `submit` reconstruit la liste et rend ses vues : sans ce rétablissement,
         // la sélection retombait sur le premier élément, ★ Favoris.
-        if (keepGridFocus) binding.posterGrid.post { binding.posterGrid.requestFocus() }
+        if (keepGridFocus) {
+            val target = if (currentCategory == DOWNLOADS) binding.downloadList else binding.posterGrid
+            target.post { target.requestFocus() }
+        }
     }
 
     /** Donne le focus à la grille dès qu'elle contient des titres. */
     private fun focusGridIfReady() {
+        if (currentCategory == DOWNLOADS) {
+            if (downloadAdapter.itemCount == 0) return
+            if (!focusGridWhenReady && !binding.downloadList.hasFocus()) return
+            focusGridWhenReady = false
+            binding.downloadList.post { binding.downloadList.requestFocus() }
+            return
+        }
         if (items.isEmpty()) return
         if (!focusGridWhenReady && !binding.posterGrid.hasFocus()) return
         focusGridWhenReady = false
@@ -490,8 +512,12 @@ class VodActivity : AppCompatActivity() {
      * l'entrée de menu est ouverte, sinon le titre normal (Films ou Séries).
      */
     private fun updateTitle() {
+        val downloads = downloadsMixed && currentCategory == DOWNLOADS
+        binding.downloadHeaderIcon.visibility = if (downloads) View.VISIBLE else View.GONE
+        binding.vodTitle.textSize = if (downloads) 26f else 20f
+        binding.vodCount.textSize = if (downloads) 14f else 12f
         binding.vodTitle.text = when {
-            downloadsMixed && currentCategory == DOWNLOADS -> "Téléchargements"
+            downloads -> "Téléchargements"
             myListMixed && currentCategory == MYLIST -> "Ma liste"
             kind == VodItem.KIND_SERIES -> getString(R.string.series_title)
             else -> getString(R.string.movies_title)
@@ -778,6 +804,15 @@ class VodActivity : AppCompatActivity() {
     }
 
     private fun updateCountsLabel() {
+        if (currentCategory == DOWNLOADS) {
+            val available = OfflineDownloads.downloadsByState(this, Download.STATE_COMPLETED).size
+            binding.vodCount.text = if (query.isNotBlank()) {
+                "${downloadAdapter.itemCount} résultat(s) dans les téléchargements"
+            } else {
+                "$available élément(s) disponible(s) hors-ligne"
+            }
+            return
+        }
         if (categories.isEmpty()) {
             binding.vodCount.text = ""
             return
@@ -791,17 +826,6 @@ class VodActivity : AppCompatActivity() {
                     "Recherche… $searchScanned/$searchTotal catégories · " +
                         "${searchResults.size} résultats"
                 else -> "${searchResults.size} résultat(s) · $searchTotal catégories"
-            }
-            return
-        }
-        if (currentCategory == DOWNLOADS) {
-            binding.vodCount.text = if (items.isEmpty()) {
-                "Aucun téléchargement"
-            } else {
-                "${items.size} téléchargement(s) · " +
-                    "${OfflineDownloads.formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
-                    "${OfflineDownloads.formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres · " +
-                    "${repo.store.downloadParallel} à la fois · appui long : gérer"
             }
             return
         }
@@ -882,8 +906,14 @@ class VodActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        if (currentCategory == DOWNLOADS) {
+            renderDownloads()
+            return
+        }
+        binding.downloadList.visibility = View.GONE
+        binding.posterGrid.visibility = View.VISIBLE
         // Corbeille sur les affiches uniquement dans l'écran « Téléch. ».
-        posterAdapter.showDelete = currentCategory == DOWNLOADS
+        posterAdapter.showDelete = false
         val searching = query.isNotBlank()
         val list = sort(if (searching) searchResults else items)
         posterAdapter.submit(list)
@@ -929,5 +959,145 @@ class VodActivity : AppCompatActivity() {
         binding.emptyPane.visibility = View.VISIBLE
         binding.emptyTitle.text = title
         binding.emptyText.text = text
+    }
+
+    // ------------------------------------------------------------ téléchargements
+
+    /**
+     * Écran « Téléchargements » : liste verticale des transferts (en cours,
+     * en pause, échoués, terminés) avec progression et actions, comme sur la
+     * maquette, au lieu de la grille d'affiches du catalogue.
+     */
+    private fun renderDownloads() {
+        binding.downloadHeaderIcon.visibility = View.VISIBLE
+        binding.posterGrid.visibility = View.GONE
+        binding.downloadList.visibility = View.VISIBLE
+        val needle = normalizeName(query)
+        val rows = downloadRows().filter { row ->
+            needle.isEmpty() || normalizeName(row.title).contains(needle)
+        }
+        downloadAdapter.submit(rows)
+        updateCountsLabel()
+        val hasDownloads = OfflineDownloads.allDownloads(this).isNotEmpty()
+        if (rows.isEmpty()) {
+            showEmpty(
+                if (hasDownloads) "Aucun résultat" else "Aucun téléchargement",
+                if (hasDownloads) {
+                    "Aucun téléchargement ne correspond à « $query »."
+                } else {
+                    "Les films et séries téléchargés apparaîtront ici, avec leur progression."
+                }
+            )
+        } else {
+            binding.emptyPane.visibility = View.GONE
+        }
+    }
+
+    /** Convertit les transferts du gestionnaire en lignes affichables. */
+    private fun downloadRows(): List<DownloadRow> {
+        val downloads = OfflineDownloads.allDownloads(this)
+        val persisted = OfflineDownloads.downloadedVodItemsAll(this).associateBy { it.id }
+        val knownItems = items.associateBy { it.id }
+        val rows = downloads.map { download ->
+            val id = download.request.id
+            val seriesId = OfflineDownloads.seriesOf(this, id)
+            val item = knownItems[id] ?: knownItems[seriesId]
+                ?: persisted[id] ?: persisted[seriesId]
+            val baseName = item?.name.orEmpty().ifBlank { id }
+            val label = if (seriesId.isNotBlank()) OfflineDownloads.episodeLabel(this, id) else ""
+            val title = if (label.isBlank()) baseName else "$baseName · $label"
+
+            val total = download.contentLength.coerceAtLeast(0L)
+            val received = download.getBytesDownloaded().coerceAtLeast(0L)
+            val percent = when {
+                download.getPercentDownloaded() > 0f -> download.getPercentDownloaded().toInt()
+                total > 0L -> ((received * 100) / total).toInt()
+                else -> 0
+            }.coerceIn(0, 100)
+            val bytes = if (total > 0L) {
+                "${OfflineDownloads.formatBytes(received)} / ${OfflineDownloads.formatBytes(total)}"
+            } else {
+                OfflineDownloads.formatBytes(received)
+            }
+            val state = download.state
+            val status = when (state) {
+                Download.STATE_DOWNLOADING -> "Téléchargement en cours… $percent % · $bytes"
+                Download.STATE_QUEUED -> "En attente… $bytes"
+                Download.STATE_STOPPED -> "En pause · $bytes"
+                Download.STATE_FAILED -> "Échec du téléchargement · $bytes"
+                Download.STATE_COMPLETED -> "Disponible hors-ligne · $bytes"
+                else -> "Suppression…"
+            }
+            DownloadRow(
+                id = id,
+                title = title,
+                status = status,
+                progress = percent,
+                showProgress = state == Download.STATE_DOWNLOADING ||
+                    state == Download.STATE_QUEUED || state == Download.STATE_STOPPED,
+                error = state == Download.STATE_FAILED,
+                completed = state == Download.STATE_COMPLETED,
+                showCancel = state == Download.STATE_DOWNLOADING ||
+                    state == Download.STATE_QUEUED,
+                showRetry = state == Download.STATE_STOPPED || state == Download.STATE_FAILED
+            )
+        }
+        // Transferts actifs d'abord, puis en pause, échoués et terminés.
+        return rows.sortedBy { row ->
+            when {
+                row.showCancel -> 0
+                row.error -> 2
+                row.completed -> 3
+                else -> 1
+            }
+        }
+    }
+
+    /** Ouvre la fiche du film ou de la série correspondant au téléchargement. */
+    private fun openDownload(row: DownloadRow) {
+        val seriesId = OfflineDownloads.seriesOf(this, row.id)
+        val target = items.firstOrNull { it.id == seriesId }
+            ?: items.firstOrNull { it.id == row.id }
+            ?: OfflineDownloads.downloadedVodItemsAll(this)
+                .firstOrNull { it.id == seriesId || it.id == row.id }
+        if (target != null) {
+            openDetail(target)
+        } else {
+            Toast.makeText(this, "Fiche indisponible hors-ligne", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Arrête (met en pause) un téléchargement depuis la liste. */
+    private fun cancelDownload(row: DownloadRow) {
+        OfflineDownloads.stop(this, row.id)
+        Toast.makeText(this, "Téléchargement mis en pause", Toast.LENGTH_SHORT).show()
+        binding.downloadList.postDelayed({
+            if (currentCategory == DOWNLOADS) renderDownloads()
+        }, 300L)
+    }
+
+    /** Reprend un téléchargement arrêté ou échoué. */
+    private fun retryDownload(row: DownloadRow) {
+        OfflineDownloads.resume(this, row.id)
+        Toast.makeText(this, "Téléchargement repris", Toast.LENGTH_SHORT).show()
+        binding.downloadList.postDelayed({
+            if (currentCategory == DOWNLOADS) renderDownloads()
+        }, 300L)
+    }
+
+    /** Supprime un seul téléchargement (film ou épisode) depuis la liste. */
+    private fun confirmRemoveDownloadRow(row: DownloadRow) {
+        AlertDialog.Builder(this)
+            .setTitle(row.title)
+            .setMessage("Supprimer ce téléchargement ? Les fichiers hors-ligne seront effacés.")
+            .setPositiveButton("Supprimer") { _, _ ->
+                OfflineDownloads.remove(this, row.id)
+                Toast.makeText(this, "Téléchargement supprimé", Toast.LENGTH_SHORT).show()
+                binding.downloadList.postDelayed({
+                    if (currentCategory == DOWNLOADS) renderDownloads()
+                }, 200L)
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 }

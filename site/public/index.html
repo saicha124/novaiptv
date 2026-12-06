@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.94 — Journal, diagnostic et téléchargements</title>
+<title>NovaTV 2.13.95 — Écran Téléchargements en cartes</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.94</h1>
-  <p class="lead">versionCode 192, minSdk 21, cible Android 14. 2.13.94 : journal lisible et copiable dans l'application, écriture directe dans Download, santé du fournisseur par hôte et par heure, bascule automatique de source, test de débit, reprise ou recommencer, sous-titres mémorisés, téléchargements par saison, vérification et support clé USB.</p>
+    <h1>NovaTV 2.13.95</h1>
+  <p class="lead">versionCode 193, minSdk 21, cible Android 14. 2.13.95 : l'écran Téléchargements devient une liste de cartes — icône d'état, progression, octets reçus / taille, bouton arrêter, reprendre après échec et corbeille.</p>
 
-    <a class="dl" href="/NovaTV-2.13.94.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.94.apk</span><span>7 191 709 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.95.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.95.apk</span><span>7 202 080 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.94.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.95.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.95</h2>
+  <ul>
+    <li><strong>Écran Téléchargements en cartes.</strong> Les transferts s'affichent en lignes larges : icône d'état (téléchargement, erreur, terminé), titre du film ou de la série avec l'épisode, statut et progression, octets reçus sur la taille totale — comme sur les captures.</li>
+    <li><strong>Une action par état.</strong> « X » arrête un transfert en cours, la flèche circulaire relance un transfert en pause ou échoué, la corbeille supprime le fichier après confirmation.</li>
+    <li><strong>Sous-titre hors-ligne.</strong> L'en-tête affiche « N élément(s) disponible(s) hors-ligne » à côté du titre Téléchargements ; films et séries restent regroupés, la recherche filtre la liste.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.94</h2>
   <ul>
@@ -740,7 +747,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 742fc262b5d5317324508a9f23c36acb7e5208c04ba36bc5a42374e51fe8b698<br>
+    APK — SHA-256 : e7de92a47cf12d7296fa863f8a91c0fc9dda7baaf87ab38cb98ed62009e5ff1d<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.

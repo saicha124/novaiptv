@@ -16,6 +16,8 @@
     <!-- Texte secondaire du bandeau : plus clair, car il passe sur l'affiche. -->
     <color name="textHero">#D6DAE2</color>
     <color name="textFaint">#555570</color>
+    <!-- Erreur d'un téléchargement (croix d'arrêt, icône d'échec). -->
+    <color name="danger">#FF4D5E</color>
     <color name="stroke">#232833</color>
     <color name="scrim">#E6000000</color>
     <!-- Badges de type de source IPTV (couleurs par type, façon Nexora). -->
