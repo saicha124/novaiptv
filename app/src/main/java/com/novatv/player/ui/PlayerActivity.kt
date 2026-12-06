@@ -106,6 +106,8 @@ class PlayerActivity : AppCompatActivity() {
         /** Sans nouvelle image pendant ce délai, le flux est considéré figé. */
         private const val STALL_MS = 12_000L
         private const val WATCH_MS = 5_000L
+        /** Avance minimale avant de mettre la lecture en pause pour recharger. */
+        private const val REFILL_FLOOR_MS = 4_000L
         /** Sauvegarde de position VOD toutes les 15 s. */
         private const val POSITION_SAVE_MS = 15_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
@@ -163,6 +165,18 @@ class PlayerActivity : AppCompatActivity() {
     private var stallHold = false
     /** Instant où le buffering a commencé, pour relancer si ça dure trop. */
     private var bufferingStart = 0L
+
+    /** Réserve réellement appliquée au lecteur, en secondes (journal + barre). */
+    private var appliedReserveSec = 0
+    private var appliedMaxReserveSec = 0
+
+    /** Garde-fou de réserve : pause brève pour recharger au lieu de se figer. */
+    private var refillHold = false
+    private var refillSince = 0L
+    private var refillLastBuffered = 0L
+    private var refillSpeed = 1f
+    /** Délai avant de réarmer le garde-fou, pour ne pas boucler pause/reprise. */
+    private var refillCooldownUntil = 0L
 
     /** Journal de lecture : titre en cours, début et dernière mesure périodique. */
     private var streamLabel = ""
@@ -362,6 +376,12 @@ class PlayerActivity : AppCompatActivity() {
             updateNetworkBadge()
             updateRecordButton()
             if (quickVisible) updateQuickLabels()
+            // Attente de préchargement : barre de réserve, et garde-fou qui met
+            // la lecture en pause plutôt que de laisser l'image se figer.
+            player?.let { exo ->
+                updatePreloadUi(exo)
+                bufferSafety(exo)
+            }
             // Toutes les 30 s : position, réserve et débit réels, pour dater
             // précisément une coupure dans le journal. L'écriture du journal est
             // faite sur un fil à part, elle ne gêne pas la lecture.
@@ -557,25 +577,21 @@ class PlayerActivity : AppCompatActivity() {
         downloaded: Boolean = false,
         isVod: Boolean = false
     ) {
+        refillHold = false
+        refillCooldownUntil = 0L
         // Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge.
         val bufferSec = bufferSeconds()
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
         // Appareils à mémoire limitée (ex. Mi Box S 1re gen, 2 Go RAM) : on
         // renforce le tampon et on plafonne la qualité pour absorber les
         // coupures d'un réseau bridé ou d'un fournisseur IPTV saturé.
-        // Tampon supplémentaire désactivé : sur les box à mémoire limitée
-        // (Mi Box et équivalents), les +30 s retardaient le démarrage de la
-        // lecture et faisaient tourner le cercle de chargement sans image.
-        val bufferSecAdj = bufferSec
         // Mode heures chargées (18 h–00 h) : tampon renforcé pour absorber la charge.
         val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
-        // Appareil à mémoire limitée : un gros tampon coûte de la RAM et retarde
-        // le démarrage. On le plafonne au lieu de le renforcer.
-        val effectiveBuffer = when {
-            lowEnd -> minOf(bufferSecAdj, 45)
-            evening -> maxOf(bufferSecAdj, 90)
-            else -> bufferSecAdj
-        }
+        // Le réglage choisi est appliqué tel quel : 30, 60, 90 ou 120 s, même en
+        // mode mémoire limitée (l'ancien plafond de 30/45/60 s empêchait d'utiliser
+        // les options 90 et 120 s).
+        val reserveSec = if (evening) maxOf(bufferSec, 90) else bufferSec
+        val maxReserveSec = reserveSec * 2
         // Priorité Continuité : on attend d'avoir de la réserve avant de repartir,
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
         // vite, quitte à repasser par un court temps de chargement.
@@ -583,16 +599,17 @@ class PlayerActivity : AppCompatActivity() {
         // Le retard est assumé (direct comme film/série) : on constitue une vraie
         // réserve avant de lancer l'image, plutôt que de démarrer au plus vite et
         // de se figer dès que le serveur ralentit.
-        //   • lecture : la réserve choisie (30 à 120 s), plafonnée à 60 s pour
-        //     rester supportable sur un appareil à mémoire limitée ;
+        //   • lecture : exactement la réserve choisie (30 à 120 s) ;
         //   • avance maximale : le double, pour continuer à charger pendant la
         //     lecture ;
         //   • reprise après un gel : on attend 15 s de réserve au lieu de 6 s.
-        val reserveSec = if (lowEnd) minOf(effectiveBuffer, 30) else minOf(effectiveBuffer, 60)
-        val maxReserveSec = reserveSec * 2
-        // Sans plafond d'octets suffisant, ExoPlayer n'atteindrait jamais la
-        // réserve demandée et resterait sur le cercle de chargement.
-        val maxBytes = if (lowEnd) 64L * 1024 * 1024 else 192L * 1024 * 1024
+        // Sans budget d'octets suffisant, ExoPlayer n'atteindrait jamais la réserve
+        // demandée et resterait sur le cercle de chargement : on dimensionne donc
+        // le budget sur la réserve (≈ 1,1 Mo par seconde d'avance).
+        val maxBytes = (reserveSec * 1_100_000L)
+            .coerceIn(48L * 1024 * 1024, if (lowEnd) 144L * 1024 * 1024 else 200L * 1024 * 1024)
+        appliedReserveSec = reserveSec
+        appliedMaxReserveSec = maxReserveSec
         val loadControl = if (isVod) {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
@@ -606,8 +623,8 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    if (lowLatency) minOf(effectiveBuffer * 600, 20_000) else reserveSec * 1000,
-                    if (lowLatency) minOf(effectiveBuffer * 800, 30_000) else maxReserveSec * 1000,
+                    if (lowLatency) minOf(reserveSec * 600, 20_000) else reserveSec * 1000,
+                    if (lowLatency) minOf(reserveSec * 800, 30_000) else maxReserveSec * 1000,
                     if (lowLatency) 4000 else 8000,
                     if (lowLatency) 8000 else 15_000
                 )
@@ -1804,11 +1821,91 @@ class PlayerActivity : AppCompatActivity() {
     /** Réglages appliqués au flux, pour comparer deux journaux. */
     private fun streamConfigLabel(): String {
         val evening = repo.store.eveningMode || isEveningHours()
+        val reserve = if (appliedReserveSec > 0) appliedReserveSec else plannedReserveSec()
+        val speed = player?.playbackParameters?.speed ?: (if (evening) 0.90f else 1f)
+        return "tampon=${bufferSeconds()}s · réserve=${reserve}s" +
+            " · avance max=${reserve * 2}s · vitesse=${formatSpeed(speed)}" +
+            " · soirée=$evening · réseau=${networkLabel()}"
+    }
+
+    /** Vitesse de lecture appliquée, pour le journal (0.90×, 1.00×, 1.10×…). */
+    private fun formatSpeed(speed: Float): String =
+        "${String.format(java.util.Locale.US, "%.2f", speed)}×"
+
+    /**
+     * Réserve que le lecteur va demander d'après les réglages courants : la
+     * même valeur que [setupPlayer], pour que le journal ne montre jamais une
+     * réserve plafonnée qui n'est pas celle réellement utilisée.
+     */
+    private fun plannedReserveSec(): Int {
         val buffer = bufferSeconds()
-        val applied = if (evening) maxOf(buffer, 90) else buffer
-        val reserve = if (repo.store.lowEndMode || repo.store.ecoMode) minOf(applied, 30)
-        else minOf(applied, 60)
-        return "tampon=${applied}s · réserve=${reserve}s · soirée=$evening · réseau=${networkLabel()}"
+        val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
+        val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
+        return if (evening) maxOf(buffer, 90) else buffer
+    }
+
+    /** Barre de progression de l'attente : réserve déjà chargée / réserve voulue. */
+    private fun updatePreloadUi(exo: ExoPlayer) {
+        val target = appliedReserveSec
+        if (target <= 0) return
+        if (binding.buffering.visibility != View.VISIBLE) return
+        val ahead = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        binding.preloadBar.progress = (ahead * 100 / target).coerceIn(0, 100)
+        binding.preloadText.text = if (ahead >= target) {
+            "Réserve prête : ${ahead} s d'avance"
+        } else {
+            "Préchargement ${ahead} / ${target} s"
+        }
+    }
+
+    /**
+     * Sécurité anti-gel : quand l'avance réelle devient trop mince (serveur
+     * lent, y compris à 0,90×), on met la lecture en pause le temps de
+     * reconstruire la réserve au lieu de laisser l'image se figer ou de subir
+     * des micro-coupures. La vitesse choisie est restaurée à la reprise.
+     */
+    private fun bufferSafety(exo: ExoPlayer) {
+        if (directMode && catchupProgram != null) return
+        if (exo.playbackState != Player.STATE_READY) return
+        val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        val reserveMs = appliedReserveSec.coerceAtLeast(1) * 1000L
+        if (refillHold) {
+            val now = System.currentTimeMillis()
+            val growing = exo.bufferedPosition > refillLastBuffered
+            refillLastBuffered = exo.bufferedPosition
+            val enough = ahead >= minOf(10_000L, reserveMs / 2)
+            // Sans progression ni réserve suffisante au bout de 8 s, on repart
+            // quand même : mieux vaut une image saccadée qu'un écran figé.
+            val giveUp = now - refillSince >= 8_000L && !growing
+            val tooLong = now - refillSince >= 12_000L
+            if (enough || giveUp || tooLong) {
+                refillHold = false
+                refillCooldownUntil = now + 20_000L
+                exo.playbackParameters = PlaybackParameters(refillSpeed)
+                binding.buffering.visibility = View.GONE
+                TimingLog.log(
+                    "lecture: réserve reconstituée à ${ahead / 1000}s · reprise" +
+                        " à ${formatSpeed(refillSpeed)} · «$streamLabel»"
+                )
+            }
+            return
+        }
+        // Rien à faire tant que la lecture n'a pas démarré (préchargement initial).
+        if (!exo.isPlaying) return
+        if (System.currentTimeMillis() < refillCooldownUntil) return
+        if (ahead >= REFILL_FLOOR_MS) return
+        refillHold = true
+        refillSince = System.currentTimeMillis()
+        refillLastBuffered = exo.bufferedPosition
+        refillSpeed = exo.playbackParameters.speed
+        exo.pause()
+        binding.buffering.visibility = View.VISIBLE
+        binding.preloadText.text = "Reconstitution de la réserve…"
+        TimingLog.log(
+            "lecture: avance basse (${ahead / 1000}s) · pause de reconstitution" +
+                " · vitesse=${formatSpeed(refillSpeed)} · «$streamLabel»"
+        )
     }
 
     /** Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge. */

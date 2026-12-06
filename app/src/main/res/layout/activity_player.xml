@@ -16,13 +16,41 @@
         app:show_buffering="never"
         app:use_controller="false" />
 
-    <ProgressBar
+    <!-- Attente de préchargement : le cercle et la barre de réserve. -->
+    <LinearLayout
         android:id="@+id/buffering"
-        android:layout_width="54dp"
-        android:layout_height="54dp"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:indeterminateTint="@color/accent"
-        android:visibility="gone" />
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/bufferingSpinner"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:indeterminateTint="@color/accent" />
+
+        <ProgressBar
+            android:id="@+id/preloadBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="240dp"
+            android:layout_height="6dp"
+            android:layout_marginTop="14dp"
+            android:max="100"
+            android:progress="0"
+            android:progressBackgroundTint="#4DFFFFFF"
+            android:progressTint="@color/accent" />
+
+        <TextView
+            android:id="@+id/preloadText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="@color/textDim"
+            android:textSize="13sp" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/errorText"

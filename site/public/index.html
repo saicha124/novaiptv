@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.99 — Tampon anti-coupure renforcé</title>
+<title>NovaTV 2.13.100 — Réglage de tampon appliqué et barre de préchargement</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.99</h1>
-  <p class="lead">versionCode 197, minSdk 21, cible Android 14. 2.13.99 : le retard de lecture est assumé pour éviter les coupures — réserve plus large en direct comme en film/série, reprise après un gel seulement une fois 15 s d'avance reconstituées.</p>
+    <h1>NovaTV 2.13.100</h1>
+  <p class="lead">versionCode 198, minSdk 21, cible Android 14. 2.13.100 : le tampon choisi (30, 60, 90 ou 120 s) est appliqué tel quel en direct comme en film/série, une barre de préchargement montre l'attente des secondes de réserve, et un garde-fou met en pause pour recharger au lieu de laisser l'image se figer.</p>
 
-    <a class="dl" href="/NovaTV-2.13.99.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.99.apk</span><span>7 208 818 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.100.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.100.apk</span><span>7 210 411 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.99.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.100.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.100</h2>
+  <ul>
+    <li><strong>Le réglage de tampon est vraiment appliqué.</strong> 30, 60, 90 ou 120 s : la réserve demandée n'est plus plafonnée à 60 s ni réduite en mode mémoire limitée, et le budget d'octets du lecteur suit la réserve choisie.</li>
+    <li><strong>Barre de préchargement.</strong> Pendant l'attente, une barre de progression et un compteur affichent l'avance déjà chargée sur la réserve voulue (« Préchargement 12 / 45 s »), puis « Réserve prête ».</li>
+    <li><strong>Journal corrigé.</strong> La ligne « réserve=… » montre la valeur réellement utilisée (plus la valeur plafonnée), avec l'avance maximale et la vitesse de lecture appliquée (0.90×, 1.00×…).</li>
+    <li><strong>Garde-fou anti-gel.</strong> Si l'avance descend sous 4 s, la lecture se met en pause le temps de reconstituer la réserve (barre visible) au lieu de laisser l'image se figer ; elle reprend ensuite à la vitesse choisie, y compris à 0,90×, avec un délai de 20 s avant de réarmer pour ne pas boucler.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.99</h2>
   <ul>

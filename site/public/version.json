@@ -1,7 +1,7 @@
 {
-  "versionCode": 197,
-  "versionName": "2.13.99",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.99.apk",
-  "changelog": "2.13.99 : le retard de lecture est accepté pour supprimer les coupures — réserve de 30 à 60 s en direct comme en film/série (30 s en mémoire limitée), reprise après un gel seulement une fois 15 s d'avance reconstituées, et plafond d'octets relevé pour que cette réserve soit réellement atteignable.",
-  "sha256": "ea16a32d91d3cb11a9453da50975075eb25ec8ed0f925efc713c2844a6f2e688"
+  "versionCode": 198,
+  "versionName": "2.13.100",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.100.apk",
+  "changelog": "2.13.100 : le tampon choisi (30, 60, 90 ou 120 s) est appliqué tel quel en direct comme en film/série, une barre de préchargement montre l'attente des secondes de réserve, la ligne de journal affiche la réserve réellement utilisée avec la vitesse de lecture, et un garde-fou met la lecture en pause pour recharger plutôt que de laisser l'image se figer, y compris à 0,90×.",
+  "sha256": "f5abcd3fc50a48f52e7fb89d90e742df7a2e98e79b45bdc074b273d0c847567c"
 }
