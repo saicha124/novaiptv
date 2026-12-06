@@ -15,7 +15,7 @@ import kotlin.concurrent.thread
 @androidx.media3.common.util.UnstableApi
 object LiveDvr {
 
-    private const val BYTES_PER_SEC = 1_100_000L
+    const val BYTES_PER_SEC = 1_100_000L
     private const val MARGIN_SEC = 60L
     private const val CHUNK = 64 * 1024
     private const val FIRST_FRAME_WAIT_MS = 60_000L
@@ -47,6 +47,8 @@ object LiveDvr {
     private var acceptThread: Thread? = null
 
     val isActive: Boolean get() = running
+    val writePosBytes: Long get() = writePos
+    val isFinished: Boolean get() = finished
 
     fun start(context: Context, sourceUrl: String, delaySec: Int): String {
         if (sourceUrl.isBlank()) return ""

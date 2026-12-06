@@ -218,6 +218,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Désactive le DVR pour cette lecture après un échec du proxy local. */
     private var dvrDisabled = false
     private var dvrFallbackInProgress = false
+    private var dvrRebuffering = false
+    private var dvrRebufferTarget = 0L
+    private var dvrRebufferSeekMs = 0L
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -234,6 +237,10 @@ class PlayerActivity : AppCompatActivity() {
      */
     private val stallWatchdog = object : Runnable {
         override fun run() {
+            if (dvrRebuffering) {
+                handler.postDelayed(this, WATCH_MS)
+                return
+            }
             val exo = player
             if (exo == null) {
                 handler.postDelayed(this, WATCH_MS)
@@ -795,6 +802,7 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (dvrRebuffering) return
                 val status = httpStatus(error)
                 val (errHost, _) = httpInfo(error)
                 TimingLog.log(
@@ -808,18 +816,23 @@ class PlayerActivity : AppCompatActivity() {
                 )
                 if (retryThroughPortal(status)) return
                 if (quickSameUrlRetry(status)) return
-                // Échec du proxy DVR local (ex. HTTP 416, position au-delà du
-                // tampon) : on abandonne le tampon et on lit le flux directement.
-                if (errHost == "127.0.0.1" && dvrSourceUrl.isNotBlank()) {
-                    dvrDisabled = true
-                    LiveDvr.stop()
-                    dvrSourceUrl = ""
-                    dvrLocalUrl = ""
+                // Échec du proxy DVR local (HTTP 416, position au-delà du tampon) :
+                // on garde le tampon actif, on attend qu'il ait téléchargé la
+                // position visée (+ marge DVR_DELAY_SEC) puis on relit depuis le
+                // tampon, afin de conserver la protection contre les coupures.
+                if (errHost == "127.0.0.1" && dvrSourceUrl.isNotBlank() && !dvrRebuffering) {
+                    dvrRebuffering = true
+                    val posMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                    dvrRebufferSeekMs = posMs
+                    dvrRebufferTarget = (posMs * LiveDvr.BYTES_PER_SEC / 1000L) +
+                        (DVR_DELAY_SEC * LiveDvr.BYTES_PER_SEC)
                     binding.errorText.visibility = View.GONE
                     binding.buffering.visibility = View.VISIBLE
-                    TimingLog.log("dvr: échec proxy local ($status), repli sur lecture directe")
+                    binding.preloadBar.progress = 0
+                    binding.preloadText.text = "Chargement du tampon… 0 %"
+                    TimingLog.log("dvr: 416, rechargement du tampon depuis ${posMs / 1000}s")
                     handler.removeCallbacks(reconnectNow)
-                    handler.postDelayed({ playUrl(currentUrl) }, 300L)
+                    startDvrRebufferPoll()
                     return
                 }
                 if (autoFailover(status)) return
@@ -1030,6 +1043,44 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Code HTTP réel de l'erreur de lecture, pour diagnostiquer un refus du portail. */
+    private val dvrRebufferRunnable = Runnable { pollDvrRebuffer() }
+
+    private fun startDvrRebufferPoll() {
+        handler.removeCallbacks(dvrRebufferRunnable)
+        handler.postDelayed(dvrRebufferRunnable, 1000L)
+    }
+
+    private fun pollDvrRebuffer() {
+        if (!dvrRebuffering) return
+        if (!LiveDvr.isActive) {
+            // Tampon arrêté : on abandonne et on repasse en direct.
+            dvrRebuffering = false
+            dvrDisabled = true
+            LiveDvr.stop()
+            dvrSourceUrl = ""
+            dvrLocalUrl = ""
+            binding.buffering.visibility = View.GONE
+            handler.postDelayed({ playUrl(currentUrl) }, 300L)
+            return
+        }
+        val wp = LiveDvr.writePosBytes
+        val pct = if (dvrRebufferTarget > 0L) {
+            ((wp * 100L) / dvrRebufferTarget).toInt().coerceIn(0, 100)
+        } else 0
+        binding.preloadBar.progress = pct
+        binding.preloadText.text = "Chargement du tampon… $pct %"
+        if (wp >= dvrRebufferTarget || LiveDvr.isFinished) {
+            // Assez de données (ou source terminée) : on relit depuis le tampon.
+            dvrRebuffering = false
+            binding.buffering.visibility = View.GONE
+            pendingSeek = dvrRebufferSeekMs
+            TimingLog.log("dvr: tampon prêt (${wp / (1024 * 1024)} Mo), reprise")
+            playUrl(currentUrl)
+            return
+        }
+        handler.postDelayed(dvrRebufferRunnable, 1000L)
+    }
+
     private fun httpStatus(error: Throwable): Int {
         var cause: Throwable? = error
         var depth = 0
