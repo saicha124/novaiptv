@@ -184,6 +184,8 @@ class PlayerActivity : AppCompatActivity() {
     private var windowAheadMax = 0L
     /** Direct à fenêtre courte : la pause de reconstitution est inutile. */
     private var guardDisabled = false
+    private var shortWindow = false
+    private var shortWindowLogged = false
 
     /** Journal de lecture : titre en cours, début et dernière mesure périodique. */
     private var streamLabel = ""
@@ -589,6 +591,8 @@ class PlayerActivity : AppCompatActivity() {
         refillStillSince = 0L
         windowAheadMax = 0L
         guardDisabled = false
+        shortWindow = false
+        shortWindowLogged = false
         // Une seule source de vérité pour la réserve : tout ce qui suit lit
         // `plan` au lieu de recalculer.
         val plan = reservePlan()
@@ -1832,6 +1836,7 @@ class PlayerActivity : AppCompatActivity() {
             (if (plan.memoryLimited) " (limitée par la mémoire, ${plan.wantedSec} s demandés)" else "") +
             " · départ=${plan.startSec}s · avance max=${plan.maxSec}s" +
             " · budget=${plan.budgetBytes / (1024 * 1024)} Mo" +
+            " · fenêtre=${windowAheadMax / 1000}s" +
             " · vitesse=${formatSpeed(speed)}" +
             " · soirée=$evening · réseau=${networkLabel()}"
     }
@@ -1933,6 +1938,31 @@ class PlayerActivity : AppCompatActivity() {
                         " · reprise à ${formatSpeed(refillSpeed)}" +
                         " · avance=${ahead / 1000}s · «$streamLabel»"
                 )
+            }
+            return
+        }
+        // Détection d'une fenêtre courte : après 30 s de lecture, si l'avance
+        // maximale n'a jamais dépassé 30 s, le flux ne fournit pas plus. On
+        // passe alors en ralentissement continu à 0,90× pour maximiser le
+        // tampon disponible et éviter les coupures.
+        if (!shortWindow && now - playStartedAt >= 30_000L &&
+            windowAheadMax in 1 until 30_000L
+        ) {
+            shortWindow = true
+        }
+        if (shortWindow) {
+            if (!shortWindowLogged) {
+                shortWindowLogged = true
+                TimingLog.log(
+                    "lecture: fenêtre courte détectée (${windowAheadMax / 1000}s)" +
+                        " · ralentissement continu à 0,90× · «$streamLabel»"
+                )
+            }
+            if (!repo.store.ecoMode) {
+                val cur = exo.playbackParameters.speed
+                if (cur > 0.91f) {
+                    exo.playbackParameters = PlaybackParameters(0.90f, 1.0f)
+                }
             }
             return
         }

@@ -1,7 +1,7 @@
 {
-  "versionCode": 201,
-  "versionName": "2.13.103",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.103.apk",
-  "changelog": "2.13.103 : quand l'avance tombe sous 4 s, le lecteur ralentit à 0,90× au lieu de se geler (pas de freeze, pas de micro-coupure) ; budget mémoire porté à 60 % du tas pour tenir jusqu'à 120 s.",
-  "sha256": "2a1bb4eb58031e97a91d26182fda0a14284cee00c30d8ef420f47fe4cdaa39e7"
+  "versionCode": 202,
+  "versionName": "2.13.104",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.104.apk",
+  "changelog": "2.13.104 : sur un flux à fenêtre courte (moins de 30 s), ralentissement continu à 0,90× pour maximiser le tampon ; la fenêtre réelle détectée est affichée dans le journal (fenêtre=Xs).",
+  "sha256": "55e7c6afac6366c5331f65270471becbb7aff430c8b94a0fe1bec06cd089b383"
 }

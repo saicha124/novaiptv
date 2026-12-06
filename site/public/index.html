@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.103 — Ralentissement au lieu de gel</title>
+<title>NovaTV 2.13.104 — Ralentissement continu sur fenêtre courte</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.103</h1>
-  <p class="lead">versionCode 201, minSdk 21, cible Android 14. 2.13.103 : quand la réserve descend sous 4 s, le lecteur ralentit à 0,90× au lieu de se geler (pas de freeze, pas de micro-coupure), et le budget mémoire passe à 60 % du tas pour tenir jusqu'à 120 s.</p>
+    <h1>NovaTV 2.13.104</h1>
+  <p class="lead">versionCode 202, minSdk 21, cible Android 14. 2.13.104 : sur un flux à fenêtre courte (moins de 30 s), ralentissement continu à 0,90× pour maximiser le tampon ; la fenêtre réelle détectée est affichée dans le journal.</p>
 
-    <a class="dl" href="/NovaTV-2.13.103.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.103.apk</span><span>7 211 206 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.104.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.104.apk</span><span>7 211 639 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,15 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.103.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.104.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.104</h2>
+  <ul>
+    <li><strong>Ralentissement continu sur fenêtre courte.</strong> Si la fenêtre du flux est inférieure à 30 s, le lecteur passe en continu à 0,90× pour rester derrière le direct et maximiser le tampon disponible.</li>
+    <li><strong>Fenêtre détectée dans le journal.</strong> La ligne de santé affiche désormais « fenêtre=Xs » (avance maximale réellement observée).</li>
+  </ul>
 
   <h2>Nouveautés 2.13.103</h2>
   <ul>
