@@ -1,7 +1,7 @@
 {
-  "versionCode": 200,
-  "versionName": "2.13.102",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.102.apk",
-  "changelog": "2.13.102 : refactor — une seule fonction (reservePlan) calcule la réserve voulue, la réserve appliquée, le seuil de départ, l'avance maximale et le budget, utilisée par le lecteur, le journal et la barre de préchargement pour qu'ils ne divergent jamais. Suppression des champs redondants et de plannedReserveSec.",
-  "sha256": "ad8442612d66afd9fabe3082d4a19715f63babd9c3e667083df056f3457921de"
+  "versionCode": 201,
+  "versionName": "2.13.103",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.103.apk",
+  "changelog": "2.13.103 : quand l'avance tombe sous 4 s, le lecteur ralentit à 0,90× au lieu de se geler (pas de freeze, pas de micro-coupure) ; budget mémoire porté à 60 % du tas pour tenir jusqu'à 120 s.",
+  "sha256": "2a1bb4eb58031e97a91d26182fda0a14284cee00c30d8ef420f47fe4cdaa39e7"
 }

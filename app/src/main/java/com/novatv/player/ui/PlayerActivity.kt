@@ -1859,8 +1859,11 @@ class PlayerActivity : AppCompatActivity() {
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
         val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
         val wantedSec = if (evening) maxOf(bufferSec, 90) else bufferSec
-        val heapBudget = (Runtime.getRuntime().maxMemory() / (if (lowEnd) 4 else 3))
-            .coerceIn(48L * 1024 * 1024, 220L * 1024 * 1024)
+        // Budget mémoire : 60 % du tas en mode normal (permet d'approcher les
+        // 120 s demandés sur une box à 224 Mo), 25 % en mode mémoire limitée.
+        val rawHeapBudget = if (lowEnd) (Runtime.getRuntime().maxMemory() / 4)
+        else (Runtime.getRuntime().maxMemory() * 3 / 5)
+        val heapBudget = rawHeapBudget.coerceIn(48L * 1024 * 1024, 180L * 1024 * 1024)
         val maxBytes = minOf(wantedSec * BYTES_PER_SECOND, heapBudget)
         val appliedSec = (maxBytes / BYTES_PER_SECOND).toInt().coerceIn(20, wantedSec)
         return ReservePlan(
@@ -1925,7 +1928,7 @@ class PlayerActivity : AppCompatActivity() {
                 exo.playbackParameters = PlaybackParameters(refillSpeed)
                 binding.buffering.visibility = View.GONE
                 TimingLog.log(
-                    "lecture: " + (if (stalled && !enough) "pause sans effet (fenêtre courte)"
+                    "lecture: " + (if (stalled && !enough) "ralentissement sans effet (fenêtre courte)"
                     else "réserve reconstituée à ${ahead / 1000}s") +
                         " · reprise à ${formatSpeed(refillSpeed)}" +
                         " · avance=${ahead / 1000}s · «$streamLabel»"
@@ -1954,12 +1957,16 @@ class PlayerActivity : AppCompatActivity() {
         refillStillSince = now
         refillLastBuffered = exo.bufferedPosition
         refillSpeed = exo.playbackParameters.speed
-        exo.pause()
+        // Au lieu de geler l'image (pause), on ralentit à 0,90× pour
+        // reconstruire la réserve tout en continuant à afficher : pas de
+        // freeze, pas de micro-coupure, juste un léger ralenti.
+        val slowSpeed = if (repo.store.ecoMode) 1.0f else 0.90f
+        exo.playbackParameters = PlaybackParameters(slowSpeed, 1.0f)
         binding.buffering.visibility = View.VISIBLE
         binding.preloadText.text = "Reconstitution de la réserve…"
         TimingLog.log(
-            "lecture: avance basse (${ahead / 1000}s) · pause de reconstitution" +
-                " · vitesse=${formatSpeed(refillSpeed)} · «$streamLabel»"
+            "lecture: avance basse (${ahead / 1000}s) · ralentissement à ${formatSpeed(slowSpeed)}" +
+                " pour reconstituer · vitesse précédente=${formatSpeed(refillSpeed)} · «$streamLabel»"
         )
     }
 
