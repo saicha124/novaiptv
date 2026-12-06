@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.100 — Réglage de tampon appliqué et barre de préchargement</title>
+<title>NovaTV 2.13.101 — Réserve sûre pour la box et garde-fou fiable</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.100</h1>
-  <p class="lead">versionCode 198, minSdk 21, cible Android 14. 2.13.100 : le tampon choisi (30, 60, 90 ou 120 s) est appliqué tel quel en direct comme en film/série, une barre de préchargement montre l'attente des secondes de réserve, et un garde-fou met en pause pour recharger au lieu de laisser l'image se figer.</p>
+    <h1>NovaTV 2.13.101</h1>
+  <p class="lead">versionCode 199, minSdk 21, cible Android 14. 2.13.101 : la réserve de 120 s est bornée par la mémoire de la box et ne bloque plus la première image (départ après 30 s au plus), le garde-fou anti-gel ne fige plus un direct à fenêtre courte, et le journal n'affiche plus deux « réserve= ».</p>
 
-    <a class="dl" href="/NovaTV-2.13.100.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.100.apk</span><span>7 210 411 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.101.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.101.apk</span><span>7 210 977 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.100.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.101.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.101</h2>
+  <ul>
+    <li><strong>Réserve de 120 s sans risque de plantage.</strong> Le budget d'octets est plafonné au tiers du tas disponible (au quart en mode mémoire limitée). Si la mémoire ne suffit pas, la durée est réduite et le journal écrit « réserve limitée à X s par le budget mémoire » au lieu de remplir le tas jusqu'au plantage.</li>
+    <li><strong>Démarrage jamais bloqué.</strong> L'image part après 30 s de réserve au plus, même avec 120 s choisis ; le lecteur continue de remplir jusqu'au double de la réserve pendant la lecture. La barre de préchargement suit ce seuil de démarrage.</li>
+    <li><strong>Garde-fou fiable en direct à fenêtre courte.</strong> Il détecte qu'une pause n'apporte plus de données au bout de 2,5 s et reprend aussitôt ; si le flux n'a jamais dépassé 8 s d'avance après 45 s de lecture, il se désarme pour ce flux au lieu de figer l'image en boucle.</li>
+    <li><strong>Journal nettoyé.</strong> Une seule « réserve= » (la valeur appliquée), l'avance mesurée s'appelle maintenant « avance= », avec le seuil de départ, l'avance maximale et le budget mémoire.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.100</h2>
   <ul>

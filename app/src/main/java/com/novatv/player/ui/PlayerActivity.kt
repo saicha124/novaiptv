@@ -108,6 +108,10 @@ class PlayerActivity : AppCompatActivity() {
         private const val WATCH_MS = 5_000L
         /** Avance minimale avant de mettre la lecture en pause pour recharger. */
         private const val REFILL_FLOOR_MS = 4_000L
+        /** Réserve d'octets estimée par seconde de vidéo (~9 Mbit/s). */
+        private const val BYTES_PER_SECOND = 1_100_000L
+        /** Attente maximale avant la première image, même avec 120 s choisis. */
+        private const val START_RESERVE_SEC = 30
         /** Sauvegarde de position VOD toutes les 15 s. */
         private const val POSITION_SAVE_MS = 15_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
@@ -168,7 +172,10 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Réserve réellement appliquée au lecteur, en secondes (journal + barre). */
     private var appliedReserveSec = 0
+    private var appliedWantedReserveSec = 0
+    private var appliedStartReserveSec = 0
     private var appliedMaxReserveSec = 0
+    private var appliedBudgetBytes = 0L
 
     /** Garde-fou de réserve : pause brève pour recharger au lieu de se figer. */
     private var refillHold = false
@@ -177,6 +184,12 @@ class PlayerActivity : AppCompatActivity() {
     private var refillSpeed = 1f
     /** Délai avant de réarmer le garde-fou, pour ne pas boucler pause/reprise. */
     private var refillCooldownUntil = 0L
+    /** Dernier instant où la réserve a réellement progressé pendant la pause. */
+    private var refillStillSince = 0L
+    /** Plus grande avance atteinte par le flux : mesure sa fenêtre réelle. */
+    private var windowAheadMax = 0L
+    /** Direct à fenêtre courte : la pause de reconstitution est inutile. */
+    private var guardDisabled = false
 
     /** Journal de lecture : titre en cours, début et dernière mesure périodique. */
     private var streamLabel = ""
@@ -579,6 +592,9 @@ class PlayerActivity : AppCompatActivity() {
     ) {
         refillHold = false
         refillCooldownUntil = 0L
+        refillStillSince = 0L
+        windowAheadMax = 0L
+        guardDisabled = false
         // Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge.
         val bufferSec = bufferSeconds()
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
@@ -590,7 +606,24 @@ class PlayerActivity : AppCompatActivity() {
         // Le réglage choisi est appliqué tel quel : 30, 60, 90 ou 120 s, même en
         // mode mémoire limitée (l'ancien plafond de 30/45/60 s empêchait d'utiliser
         // les options 90 et 120 s).
-        val reserveSec = if (evening) maxOf(bufferSec, 90) else bufferSec
+        val wantedReserveSec = if (evening) maxOf(bufferSec, 90) else bufferSec
+        // Budget d'octets : `largeHeap` est déjà activé, mais une réserve de
+        // 120 s (~130 Mo à 9 Mbit/s) ne doit jamais remplir le tas de la box.
+        // On plafonne le budget au tiers du tas disponible (au quart en mode
+        // mémoire limitée, Mi Box S 1re gen) puis on en déduit la réserve
+        // réellement atteignable.
+        val heapBudget = (Runtime.getRuntime().maxMemory() / (if (lowEnd) 4 else 3))
+            .coerceIn(48L * 1024 * 1024, 220L * 1024 * 1024)
+        val maxBytes = minOf(wantedReserveSec * BYTES_PER_SECOND, heapBudget)
+        // Repli mémoire : si le tas ne couvre pas la réserve choisie, on réduit
+        // la durée réellement demandée au lieu de laisser ExoPlayer remplir le
+        // tas jusqu'au plantage. La réserve appliquée est écrite dans le journal.
+        val reserveSec = (maxBytes / BYTES_PER_SECOND)
+            .coerceIn(20L, wantedReserveSec.toLong()).toInt()
+        // Démarrage : on n'attend jamais 120 s avant la première image. L'image
+        // part après 30 s de réserve au plus, et ExoPlayer continue de remplir
+        // jusqu'à 2× la réserve choisie pendant la lecture.
+        val startReserveSec = minOf(reserveSec, START_RESERVE_SEC)
         val maxReserveSec = reserveSec * 2
         // Priorité Continuité : on attend d'avoir de la réserve avant de repartir,
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
@@ -599,21 +632,27 @@ class PlayerActivity : AppCompatActivity() {
         // Le retard est assumé (direct comme film/série) : on constitue une vraie
         // réserve avant de lancer l'image, plutôt que de démarrer au plus vite et
         // de se figer dès que le serveur ralentit.
-        //   • lecture : exactement la réserve choisie (30 à 120 s) ;
+        //   • lecture : exactement la réserve choisie (30 à 120 s), plafonnée
+        //     par le budget mémoire ;
+        //   • démarrage : 30 s de réserve au plus, pour ne jamais bloquer ;
         //   • avance maximale : le double, pour continuer à charger pendant la
         //     lecture ;
         //   • reprise après un gel : on attend 15 s de réserve au lieu de 6 s.
-        // Sans budget d'octets suffisant, ExoPlayer n'atteindrait jamais la réserve
-        // demandée et resterait sur le cercle de chargement : on dimensionne donc
-        // le budget sur la réserve (≈ 1,1 Mo par seconde d'avance).
-        val maxBytes = (reserveSec * 1_100_000L)
-            .coerceIn(48L * 1024 * 1024, if (lowEnd) 144L * 1024 * 1024 else 200L * 1024 * 1024)
         appliedReserveSec = reserveSec
+        appliedWantedReserveSec = wantedReserveSec
+        appliedStartReserveSec = startReserveSec
         appliedMaxReserveSec = maxReserveSec
+        appliedBudgetBytes = maxBytes
+        if (reserveSec < wantedReserveSec) {
+            TimingLog.log(
+                "lecture: réserve limitée à ${reserveSec}s par le budget mémoire" +
+                    " (${maxBytes / (1024 * 1024)} Mo, tas=${Runtime.getRuntime().maxMemory() / (1024 * 1024)} Mo)"
+            )
+        }
         val loadControl = if (isVod) {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    reserveSec * 1000,
+                    startReserveSec * 1000,
                     maxReserveSec * 1000,
                     8_000,
                     15_000
@@ -623,8 +662,10 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    if (lowLatency) minOf(reserveSec * 600, 20_000) else reserveSec * 1000,
-                    if (lowLatency) minOf(reserveSec * 800, 30_000) else maxReserveSec * 1000,
+                    if (lowLatency) minOf(startReserveSec * 600, 12_000)
+                    else startReserveSec * 1000,
+                    if (lowLatency) minOf(startReserveSec * 800, 30_000)
+                    else maxReserveSec * 1000,
                     if (lowLatency) 4000 else 8000,
                     if (lowLatency) 8000 else 15_000
                 )
@@ -1812,19 +1853,30 @@ class PlayerActivity : AppCompatActivity() {
         TimingLog.log(
             "lecture: «$streamLabel» état=${playerStateName(exo.playbackState)}" +
                 " · pos=${exo.currentPosition / 1000}s" +
-                " · réserve=${buffered / 1000}s" +
+                " · avance=${buffered / 1000}s" +
                 " · débit=${if (estimatedBitsPerSec > 0L) formatBitrate(estimatedBitsPerSec) else "?"}" +
                 " · ${streamConfigLabel()}"
         )
     }
 
-    /** Réglages appliqués au flux, pour comparer deux journaux. */
+    /**
+     * Réglages appliqués au flux, pour comparer deux journaux. La « réserve »
+     * est celle réellement donnée au lecteur (une seule occurrence) ; l'avance
+     * mesurée à l'instant est écrite par [logStreamHealth], sous « avance ».
+     */
     private fun streamConfigLabel(): String {
         val evening = repo.store.eveningMode || isEveningHours()
         val reserve = if (appliedReserveSec > 0) appliedReserveSec else plannedReserveSec()
+        val wanted = if (appliedWantedReserveSec > 0) appliedWantedReserveSec else plannedReserveSec()
+        val start = if (appliedStartReserveSec > 0) appliedStartReserveSec else minOf(reserve, START_RESERVE_SEC)
+        val max = if (appliedMaxReserveSec > 0) appliedMaxReserveSec else reserve * 2
+        val budgetMb = if (appliedBudgetBytes > 0) appliedBudgetBytes / (1024 * 1024) else -1L
         val speed = player?.playbackParameters?.speed ?: (if (evening) 0.90f else 1f)
         return "tampon=${bufferSeconds()}s · réserve=${reserve}s" +
-            " · avance max=${reserve * 2}s · vitesse=${formatSpeed(speed)}" +
+            (if (reserve < wanted) " (limitée par la mémoire, $wanted s demandés)" else "") +
+            " · départ=${start}s · avance max=${max}s" +
+            (if (budgetMb > 0) " · budget=${budgetMb} Mo" else "") +
+            " · vitesse=${formatSpeed(speed)}" +
             " · soirée=$evening · réseau=${networkLabel()}"
     }
 
@@ -1844,16 +1896,21 @@ class PlayerActivity : AppCompatActivity() {
         return if (evening) maxOf(buffer, 90) else buffer
     }
 
-    /** Barre de progression de l'attente : réserve déjà chargée / réserve voulue. */
+    /**
+     * Barre de progression de l'attente. La cible est le seuil de démarrage
+     * (30 s au plus), pas la réserve finale : la barre ne doit pas laisser
+     * croire qu'il faut attendre 120 s avant la première image.
+     */
     private fun updatePreloadUi(exo: ExoPlayer) {
-        val target = appliedReserveSec
+        val target = if (appliedStartReserveSec > 0) appliedStartReserveSec
+        else minOf(appliedReserveSec, START_RESERVE_SEC)
         if (target <= 0) return
         if (binding.buffering.visibility != View.VISIBLE) return
         val ahead = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         binding.preloadBar.progress = (ahead * 100 / target).coerceIn(0, 100)
         binding.preloadText.text = if (ahead >= target) {
-            "Réserve prête : ${ahead} s d'avance"
+            "Réserve prête : ${ahead} s d'avance (objectif ${appliedReserveSec} s)"
         } else {
             "Préchargement ${ahead} / ${target} s"
         }
@@ -1868,35 +1925,56 @@ class PlayerActivity : AppCompatActivity() {
     private fun bufferSafety(exo: ExoPlayer) {
         if (directMode && catchupProgram != null) return
         if (exo.playbackState != Player.STATE_READY) return
+        val now = System.currentTimeMillis()
         val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
         val reserveMs = appliedReserveSec.coerceAtLeast(1) * 1000L
+        // Fenêtre courte : on retient la plus grande avance jamais atteinte par
+        // ce flux. Elle mesure la « fenêtre » réellement disponible (un direct
+        // HLS à 3 segments ne peut pas donner 30 s d'avance).
+        if (ahead > windowAheadMax) windowAheadMax = ahead
         if (refillHold) {
-            val now = System.currentTimeMillis()
             val growing = exo.bufferedPosition > refillLastBuffered
+            if (growing) refillStillSince = now
             refillLastBuffered = exo.bufferedPosition
             val enough = ahead >= minOf(10_000L, reserveMs / 2)
-            // Sans progression ni réserve suffisante au bout de 8 s, on repart
-            // quand même : mieux vaut une image saccadée qu'un écran figé.
-            val giveUp = now - refillSince >= 8_000L && !growing
+            // Aucune donnée nouvelle depuis 2,5 s : la pause ne peut rien
+            // apporter (fenêtre courte, serveur bloqué) → on repart tout de
+            // suite au lieu de laisser l'écran figé 8 à 12 s.
+            val stalled = refillStillSince > 0L && now - refillStillSince >= 2_500L
             val tooLong = now - refillSince >= 12_000L
-            if (enough || giveUp || tooLong) {
+            if (enough || stalled || tooLong) {
                 refillHold = false
                 refillCooldownUntil = now + 20_000L
                 exo.playbackParameters = PlaybackParameters(refillSpeed)
                 binding.buffering.visibility = View.GONE
                 TimingLog.log(
-                    "lecture: réserve reconstituée à ${ahead / 1000}s · reprise" +
-                        " à ${formatSpeed(refillSpeed)} · «$streamLabel»"
+                    "lecture: " + (if (stalled && !enough) "pause sans effet (fenêtre courte)"
+                    else "réserve reconstituée à ${ahead / 1000}s") +
+                        " · reprise à ${formatSpeed(refillSpeed)}" +
+                        " · avance=${ahead / 1000}s · «$streamLabel»"
                 )
             }
             return
         }
+        if (guardDisabled) return
         // Rien à faire tant que la lecture n'a pas démarré (préchargement initial).
         if (!exo.isPlaying) return
-        if (System.currentTimeMillis() < refillCooldownUntil) return
+        if (now < refillCooldownUntil) return
+        // Flux à fenêtre courte : si après 45 s de lecture la réserve n'a jamais
+        // dépassé 8 s, une pause ne pourra jamais la reconstruire. On désarme le
+        // garde-fou pour ce flux au lieu de figer l'image en boucle.
+        if (now - playStartedAt >= 45_000L && windowAheadMax in 1 until REFILL_FLOOR_MS * 2) {
+            guardDisabled = true
+            TimingLog.log(
+                "lecture: fenêtre courte (avance max ${windowAheadMax / 1000}s)" +
+                    " · garde-fou désactivé · «$streamLabel»"
+            )
+            return
+        }
         if (ahead >= REFILL_FLOOR_MS) return
         refillHold = true
-        refillSince = System.currentTimeMillis()
+        refillSince = now
+        refillStillSince = now
         refillLastBuffered = exo.bufferedPosition
         refillSpeed = exo.playbackParameters.speed
         exo.pause()
