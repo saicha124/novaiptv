@@ -190,7 +190,7 @@ class VodActivity : AppCompatActivity() {
                 // Dans les téléchargements, un appui long permet de supprimer
                 // le film ou la série, même si le téléchargement est incomplet.
                 if (currentCategory == DOWNLOADS) {
-                    confirmRemoveDownload(item)
+                    showDownloadActions(item)
                     true
                 } else {
                     false
@@ -198,14 +198,7 @@ class VodActivity : AppCompatActivity() {
             },
             // Corbeille visible sur chaque affiche (écran « Téléch. »).
             onDelete = { item -> confirmRemoveDownload(item) },
-            onClick = { item ->
-                val intent = Intent(this, VodDetailActivity::class.java)
-                intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
-                if (currentCategory == DOWNLOADS) {
-                    intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
-                }
-                startActivity(intent)
-            }
+            onClick = { item -> openDetail(item) }
         )
         OfflineDownloads.downloadManager(this).addListener(downloadListener)
         binding.posterGrid.layoutManager = GridLayoutManager(this, 6)
@@ -504,6 +497,96 @@ class VodActivity : AppCompatActivity() {
         }
     }
 
+    /** Ouvre la fiche d'un film ou d'une série depuis la grille. */
+    private fun openDetail(item: VodItem) {
+        val intent = Intent(this, VodDetailActivity::class.java)
+        intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
+        if (currentCategory == DOWNLOADS) {
+            intent.putExtra(VodDetailActivity.EXTRA_FROM_DOWNLOADS, true)
+        }
+        startActivity(intent)
+    }
+
+    /**
+     * Gestion d'un téléchargement depuis la catégorie « Téléchargements » :
+     * lire, mettre en pause ou reprendre, ou supprimer le titre et ses fichiers.
+     */
+    private fun showDownloadActions(item: VodItem) {
+        lifecycleScope.launch {
+            val downloads = withContext(Dispatchers.IO) {
+                val all = OfflineDownloads.allDownloads(this@VodActivity)
+                if (item.kind == VodItem.KIND_SERIES) {
+                    val episodes = OfflineDownloads
+                        .episodesOfSeries(this@VodActivity, item.id)
+                        .toHashSet()
+                    all.filter {
+                        it.request.id == item.id ||
+                            it.request.id in episodes ||
+                            OfflineDownloads.seriesOf(this@VodActivity, it.request.id) == item.id
+                    }
+                } else {
+                    all.filter {
+                        it.request.id == item.id ||
+                            OfflineDownloads.seriesOf(this@VodActivity, it.request.id) == item.id
+                    }
+                }
+            }
+            val running = downloads.filter {
+                it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED
+            }
+            val stopped = downloads.filter {
+                it.state == Download.STATE_STOPPED || it.state == Download.STATE_FAILED
+            }
+            val labels = ArrayList<String>(4)
+            val actions = ArrayList<() -> Unit>(4)
+            labels += "▶ Lire"
+            actions += { openDetail(item) }
+            if (running.isNotEmpty()) {
+                labels += "⏸ Mettre en pause"
+                actions += {
+                    running.forEach { OfflineDownloads.stop(this@VodActivity, it.request.id) }
+                    android.widget.Toast.makeText(
+                        this@VodActivity,
+                        "Téléchargement mis en pause",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    refreshDownloadGrid()
+                }
+            }
+            if (stopped.isNotEmpty()) {
+                labels += "▶ Reprendre"
+                actions += {
+                    stopped.forEach { OfflineDownloads.resume(this@VodActivity, it.request.id) }
+                    android.widget.Toast.makeText(
+                        this@VodActivity,
+                        "Téléchargement repris",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    refreshDownloadGrid()
+                }
+            }
+            labels += "🗑 Supprimer"
+            actions += { confirmRemoveDownload(item) }
+            AlertDialog.Builder(this@VodActivity)
+                .setTitle(item.name.orEmpty().ifBlank { "Téléchargement" })
+                .setItems(labels.toTypedArray()) { _, which ->
+                    actions.getOrNull(which)?.invoke()
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
+        }
+    }
+
+    /** Recharge la grille des téléchargements après une pause ou une reprise. */
+    private fun refreshDownloadGrid() {
+        lifecycleScope.launch {
+            items = downloadedItems()
+            counts[DOWNLOADS] = items.size
+            buildCategories()
+            render()
+        }
+    }
+
     /**
      * Demande confirmation puis supprime tous les téléchargements d'un titre
      * (film ou série), quel que soit l'état du téléchargement.
@@ -659,7 +742,8 @@ class VodActivity : AppCompatActivity() {
             } else {
                 "${items.size} téléchargement(s) · " +
                     "${OfflineDownloads.formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
-                    "${OfflineDownloads.formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres"
+                    "${OfflineDownloads.formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres" +
+                    " · appui long : gérer"
             }
             return
         }
@@ -748,7 +832,10 @@ class VodActivity : AppCompatActivity() {
         updateCountsLabel()
         val searchDone = searchTotal > 0 && searchScanned >= searchTotal
         when {
-            categories.isEmpty() -> return
+            // Un écran hors-ligne (Téléchargements, Ma liste, Favoris) doit
+            // s'afficher même si le portail n'a renvoyé aucune catégorie.
+            categories.isEmpty() && currentCategory != FAVORITES &&
+                currentCategory != DOWNLOADS && currentCategory != MYLIST -> return
             searching -> if (list.isEmpty()) showEmpty(
                 if (searchDone) "Aucun résultat" else "Recherche…",
                 when {

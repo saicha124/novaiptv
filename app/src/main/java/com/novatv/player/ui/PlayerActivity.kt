@@ -224,7 +224,7 @@ class PlayerActivity : AppCompatActivity() {
                 // Reprise à la position uniquement pour les films et séries :
                 // en direct, un seek décalerait le flux et figerait la lecture.
                 saveVodPosition()
-                if (directMode) pendingSeek = exo.currentPosition else pendingSeek = 0L
+                if (directMode) pendingSeek = reconnectPosition() else pendingSeek = 0L
                 stallHold = true
                 stallLastMove = now
                 TimingLog.log(
@@ -238,18 +238,19 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private val reconnectNow = Runnable {
+        // Reprise à la position uniquement pour les films/séries : une coupure
+        // ou un lien de portail expiré ne doit pas renvoyer le film au début.
+        if (directMode) {
+            saveVodPosition()
+            pendingSeek = reconnectPosition()
+        } else {
+            pendingSeek = 0L
+        }
         // Un titre téléchargé se lit depuis le cache : pas de lien portail à
         // redemander, même après un gel apparent.
         if (OfflineDownloads.isDownloaded(this@PlayerActivity, vodId)) {
             playUrl(currentUrl)
             return@Runnable
-        }
-        // Reprise à la position uniquement pour les films/séries.
-        if (directMode) {
-            saveVodPosition()
-            player?.currentPosition?.let { if (it > 5_000L) pendingSeek = it }
-        } else {
-            pendingSeek = 0L
         }
         stallHold = false
         stallLastMove = System.currentTimeMillis()
@@ -292,6 +293,8 @@ class PlayerActivity : AppCompatActivity() {
     /** Titre VOD en cours, pour mémoriser la position de reprise. */
     private var vodId = ""
     private var pendingSeek = 0L
+    /** Position de lecture saine la plus avancée, pour ne jamais repartir de 0. */
+    private var lastGoodPosition = 0L
 
     private lateinit var drawerAdapter: ChannelAdapter
     private val resizeModes = intArrayOf(
@@ -306,8 +309,17 @@ class PlayerActivity : AppCompatActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             binding.clock.text = formatClock(System.currentTimeMillis())
-            if (directMode) updateDirectProgress()
-            if (directMode) maybePrefetchNext()
+            if (directMode) {
+                // Position saine la plus avancée : elle sert de point de reprise
+                // après une coupure, même si le lecteur retombe à 0 sur erreur.
+                val exo = player
+                if (exo != null && exo.playbackState == Player.STATE_READY && exo.isPlaying) {
+                    lastGoodPosition = maxOf(lastGoodPosition, exo.currentPosition)
+                }
+                updateDirectProgress()
+                maybePrefetchNext()
+                updateQuickLabels()
+            }
             updateProgramInfo()
             updateMediaInfo()
             updateNetworkBadge()
@@ -392,6 +404,7 @@ class PlayerActivity : AppCompatActivity() {
             episodeNumber = intent.getIntExtra(EXTRA_EPISODE_NUMBER, 0)
             seriesId = intent.getStringExtra(EXTRA_SERIES_ID).orEmpty()
             pendingSeek = intent.getLongExtra(EXTRA_START_MS, 0L).coerceAtLeast(0L)
+            lastGoodPosition = pendingSeek
             enterDirectMode(intent.getStringExtra(EXTRA_TITLE).orEmpty())
             playUrl(directUrl)
         } else {
@@ -601,6 +614,9 @@ class PlayerActivity : AppCompatActivity() {
                     nextUrl = ""
                     nextCmd = ""
                     nextId = ""
+                    // Nouvel épisode : la position de reprise repart de zéro.
+                    lastGoodPosition = 0L
+                    pendingSeek = 0L
                     authAttempts = 0
                     val label = nextTitle
                     binding.channelName.text = label
@@ -738,6 +754,7 @@ class PlayerActivity : AppCompatActivity() {
         authAttempts++
         val attempt = authAttempts
         val host = runCatching { URL(currentUrl).host }.getOrNull()
+        if (directMode) pendingSeek = reconnectPosition()
         binding.errorText.visibility = View.GONE
         binding.buffering.visibility = View.VISIBLE
         Toast.makeText(this, R.string.portal_retry, Toast.LENGTH_SHORT).show()
@@ -904,6 +921,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupOverlayButtons() {
+        binding.btnPause.setOnClickListener { togglePause() }
         binding.btnFavorite.setOnClickListener { toggleFavorite() }
         binding.btnRew.setOnClickListener { seekBy(-repo.store.skipSec * 1000L) }
         binding.btnFwd.setOnClickListener { seekBy(repo.store.skipSec * 1000L) }
@@ -1001,9 +1019,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateQuickLabels() {
-        binding.btnQuickPause.text = getString(
+        val label = getString(
             if (player?.isPlaying == true) R.string.quick_pause else R.string.quick_resume
         )
+        binding.btnQuickPause.text = label
+        // Même action dans le menu complet d'un film ou d'un épisode.
+        binding.btnPause.text = label
     }
 
     /** Revenir au direct (quitte le replay en cours). */
@@ -1090,6 +1111,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.progress.thumb = seekThumb
         binding.nextTitle.visibility = View.GONE
         binding.hint.text = getString(R.string.player_hint_vod)
+        binding.btnPause.visibility = View.VISIBLE
         binding.btnRew.visibility = View.VISIBLE
         binding.btnFwd.visibility = View.VISIBLE
         binding.btnReplay.visibility = View.GONE
@@ -1105,6 +1127,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun leaveDirectMode() {
         directMode = false
         binding.hint.text = getString(R.string.player_hint)
+        binding.btnPause.visibility = View.GONE
         binding.btnRew.visibility = View.GONE
         binding.btnFwd.visibility = View.GONE
         binding.channelLogo.visibility = View.VISIBLE
@@ -1305,13 +1328,7 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Recrée le lecteur (nouvelles options) et reprend à la même position. */
     private fun restartPlayer() {
-        val exo = player
-        if (exo != null && directMode) {
-            val position = exo.currentPosition
-            if (position > 5_000L) pendingSeek = position
-        } else {
-            pendingSeek = 0L
-        }
+        pendingSeek = if (directMode) reconnectPosition() else 0L
         handler.removeCallbacks(reconnectNow)
         stallHold = false
         binding.errorText.visibility = View.GONE
@@ -1328,11 +1345,7 @@ class PlayerActivity : AppCompatActivity() {
         val mode = repo.nextMediaMode(host)
         TimingLog.log("lecture: source suivante (jeu d'en-têtes $mode) · hôte=$host")
         Toast.makeText(this, "Nouvelle source…", Toast.LENGTH_SHORT).show()
-        pendingSeek = if (directMode) {
-            (player?.currentPosition ?: 0L).takeIf { it > 5_000L } ?: pendingSeek
-        } else {
-            0L
-        }
+        pendingSeek = if (directMode) reconnectPosition() else 0L
         handler.removeCallbacks(reconnectNow)
         stallHold = false
         binding.errorText.visibility = View.GONE
@@ -1602,6 +1615,7 @@ class PlayerActivity : AppCompatActivity() {
         quickVisible = false
         binding.quickBar.visibility = View.GONE
         binding.overlay.visibility = View.VISIBLE
+        updateQuickLabels()
         binding.root.requestFocus()
         scheduleHideOverlay()
     }
@@ -1623,6 +1637,7 @@ class PlayerActivity : AppCompatActivity() {
     /** Pose le focus sur le premier bouton visible du menu (lecture ou film). */
     private fun focusOverlayActions() {
         val buttons = arrayOf(
+            binding.btnPause,
             binding.btnRew,
             binding.btnFavorite,
             binding.btnChannels,
@@ -1916,6 +1931,18 @@ class PlayerActivity : AppCompatActivity() {
         Toast.makeText(this, "Téléchargement supprimé après lecture", Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * Point de reprise d'un film ou d'un épisode après une relance : la position
+     * la plus avancée connue, pour ne pas repartir du début sur une coupure.
+     */
+    private fun reconnectPosition(): Long {
+        val current = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val known = maxOf(current, lastGoodPosition)
+        if (known > 5_000L) return known
+        val stored = if (vodId.isNotBlank()) repo.store.vodPosition(vodId) else 0L
+        return if (stored > 5_000L) stored else 0L
+    }
+
     /** Mémorise la position pour que « Reprendre la lecture » reprenne vraiment. */
     private fun saveVodPosition() {
         if (!directMode || vodId.isBlank()) return
@@ -1936,6 +1963,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // Touche lecture/pause de la télécommande : utile pour un film sans passer
+        // par le menu.
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+            keyCode == KeyEvent.KEYCODE_HEADSETHOOK
+        ) {
+            togglePause()
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             when {
                 drawerVisible -> closeDrawer()

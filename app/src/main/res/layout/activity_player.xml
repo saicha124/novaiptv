@@ -197,8 +197,15 @@
                 android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/btnPause"
+                style="@style/TvButton"
+                android:text="@string/quick_pause"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/btnFavorite"
                 style="@style/TvButton"
+                android:layout_marginLeft="10dp"
                 android:drawablePadding="6dp"
                 android:text="@string/favorite" />
 
