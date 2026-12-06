@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.98 — Téléchargements dans le menu principal</title>
+<title>NovaTV 2.13.99 — Tampon anti-coupure renforcé</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.98</h1>
-  <p class="lead">versionCode 196, minSdk 21, cible Android 14. 2.13.98 : Téléchargements s'ouvre dans le menu principal, garde le menu à gauche, classe les fichiers en Films et Séries, lance la lecture au clic et ajoute un bouton lecture devant la corbeille.</p>
+    <h1>NovaTV 2.13.99</h1>
+  <p class="lead">versionCode 197, minSdk 21, cible Android 14. 2.13.99 : le retard de lecture est assumé pour éviter les coupures — réserve plus large en direct comme en film/série, reprise après un gel seulement une fois 15 s d'avance reconstituées.</p>
 
-    <a class="dl" href="/NovaTV-2.13.98.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.98.apk</span><span>7 208 576 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.99.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.99.apk</span><span>7 208 818 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.98.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.99.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.99</h2>
+  <ul>
+    <li><strong>Retard accepté, coupures en moins.</strong> La lecture ne démarre qu'une fois une vraie réserve constituée : jusqu'à 60 s d'avance en direct et en film/série (30 s sur un appareil à mémoire limitée), au lieu de 12 à 18 s.</li>
+    <li><strong>Reprise plus prudente après un gel.</strong> Après une coupure, l'image repart seulement quand 15 s de réserve sont revenues (au lieu de 4 à 6 s), ce qui évite la série de gels à répétition.</li>
+    <li><strong>Plafond d'octets relevé.</strong> Le lecteur peut réellement garder cette réserve en mémoire (192 Mo, 64 Mo en mémoire limitée) et n'attend plus indéfiniment une réserve inatteignable.</li>
+    <li><strong>Réglage « Priorité de lecture » conservé.</strong> « Continuité » applique la réserve complète ; « Direct » reste disponible pour ceux qui préfèrent l'image au plus près du direct.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.98</h2>
   <ul>

@@ -580,25 +580,38 @@ class PlayerActivity : AppCompatActivity() {
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
         // vite, quitte à repasser par un court temps de chargement.
         val lowLatency = repo.store.livePriority == "low"
-        // Film/série : lecture en avant de 60 à 120 s pour absorber les micro-
-        // coupures du soir, sans les +30 s de tampon qui retardaient le direct.
+        // Le retard est assumé (direct comme film/série) : on constitue une vraie
+        // réserve avant de lancer l'image, plutôt que de démarrer au plus vite et
+        // de se figer dès que le serveur ralentit.
+        //   • lecture : la réserve choisie (30 à 120 s), plafonnée à 60 s pour
+        //     rester supportable sur un appareil à mémoire limitée ;
+        //   • avance maximale : le double, pour continuer à charger pendant la
+        //     lecture ;
+        //   • reprise après un gel : on attend 15 s de réserve au lieu de 6 s.
+        val reserveSec = if (lowEnd) minOf(effectiveBuffer, 30) else minOf(effectiveBuffer, 60)
+        val maxReserveSec = reserveSec * 2
+        // Sans plafond d'octets suffisant, ExoPlayer n'atteindrait jamais la
+        // réserve demandée et resterait sur le cercle de chargement.
+        val maxBytes = if (lowEnd) 64L * 1024 * 1024 else 192L * 1024 * 1024
         val loadControl = if (isVod) {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    15_000,
-                    if (lowEnd) 60_000 else 120_000,
-                    5_000,
-                    10_000
+                    reserveSec * 1000,
+                    maxReserveSec * 1000,
+                    8_000,
+                    15_000
                 )
+                .setTargetBufferBytes(maxBytes.toInt())
                 .build()
         } else {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    if (lowLatency) effectiveBuffer * 400 else effectiveBuffer * 600,
-                    if (lowLatency) effectiveBuffer * 800 else effectiveBuffer * 1000,
-                    if (lowLatency) 1200 else 4000,
-                    if (lowLatency) 2500 else 6000
+                    if (lowLatency) minOf(effectiveBuffer * 600, 20_000) else reserveSec * 1000,
+                    if (lowLatency) minOf(effectiveBuffer * 800, 30_000) else maxReserveSec * 1000,
+                    if (lowLatency) 4000 else 8000,
+                    if (lowLatency) 8000 else 15_000
                 )
+                .setTargetBufferBytes(maxBytes.toInt())
                 .build()
         }
         val tracks = DefaultTrackSelector(this)
@@ -1793,7 +1806,9 @@ class PlayerActivity : AppCompatActivity() {
         val evening = repo.store.eveningMode || isEveningHours()
         val buffer = bufferSeconds()
         val applied = if (evening) maxOf(buffer, 90) else buffer
-        return "tampon=${applied}s · soirée=$evening · réseau=${networkLabel()}"
+        val reserve = if (repo.store.lowEndMode || repo.store.ecoMode) minOf(applied, 30)
+        else minOf(applied, 60)
+        return "tampon=${applied}s · réserve=${reserve}s · soirée=$evening · réseau=${networkLabel()}"
     }
 
     /** Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge. */

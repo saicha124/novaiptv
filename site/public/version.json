@@ -1,7 +1,7 @@
 {
-  "versionCode": 196,
-  "versionName": "2.13.98",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.98.apk",
-  "changelog": "2.13.98 : Téléchargements dans le menu principal avec le menu à gauche, fichiers classés Films / Séries, lecture directe au clic et bouton lecture devant la corbeille ; catégorie retirée des onglets Films et Séries ; relance immédiate d'un flux direct fermé par le serveur et correction du plantage Replay sur Android 8/9.",
-  "sha256": "2e306d21cd47690f47205217a0e1e745f50905af51076604ddefe9fb10e5e768"
+  "versionCode": 197,
+  "versionName": "2.13.99",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.99.apk",
+  "changelog": "2.13.99 : le retard de lecture est accepté pour supprimer les coupures — réserve de 30 à 60 s en direct comme en film/série (30 s en mémoire limitée), reprise après un gel seulement une fois 15 s d'avance reconstituées, et plafond d'octets relevé pour que cette réserve soit réellement atteignable.",
+  "sha256": "ea16a32d91d3cb11a9453da50975075eb25ec8ed0f925efc713c2844a6f2e688"
 }
