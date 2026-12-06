@@ -1,7 +1,7 @@
 {
-  "versionCode": 188,
-  "versionName": "2.13.90",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.90.apk",
-  "changelog": "2.13.90 : journal de lecture détaillé (coupures datées : heure, hôte, code HTTP, réseau, débit) et moins de coupures le soir — reprise immédiate du flux après une micro-coupure et nouvelles tentatives automatiques du lecteur.",
-  "sha256": "8a1bbe91ad0cdfa5b7178f38ff4b6bf7cac9f97a3c4e3355eb1e87400666d3a7"
+  "versionCode": 189,
+  "versionName": "2.13.91",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.91.apk",
+  "changelog": "2.13.91 : le journal de lecture est enregistré automatiquement dans Download (NovaTV-journal-streaming.txt, mis à jour en continu, même après un plantage), en plus du journal détaillé et des reprises immédiates après coupure.",
+  "sha256": "86d7d084cc7181e29dea6ba6664ddc59eebe5bb0511b7d9d2c4f37bfaded5c9e"
 }

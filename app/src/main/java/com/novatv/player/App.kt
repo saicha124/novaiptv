@@ -70,6 +70,9 @@ class App : Application() {
             override fun onActivityStopped(activity: Activity) {
                 started = (started - 1).coerceAtLeast(0)
                 if (started == 0) CrashLog.setForeground(false)
+                // Application quittée : le journal de lecture est recopié dans
+                // Download tout de suite, pour qu'il soit à jour sur le disque.
+                if (started == 0) TimingLog.flushMirror(this@App)
                 // Sécurité : la télécommande web ne survit pas à la fermeture de
                 // l'application, elle est rouverte à la demande depuis Playlists.
                 if (started == 0) RemoteServer.stop()

@@ -216,7 +216,11 @@ class SettingsActivity : AppCompatActivity() {
             val share = TimingLog.shareIntent(export)
             AlertDialog.Builder(this@SettingsActivity)
                 .setTitle("Journal enregistré")
-                .setMessage("${export.displayPath}\n${export.lineCount} lignes de mesures.")
+                .setMessage(
+                    "${export.displayPath}\n${export.lineCount} lignes de mesures.\n\n" +
+                        "Une copie à jour du journal de lecture se trouve aussi dans " +
+                        "Download/NovaTV-journal-streaming.txt."
+                )
                 .setPositiveButton("Partager") { _, _ ->
                     share?.let { runCatching { startActivity(it) } }
                 }

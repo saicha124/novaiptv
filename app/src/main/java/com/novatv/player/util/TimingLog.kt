@@ -1,5 +1,6 @@
 package com.novatv.player.util
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Mesures de diagnostic de l'application.
@@ -32,6 +34,22 @@ object TimingLog {
 
     /** Taille maximale du journal conservé (au-delà, les plus anciennes lignes partent). */
     private const val MAX_CHARS = 400_000
+
+    /**
+     * Copie permanente du journal dans Download, réécrite sur place : elle est
+     * lisible sans passer par l'application (gestionnaire de fichiers, câble,
+     * envoi par mail) et survit à un plantage ou à une coupure de courant.
+     */
+    private const val MIRROR_NAME = "NovaTV-journal-streaming.txt"
+
+    /** Délai minimal entre deux réécritures de la copie Download. */
+    private const val MIRROR_INTERVAL_MS = 30_000L
+
+    /** La copie Download ne garde que cette fin du journal (taille raisonnable). */
+    private const val MIRROR_MAX_CHARS = 200_000
+
+    /** Dernière réécriture de la copie Download (0 = à réécrire tout de suite). */
+    private val lastMirror = AtomicLong(0L)
 
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "NovaTV-timing").apply { isDaemon = true }
@@ -71,7 +89,119 @@ object TimingLog {
                 if (file.length() > MAX_CHARS) trim(file)
             }
         }
+        // Une erreur de lecture (coupure) part tout de suite dans Download :
+        // après un plantage, le journal doit être à jour au moment du gel.
+        if (line.contains("ERREUR") || line.contains("image figée") ||
+            line.contains("buffering de 20 s")
+        ) {
+            lastMirror.set(0L)
+        }
+        maybeMirror(context)
     }
+
+    /**
+     * Recopie le journal dans Download au plus une fois toutes les 30 s, sur le
+     * fil d'écriture (jamais sur le fil principal).
+     */
+    private fun maybeMirror(context: Context) {
+        val now = System.currentTimeMillis()
+        val last = lastMirror.get()
+        if (last != 0L && now - last < MIRROR_INTERVAL_MS) return
+        if (!lastMirror.compareAndSet(last, now)) return
+        runCatching { writeMirror(context, readInternal(context)) }
+    }
+
+    /**
+     * Force la copie Download : appelée quand l'application passe en
+     * arrière-plan, pour que le fichier soit à jour si l'utilisateur va le lire.
+     */
+    fun flushMirror(context: Context) {
+        val appContext = context.applicationContext
+        runCatching {
+            writer.execute {
+                lastMirror.set(System.currentTimeMillis())
+                writeMirror(appContext, readInternal(appContext))
+            }
+        }
+    }
+
+    private fun readInternal(context: Context): String =
+        runCatching { File(context.filesDir, FILE_NAME).readText() }.getOrDefault("")
+
+    /**
+     * Écrit la copie Download à tous les emplacements accessibles sans droit :
+     * Download public (MediaStore à partir d'Android 10), puis le dossier
+     * Download propre à l'application, puis le dossier privé. Le nom est fixe :
+     * le fichier est remplacé, jamais dupliqué.
+     */
+    private fun writeMirror(context: Context, journal: String) {
+        val text = buildString {
+            append("NovaTV — journal de lecture (copie automatique)\n")
+            append(deviceLabel()).append('\n')
+            append("mis à jour le ").append(fullStamp()).append('\n')
+            append("Réglages → Exporter le journal produit un fichier daté, en plus de cette copie.\n\n")
+            append(journal.takeLast(MIRROR_MAX_CHARS))
+        }
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { writeMirrorMediaStore(context, bytes) }
+        } else {
+            runCatching {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs()
+                File(dir, MIRROR_NAME).writeBytes(bytes)
+            }
+        }
+        // Toujours aussi dans le Download de l'application : accessible par un
+        // gestionnaire de fichiers même si Download public est refusé (box TV).
+        runCatching {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            if (dir != null) {
+                if (!dir.exists()) dir.mkdirs()
+                File(dir, MIRROR_NAME).writeBytes(bytes)
+            }
+        }
+        runCatching {
+            val dir = File(context.filesDir, "Download").apply { if (!exists()) mkdirs() }
+            File(dir, MIRROR_NAME).writeBytes(bytes)
+        }
+    }
+
+    /** Download public via MediaStore : met à jour l'entrée existante au lieu d'en créer une par écriture. */
+    private fun writeMirrorMediaStore(context: Context, bytes: ByteArray) {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val existing = resolver.query(
+            collection,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+            arrayOf(MIRROR_NAME),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) ContentUris.withAppendedId(collection, cursor.getLong(0)) else null
+        }
+        val uri = existing ?: resolver.insert(
+            collection,
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, MIRROR_NAME)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        ) ?: return
+        resolver.openOutputStream(uri, "wt")?.use { stream -> stream.write(bytes) } ?: return
+        if (existing == null) {
+            resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                null,
+                null
+            )
+        }
+    }
+
+    private fun fullStamp(): String =
+        SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US).format(Date())
 
     /** Ne garde que la fin du journal : un fichier lisible, jamais géant. */
     private fun trim(file: File) {
