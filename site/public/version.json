@@ -1,7 +1,7 @@
 {
-  "versionCode": 199,
-  "versionName": "2.13.101",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.101.apk",
-  "changelog": "2.13.101 : la réserve de 120 s est bornée par la mémoire disponible (avec repli et message de journal) et ne bloque plus la première image (départ après 30 s de réserve au plus) ; le garde-fou anti-gel reprend immédiatement quand la pause n'apporte plus de données et se désarme sur un direct à fenêtre courte ; le journal n'affiche plus deux « réserve= ».",
-  "sha256": "514112ae553f82dd52c0b243be53896bfedee03d3e173d6300aac8336f6e7ba9"
+  "versionCode": 200,
+  "versionName": "2.13.102",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.102.apk",
+  "changelog": "2.13.102 : refactor — une seule fonction (reservePlan) calcule la réserve voulue, la réserve appliquée, le seuil de départ, l'avance maximale et le budget, utilisée par le lecteur, le journal et la barre de préchargement pour qu'ils ne divergent jamais. Suppression des champs redondants et de plannedReserveSec.",
+  "sha256": "ad8442612d66afd9fabe3082d4a19715f63babd9c3e667083df056f3457921de"
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.101 — Réserve sûre pour la box et garde-fou fiable</title>
+<title>NovaTV 2.13.102 — Facteur de réserve unique</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.101</h1>
-  <p class="lead">versionCode 199, minSdk 21, cible Android 14. 2.13.101 : la réserve de 120 s est bornée par la mémoire de la box et ne bloque plus la première image (départ après 30 s au plus), le garde-fou anti-gel ne fige plus un direct à fenêtre courte, et le journal n'affiche plus deux « réserve= ».</p>
+    <h1>NovaTV 2.13.102</h1>
+  <p class="lead">versionCode 200, minSdk 21, cible Android 14. 2.13.102 : la règle de réserve (voulue, appliquée, départ, avance max, budget) est calculée par une seule fonction utilisée partout, pour que le journal, la barre de préchargement et le lecteur ne divergent jamais.</p>
 
-    <a class="dl" href="/NovaTV-2.13.101.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.101.apk</span><span>7 210 977 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.102.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.102.apk</span><span>7 211 432 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,15 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.101.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.102.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.102</h2>
+  <ul>
+    <li><strong>Une seule règle de réserve.</strong> La réserve voulue, la réserve appliquée après budget mémoire, le seuil de départ, l'avance maximale et le budget sont calculés par une seule fonction ([reservePlan]) utilisée par le lecteur, le journal et la barre de préchargement. Plus de valeurs divergentes entre ces trois endroits.</li>
+    <li><strong>Code nettoyé.</strong> Les champs redondants (réserve appliquée, voulue, départ, avance max, budget) et l'ancienne fonction plannedReserveSec ont été supprimés ; tout passe par reservePlan().</li>
+  </ul>
 
   <h2>Nouveautés 2.13.101</h2>
   <ul>
