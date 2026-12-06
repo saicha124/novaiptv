@@ -394,14 +394,22 @@ class VodActivity : AppCompatActivity() {
                 )
             )
         }
-        val downloaded = downloadedItems()
-        groups.add(
-            GroupItem(
-                key = "c:$DOWNLOADS",
-                title = if (downloaded.isEmpty()) "⬇ Téléchargements" else "⬇ Téléchargements (${downloaded.size})",
-                kind = GroupItem.Kind.GROUP
+        // Catégorie réservée au menu principal : elle ne doit pas apparaître
+        // dans les catégories Films et Séries.
+        if (downloadsMixed) {
+            val downloaded = downloadedItems()
+            groups.add(
+                GroupItem(
+                    key = "c:$DOWNLOADS",
+                    title = if (downloaded.isEmpty()) {
+                        "⬇ Téléchargements"
+                    } else {
+                        "⬇ Téléchargements (${downloaded.size})"
+                    },
+                    kind = GroupItem.Kind.GROUP
+                )
             )
-        )
+        }
         categories.mapTo(groups) { category ->
             val count = counts[category.id] ?: 0
             GroupItem(

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.97 — Double appui sans clignotement du menu</title>
+<title>NovaTV 2.13.98 — Téléchargements dans le menu principal</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.97</h1>
-  <p class="lead">versionCode 195, minSdk 21, cible Android 14. 2.13.97 : le double appui dans un film ou un épisode recule ou avance directement, du pas réglé dans les options (10 s par défaut), sans afficher ni masquer le menu au passage.</p>
+    <h1>NovaTV 2.13.98</h1>
+  <p class="lead">versionCode 196, minSdk 21, cible Android 14. 2.13.98 : Téléchargements s'ouvre dans le menu principal, garde le menu à gauche, classe les fichiers en Films et Séries, lance la lecture au clic et ajoute un bouton lecture devant la corbeille.</p>
 
-    <a class="dl" href="/NovaTV-2.13.97.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-   <div class="meta"><span>NovaTV-2.13.97.apk</span><span>7 205 365 octets</span></div>
+    <a class="dl" href="/NovaTV-2.13.98.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+   <div class="meta"><span>NovaTV-2.13.98.apk</span><span>7 208 576 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,18 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.97.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.98.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.98</h2>
+  <ul>
+    <li><strong>Téléchargements dans le menu principal.</strong> L'entrée « Téléchargements » ouvre le contenu à droite du menu, sans changer d'écran ; le menu reste donc visible à gauche, et Retour ramène à l'accueil.</li>
+    <li><strong>Films et Séries.</strong> La liste est séparée en deux groupes ; chaque fichier terminé se lance en un clic, avec en plus un bouton lecture devant la corbeille.</li>
+    <li><strong>Catégorie retirée des onglets Films et Séries.</strong> « Téléchargements » n'apparaît plus dans les catégories du catalogue, seulement dans le menu principal.</li>
+    <li><strong>Moins de coupures en direct.</strong> Quand le serveur ferme le flux (fin de session), l'app redemande un lien tout de suite au lieu d'attendre 12 s que l'image se fige.</li>
+    <li><strong>Replay réparé sur Android 8/9.</strong> Une expression régulière refusée par la Mi Box faisait planter l'écran Replay au chargement.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.97</h2>
   <ul>
@@ -760,7 +769,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : b00ce0a8c83e5cdd5d690f94228805e326678c28ea56391a0b589bcc2b259a23<br>
+    APK — SHA-256 : 2e306d21cd47690f47205217a0e1e745f50905af51076604ddefe9fb10e5e768<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.

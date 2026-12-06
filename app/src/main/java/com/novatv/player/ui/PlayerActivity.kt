@@ -686,6 +686,15 @@ class PlayerActivity : AppCompatActivity() {
                     nextUrl.isBlank() && nextCmd.isBlank()
                 ) {
                     endOfflinePlayback()
+                    // Direct : le serveur ferme souvent le flux au bout d'une
+                    // minute. On redemande un lien tout de suite au lieu de
+                    // laisser l'image figée 12 s avant la relance.
+                    if (!directMode && catchupProgram == null) {
+                        TimingLog.log(
+                            "lecture: flux direct terminé · «$streamLabel» · relance immédiate"
+                        )
+                        scheduleReconnect("Flux direct terminé")
+                    }
                 }
                 if (state == Player.STATE_ENDED &&
                     (nextUrl.isNotBlank() || nextCmd.isNotBlank())

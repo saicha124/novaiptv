@@ -1,7 +1,7 @@
 {
-  "versionCode": 195,
-  "versionName": "2.13.97",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.97.apk",
-  "changelog": "2.13.97 : le double appui ne fait plus clignoter le menu — il recule ou avance directement du pas réglé dans les options (10 s par défaut) ; l'appui simple reste seul à afficher ou masquer les commandes.",
-  "sha256": "b00ce0a8c83e5cdd5d690f94228805e326678c28ea56391a0b589bcc2b259a23"
+  "versionCode": 196,
+  "versionName": "2.13.98",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.98.apk",
+  "changelog": "2.13.98 : Téléchargements dans le menu principal avec le menu à gauche, fichiers classés Films / Séries, lecture directe au clic et bouton lecture devant la corbeille ; catégorie retirée des onglets Films et Séries ; relance immédiate d'un flux direct fermé par le serveur et correction du plantage Replay sur Android 8/9.",
+  "sha256": "2e306d21cd47690f47205217a0e1e745f50905af51076604ddefe9fb10e5e768"
 }

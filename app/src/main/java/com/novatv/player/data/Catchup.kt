@@ -13,8 +13,11 @@ import java.util.TimeZone
  */
 object Catchup {
 
-    private val formatStart = Regex("\\$\\{\\(b\\)([^}]*)}")
-    private val formatStop = Regex("\\$\\{\\(e\\)([^}]*)}")
+    // L'accolade fermante doit être échappée : sur Android 8/9, l'ancienne
+    // forme `([^}]*)}` levait PatternSyntaxException au chargement de la classe
+    // et faisait planter l'écran Replay (ExceptionInInitializerError).
+    private val formatStart = Regex("\\$\\{\\(b\\)([^}]*)\\}")
+    private val formatStop = Regex("\\$\\{\\(e\\)([^}]*)\\}")
 
     fun available(channel: Channel): Boolean =
         channel.catchupSource.isNotBlank() || channel.catchupDays > 0

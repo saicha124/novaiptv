@@ -7,8 +7,12 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.R
 import com.novatv.player.databinding.ItemDownloadBinding
+import com.novatv.player.databinding.ItemDownloadSectionBinding
 
-/** Ligne affichée dans l'écran « Téléchargements ». */
+/**
+ * Ligne affichée dans l'écran « Téléchargements ». Un [section] non nul en fait
+ * un en-tête de groupe (« Films », « Séries »).
+ */
 data class DownloadRow(
     val id: String,
     val title: String,
@@ -18,7 +22,8 @@ data class DownloadRow(
     val error: Boolean,
     val completed: Boolean,
     val showCancel: Boolean,
-    val showRetry: Boolean
+    val showRetry: Boolean,
+    val section: String? = null
 )
 
 /** Liste verticale des téléchargements hors-ligne (style de l'écran Téléch.). */
@@ -27,7 +32,7 @@ class DownloadAdapter(
     private val onCancel: (DownloadRow) -> Unit,
     private val onRetry: (DownloadRow) -> Unit,
     private val onDelete: (DownloadRow) -> Unit
-) : RecyclerView.Adapter<DownloadAdapter.Holder>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val rows = ArrayList<DownloadRow>()
 
@@ -39,13 +44,31 @@ class DownloadAdapter(
 
     override fun getItemCount(): Int = rows.size
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val binding = ItemDownloadBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-        return Holder(binding)
+    override fun getItemViewType(position: Int): Int =
+        if (rows[position].section != null) TYPE_HEADER else TYPE_ROW
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == TYPE_HEADER) {
+            SectionHolder(ItemDownloadSectionBinding.inflate(inflater, parent, false))
+        } else {
+            Holder(ItemDownloadBinding.inflate(inflater, parent, false))
+        }
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
-        holder.bind(rows[position])
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val row = rows[position]
+        when (holder) {
+            is SectionHolder -> holder.bind(row)
+            is Holder -> holder.bind(row)
+        }
+    }
+
+    private class SectionHolder(private val binding: ItemDownloadSectionBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(row: DownloadRow) {
+            binding.downloadSectionTitle.text = row.section.orEmpty()
+        }
     }
 
     inner class Holder(private val binding: ItemDownloadBinding) :
@@ -85,9 +108,17 @@ class DownloadAdapter(
             binding.downloadCancel.setOnClickListener { onCancel(row) }
             binding.downloadRetry.visibility = if (row.showRetry) View.VISIBLE else View.GONE
             binding.downloadRetry.setOnClickListener { onRetry(row) }
+            // Lecture directe du fichier terminé (bouton devant la corbeille).
+            binding.downloadPlay.visibility = if (row.completed) View.VISIBLE else View.GONE
+            binding.downloadPlay.setOnClickListener { onOpen(row) }
             binding.downloadDelete.setOnClickListener { onDelete(row) }
 
             binding.root.setOnClickListener { onOpen(row) }
         }
+    }
+
+    private companion object {
+        const val TYPE_ROW = 0
+        const val TYPE_HEADER = 1
     }
 }

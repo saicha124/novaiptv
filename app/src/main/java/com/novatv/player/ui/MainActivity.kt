@@ -10,10 +10,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.graphics.drawable.GradientDrawable
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.exoplayer.offline.Download
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -31,6 +33,8 @@ import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
+import com.novatv.player.ui.adapter.DownloadAdapter
+import com.novatv.player.ui.adapter.DownloadRow
 import com.novatv.player.ui.adapter.FeaturedFilm
 import com.novatv.player.ui.adapter.GroupAdapter
 import com.novatv.player.ui.adapter.HomeAdapter
@@ -38,6 +42,7 @@ import com.novatv.player.ui.adapter.HomeCard
 import com.novatv.player.ui.adapter.HomeSection
 import com.novatv.player.ui.adapter.SourceCard
 import com.novatv.player.ui.adapter.SourceCardAdapter
+import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Parental
 import com.novatv.player.util.Screen
 import com.novatv.player.util.TimingLog
@@ -158,6 +163,17 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
 
+    /** Panneau « Téléchargements » affiché dans le contenu, menu principal à gauche. */
+    private var downloadsTab = false
+    private lateinit var downloadAdapter: DownloadAdapter
+    private val downloadTick = object : Runnable {
+        override fun run() {
+            if (!downloadsTab) return
+            refreshDownloads()
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
     /** Job du dernier rafraîchissement de la liste : annulé si un nouveau arrive. */
     private var rowRefreshJob: Job? = null
 
@@ -255,6 +271,7 @@ class MainActivity : AppCompatActivity() {
         setupRail()
         setupLists()
         setupHome()
+        setupDownloads()
         // L'accueil s'affiche tout de suite ; les catalogues en cache sont relus
         // plus loin, hors du fil principal, sinon la transition reste figée.
 
@@ -285,6 +302,7 @@ class MainActivity : AppCompatActivity() {
         // au lieu de bloquer la transition entre deux écrans.
         handler.post { refreshAfterReturn() }
         if (!homeTab) handler.post { preview.resume() }
+        if (downloadsTab) handler.post { refreshDownloads() }
     }
 
     /**
@@ -341,6 +359,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(clockTick)
         handler.removeCallbacks(listTick)
+        handler.removeCallbacks(downloadTick)
         // Annule le rafraîchissement en cours pour ne pas laisser un calcul
         // tourner en arrière-plan (figeait la navigation au retour).
         rowRefreshJob?.cancel()
@@ -385,6 +404,13 @@ class MainActivity : AppCompatActivity() {
         if (searchActive) {
             hideSearch()
             binding.navSearch.requestFocus()
+            return
+        }
+        // Depuis Téléchargements, Retour ramène à l'accueil plutôt que de
+        // fermer l'application.
+        if (downloadsTab) {
+            showHome()
+            focusHome()
             return
         }
         // Retour progressif : on ne rouvre qu'un niveau à la fois, pour revenir
@@ -491,7 +517,7 @@ class MainActivity : AppCompatActivity() {
         binding.navRecordings.setOnClickListener {
             startActivity(Intent(this, RecordingsActivity::class.java))
         }
-        binding.navDownloads.setOnClickListener { openDownloads() }
+        binding.navDownloads.setOnClickListener { showDownloads() }
         binding.navSources.setOnClickListener {
             startActivity(Intent(this, PlaylistsActivity::class.java))
         }
@@ -713,6 +739,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHome() {
         homeTab = true
+        downloadsTab = false
+        handler.removeCallbacks(downloadTick)
+        binding.downloadsPane.visibility = View.GONE
         setPaneLevel(0)
         preview.forget()
         binding.livePane.visibility = View.GONE
@@ -723,6 +752,9 @@ class MainActivity : AppCompatActivity() {
     /** [collapse] : ouvre l'onglet avec la colonne des catégories repliée. */
     private fun showLive(collapse: Boolean = false) {
         homeTab = false
+        downloadsTab = false
+        handler.removeCallbacks(downloadTick)
+        binding.downloadsPane.visibility = View.GONE
         binding.homePane.visibility = View.GONE
         binding.livePane.visibility = View.VISIBLE
         // L'aperçu n'a de place que sur un écran assez large : la TV, et un
@@ -1199,13 +1231,169 @@ class MainActivity : AppCompatActivity() {
         focusContent()
     }
 
-    /** « Téléchargements » : catalogue Films ouvert sur les titres hors-ligne. */
-    private fun openDownloads() {
-        startActivity(
-            Intent(this, VodActivity::class.java)
-                .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
-                .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_DOWNLOADS)
+    /** Initialise la liste des téléchargements du panneau principal. */
+    private fun setupDownloads() {
+        downloadAdapter = DownloadAdapter(
+            onOpen = { row -> playDownload(row) },
+            onCancel = { row -> stopDownload(row) },
+            onRetry = { row -> resumeDownload(row) },
+            onDelete = { row -> confirmDeleteDownload(row) }
         )
+        binding.downloadList.layoutManager = LinearLayoutManager(this)
+        binding.downloadList.adapter = downloadAdapter
+    }
+
+    /**
+     * « Téléchargements » : le panneau s'ouvre dans le contenu, en gardant le
+     * menu principal à gauche. Les fichiers sont classés Films puis Séries.
+     */
+    private fun showDownloads() {
+        downloadsTab = true
+        homeTab = false
+        preview.forget()
+        preview.stop()
+        binding.homePane.visibility = View.GONE
+        binding.livePane.visibility = View.GONE
+        binding.downloadsPane.visibility = View.VISIBLE
+        binding.emptyPane.visibility = View.GONE
+        binding.loadingPane.visibility = View.GONE
+        refreshDownloads()
+        if (downloadAdapter.itemCount > 0) {
+            binding.downloadList.post { binding.downloadList.requestFocus() }
+        }
+        handler.removeCallbacks(downloadTick)
+        handler.post(downloadTick)
+    }
+
+    private fun refreshDownloads() {
+        if (!downloadsTab || isFinishing || isDestroyed) return
+        downloadAdapter.submit(buildDownloadRows())
+        val available = OfflineDownloads.downloadsByState(this, Download.STATE_COMPLETED).size
+        binding.downloadsSubtitle.text = "$available élément(s) disponible(s) hors-ligne"
+    }
+
+    /** Lignes du panneau, groupées en « Films » puis « Séries ». */
+    private fun buildDownloadRows(): List<DownloadRow> {
+        val persisted = OfflineDownloads.downloadedVodItemsAll(this).associateBy { it.id }
+        val films = ArrayList<DownloadRow>()
+        val series = ArrayList<DownloadRow>()
+        OfflineDownloads.allDownloads(this).forEach { download ->
+            val id = download.request.id
+            val seriesId = OfflineDownloads.seriesOf(this, id)
+            val item = persisted[id] ?: persisted[seriesId]
+            val isSeries = seriesId.isNotBlank() || item?.kind == VodItem.KIND_SERIES
+            val baseName = item?.name.orEmpty().ifBlank { id }
+            val label = if (seriesId.isNotBlank()) OfflineDownloads.episodeLabel(this, id) else ""
+            val title = if (label.isBlank()) baseName else "$baseName · $label"
+
+            val total = download.contentLength.coerceAtLeast(0L)
+            val received = download.getBytesDownloaded().coerceAtLeast(0L)
+            val percent = if (total > 0L) ((received * 100) / total).toInt().coerceIn(0, 100) else 0
+            val bytes = if (total > 0L) {
+                "${OfflineDownloads.formatBytes(received)} / ${OfflineDownloads.formatBytes(total)}"
+            } else {
+                OfflineDownloads.formatBytes(received)
+            }
+            val state = download.state
+            val status = when (state) {
+                Download.STATE_DOWNLOADING -> "Téléchargement en cours… $percent % · $bytes"
+                Download.STATE_QUEUED -> "En attente… $bytes"
+                Download.STATE_STOPPED -> "En pause · $bytes"
+                Download.STATE_FAILED -> "Échec du téléchargement · $bytes"
+                Download.STATE_COMPLETED -> "Disponible hors-ligne · $bytes"
+                else -> "Suppression…"
+            }
+            val row = DownloadRow(
+                id = id,
+                title = title,
+                status = status,
+                progress = percent,
+                showProgress = state == Download.STATE_DOWNLOADING ||
+                    state == Download.STATE_QUEUED || state == Download.STATE_STOPPED,
+                error = state == Download.STATE_FAILED,
+                completed = state == Download.STATE_COMPLETED,
+                showCancel = state == Download.STATE_DOWNLOADING ||
+                    state == Download.STATE_QUEUED,
+                showRetry = state == Download.STATE_STOPPED || state == Download.STATE_FAILED
+            )
+            if (isSeries) series.add(row) else films.add(row)
+        }
+        val activeFirst = Comparator<DownloadRow> { a, b ->
+            rankDownload(a).compareTo(rankDownload(b))
+        }
+        val result = ArrayList<DownloadRow>(films.size + series.size + 2)
+        if (films.isNotEmpty()) {
+            result.add(
+                DownloadRow("", "Films", "", 0, false, false, false, false, false, section = "Films")
+            )
+            result.addAll(films.sortedWith(activeFirst))
+        }
+        if (series.isNotEmpty()) {
+            result.add(
+                DownloadRow("", "Séries", "", 0, false, false, false, false, false, section = "Séries")
+            )
+            result.addAll(series.sortedWith(activeFirst))
+        }
+        return result
+    }
+
+    private fun rankDownload(row: DownloadRow): Int = when {
+        row.showCancel -> 0
+        row.error -> 2
+        row.completed -> 3
+        else -> 1
+    }
+
+    /**
+     * Clic sur un fichier terminé : lecture directe depuis le disque, sans
+     * passer par la fiche du film ou de la série.
+     */
+    private fun playDownload(row: DownloadRow) {
+        val download = runCatching { OfflineDownloads.getDownload(this, row.id) }.getOrNull()
+        if (download == null || download.state != Download.STATE_COMPLETED) {
+            Toast.makeText(this, "Téléchargement pas encore terminé", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val seriesId = OfflineDownloads.seriesOf(this, row.id)
+        OfflineDownloads.downloadedVodItemsAll(this)
+            .firstOrNull { it.id == row.id || it.id == seriesId }
+            ?.let { repo.store.addVodRecent(it) }
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URL, download.request.uri.toString())
+                .putExtra(PlayerActivity.EXTRA_TITLE, row.title)
+                .putExtra(PlayerActivity.EXTRA_VOD_ID, row.id)
+                .putExtra(PlayerActivity.EXTRA_SERIES_ID, seriesId)
+                .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(row.id))
+        )
+    }
+
+    /** Arrête (met en pause) un transfert depuis le panneau. */
+    private fun stopDownload(row: DownloadRow) {
+        OfflineDownloads.stop(this, row.id)
+        Toast.makeText(this, "Téléchargement mis en pause", Toast.LENGTH_SHORT).show()
+        binding.downloadList.postDelayed({ refreshDownloads() }, 300L)
+    }
+
+    /** Reprend un transfert arrêté ou échoué. */
+    private fun resumeDownload(row: DownloadRow) {
+        OfflineDownloads.resume(this, row.id)
+        Toast.makeText(this, "Téléchargement repris", Toast.LENGTH_SHORT).show()
+        binding.downloadList.postDelayed({ refreshDownloads() }, 300L)
+    }
+
+    /** Supprime un fichier téléchargé, après confirmation. */
+    private fun confirmDeleteDownload(row: DownloadRow) {
+        AlertDialog.Builder(this)
+            .setTitle(row.title)
+            .setMessage("Supprimer ce téléchargement ? Les fichiers hors-ligne seront effacés.")
+            .setPositiveButton("Supprimer") { _, _ ->
+                OfflineDownloads.remove(this, row.id)
+                Toast.makeText(this, "Téléchargement supprimé", Toast.LENGTH_SHORT).show()
+                binding.downloadList.postDelayed({ refreshDownloads() }, 200L)
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 
     /** « Ma liste » : films et séries ajoutés via le bouton « Ma liste ». */
@@ -1681,6 +1869,9 @@ class MainActivity : AppCompatActivity() {
     private fun onDataReady() {
         movieRail.ensure()
         seriesRail.ensure()
+        // Le panneau Téléchargements ne dépend pas des chaînes : il ne doit
+        // pas être recouvert par le message « aucune source ».
+        if (downloadsTab) return
         if (!repo.hasChannels) {
             binding.emptyPane.visibility = View.VISIBLE
             binding.groupPane.visibility = View.VISIBLE

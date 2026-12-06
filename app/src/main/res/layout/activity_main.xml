@@ -334,6 +334,66 @@
                     android:paddingBottom="26dp" />
             </LinearLayout>
 
+            <!-- Écran « Téléchargements » : garde le menu principal à gauche,
+                 avec la liste des transferts hors-ligne classée Films / Séries. -->
+            <LinearLayout
+                android:id="@+id/downloadsPane"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/toolbar_height_live"
+                    android:background="@drawable/bg_toolbar"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingLeft="@dimen/toolbar_pad_list"
+                    android:paddingRight="@dimen/toolbar_pad_list">
+
+                    <ImageView
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginRight="12dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_download"
+                        android:tint="@color/accent" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/downloadsTitle"
+                            style="@style/SectionTitle"
+                            android:text="Téléchargements"
+                            android:textSize="26sp" />
+
+                        <TextView
+                            android:id="@+id/downloadsSubtitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="0 élément(s) disponible(s) hors-ligne"
+                            android:textColor="@color/textDim"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/downloadList"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingLeft="18dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="22dp"
+                    android:paddingBottom="24dp" />
+            </LinearLayout>
+
             <LinearLayout
                 android:id="@+id/livePane"
                 android:layout_width="match_parent"
