@@ -11,7 +11,8 @@ import com.novatv.player.util.formatTime
 
 class RecordingAdapter(
     private val onClick: (Recording) -> Unit,
-    private val onLongClick: (Recording) -> Unit
+    private val onLongClick: (Recording) -> Unit,
+    private val onDelete: (Recording) -> Unit = {}
 ) : RecyclerView.Adapter<RecordingAdapter.Holder>() {
 
     private val items = ArrayList<Recording>()
@@ -49,6 +50,7 @@ class RecordingAdapter(
                 onLongClick(recording)
                 true
             }
+            binding.btnDelete.setOnClickListener { onDelete(recording) }
         }
     }
 }

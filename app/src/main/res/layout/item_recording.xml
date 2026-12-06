@@ -46,4 +46,13 @@
             android:textColor="@color/textDim"
             android:textSize="12sp" />
     </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/btnDelete"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Supprimer"
+        android:src="@android:drawable/ic_menu_delete"
+        android:tint="@color/textDim" />
 </LinearLayout>

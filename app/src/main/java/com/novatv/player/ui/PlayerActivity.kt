@@ -165,6 +165,9 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Relances automatiques après coupure (réglages « Reconnexion auto »). */
     private var reconnectAttempts = 0
+    // Circuit breaker : échecs consécutifs par hôte et suspension temporaire.
+    private val hostFailureCount = HashMap<String, Int>()
+    private val hostSuspendedUntil = HashMap<String, Long>()
 
     /** Chien de garde anti-gel (position inchangée). */
     private var stallLastPosition = 0L
@@ -212,6 +215,9 @@ class PlayerActivity : AppCompatActivity() {
     private var dvrSourceUrl = ""
     /** URL locale du tampon DVR (http://127.0.0.1:port/). */
     private var dvrLocalUrl = ""
+    /** Désactive le DVR pour cette lecture après un échec du proxy local. */
+    private var dvrDisabled = false
+    private var dvrFallbackInProgress = false
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -326,6 +332,7 @@ class PlayerActivity : AppCompatActivity() {
         reconnectAttempts = 0
         sameUrlRetries = 0
         failoverAttempts = 0
+        hostFailureCount.clear()
     }
     private var seekThumb: android.graphics.drawable.Drawable? = null
 
@@ -801,6 +808,21 @@ class PlayerActivity : AppCompatActivity() {
                 )
                 if (retryThroughPortal(status)) return
                 if (quickSameUrlRetry(status)) return
+                // Échec du proxy DVR local (ex. HTTP 416) : on abandonne le tampon
+                // et on lit le flux directement au lieu de tourner en boucle.
+                if (errHost == "127.0.0.1" && dvrSourceUrl.isNotBlank()) {
+                    dvrDisabled = true
+                    dvrFallbackInProgress = true
+                    LiveDvr.stop()
+                    dvrSourceUrl = ""
+                    dvrLocalUrl = ""
+                    binding.errorText.visibility = View.GONE
+                    binding.buffering.visibility = View.VISIBLE
+                    TimingLog.log("dvr: échec proxy local ($status), repli sur lecture directe")
+                    handler.removeCallbacks(reconnectNow)
+                    handler.postDelayed({ playUrl(currentUrl) }, 300L)
+                    return
+                }
                 if (autoFailover(status)) return
                 binding.buffering.visibility = View.GONE
                 val (host, _) = httpInfo(error)
@@ -812,7 +834,10 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 binding.errorText.text = reason
                 binding.errorText.visibility = View.VISIBLE
-                scheduleReconnect(reason)
+                // Erreur permanente (4xx hors 408/429) : pas de relance en boucle.
+                val permanent = status in setOf(400, 404, 410, 416, 451) ||
+                    (status in 400..499 && status !in setOf(408, 429))
+                if (!permanent) scheduleReconnect(reason)
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -901,6 +926,16 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(reconnectHealthy)
         val store = repo.store
         if (!store.reconnectAuto || currentUrl.isBlank()) return
+        val host = runCatching { URL(currentUrl).host.orEmpty() }.getOrDefault("")
+        val now = System.currentTimeMillis()
+        val suspendedUntil = hostSuspendedUntil[host] ?: 0L
+        if (host.isNotBlank() && now < suspendedUntil) {
+            binding.errorText.text = "Serveur temporairement suspendu\nNouvelle tentative dans ${(suspendedUntil - now) / 1000} s"
+            binding.buffering.visibility = View.VISIBLE
+            handler.removeCallbacks(reconnectNow)
+            handler.postDelayed(reconnectNow, suspendedUntil - now)
+            return
+        }
         // Mode heures chargées (18 h–00 h) : tentatives accrues (pas de plafond)
         // et délai maximal doublé.
         val evening = isEveningHours()
@@ -911,8 +946,20 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         reconnectAttempts++
+        if (host.isNotBlank()) {
+            val fails = (hostFailureCount[host] ?: 0) + 1
+            hostFailureCount[host] = fails
+            if (fails >= 5) {
+                hostSuspendedUntil[host] = System.currentTimeMillis() + 60_000L
+                hostFailureCount[host] = 0
+                TimingLog.log("lecture: circuit breaker · $host suspendu 60 s")
+            }
+        }
         val maxDelay = if (isEveningHours()) 60_000L else 30_000L
-        val delayMs = minOf(maxDelay, 2_000L shl (reconnectAttempts - 1).coerceAtMost(4))
+        val baseDelay = minOf(maxDelay, 2_000L shl (reconnectAttempts - 1).coerceAtMost(4))
+        // Léger jitter pour éviter que plusieurs clients se reconnectent en même temps.
+        val jitter = (0..499).random().toLong()
+        val delayMs = (baseDelay + jitter).coerceAtMost(maxDelay + 500L)
         val total = if (limit > 0) "$reconnectAttempts/$limit" else "$reconnectAttempts"
         TimingLog.log(
             "lecture: relance $total dans ${delayMs / 1000} s · raison=$reason" +
@@ -1583,10 +1630,15 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playUrl(url: String) {
+        if (!dvrFallbackInProgress) dvrDisabled = false
         // Films et séries : on lit depuis le tampon local (DVR) pour éviter les
         // coupures ; le flux est téléchargé en continu en arrière-plan.
         var playbackUrl = url
-        if (directMode && !downloadedPlayback && !LiveDvr.isHls(url) && url.isNotBlank()) {
+        // Le DVR ne s'applique qu'aux flux HTTP/HTTPS (pas aux fichiers locaux ni
+        // aux enregistrements) : un fichier local servi par le proxy provoquerait
+        // une erreur de conteneur (PARSE_CONTAINER_UNSUPPORTED).
+        if (!dvrDisabled && directMode && !downloadedPlayback && !LiveDvr.isHls(url) && url.isNotBlank() &&
+            url.startsWith("http", ignoreCase = true)) {
             if (dvrSourceUrl == url && LiveDvr.isActive && dvrLocalUrl.isNotBlank()) {
                 playbackUrl = dvrLocalUrl
             } else {
@@ -1611,6 +1663,7 @@ class PlayerActivity : AppCompatActivity() {
             dvrSourceUrl = ""
             dvrLocalUrl = ""
         }
+        dvrFallbackInProgress = false
         currentUrl = url
         binding.errorText.visibility = View.GONE
         // Le chien de garde ne doit pas déclencher de relance pendant le

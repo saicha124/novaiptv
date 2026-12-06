@@ -28,7 +28,8 @@ class RecordingsActivity : AppCompatActivity() {
 
         adapter = RecordingAdapter(
             onClick = { recording -> play(recording) },
-            onLongClick = { recording -> confirmDelete(recording) }
+            onLongClick = { recording -> confirmDelete(recording) },
+            onDelete = { recording -> confirmDelete(recording) }
         )
         binding.recordingList.layoutManager = LinearLayoutManager(this)
         binding.recordingList.adapter = adapter
