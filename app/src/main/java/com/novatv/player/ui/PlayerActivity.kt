@@ -667,9 +667,7 @@ class PlayerActivity : AppCompatActivity() {
         // On borne par la réserve configurée (appliquée au tampon DVR) et par la
         // mémoire disponible, pour ne pas gonfler ExoPlayer au-delà du guide.
         val liveMinMs = 4_000; val liveTargetMs = 20_000; val liveMaxMs = 30_000
-        val liveBackMs = 8_000; val liveRebufMs = 4_000
         val vodMinMs = 10_000; val vodTargetMs = 30_000; val vodMaxMs = 45_000
-        val vodBackMs = 15_000; val vodRebufMs = 8_000
         val reserveMs = plan.appliedSec * 1000
         val liveTarget = minOf(liveTargetMs, reserveMs).coerceAtLeast(15_000)
         val liveMax = minOf(liveMaxMs, reserveMs * 2).coerceAtLeast(liveTarget)
@@ -684,8 +682,8 @@ class PlayerActivity : AppCompatActivity() {
                 .setBufferDurationsMs(
                     if (lowLatency) minOf(vodMinMs, 12_000) else vodMinMs,
                     if (lowLatency) minOf(vodTarget, 30_000) else vodMax,
-                    vodRebufMs,
-                    vodBackMs
+                    5_000,
+                    8_000
                 )
                 .setTargetBufferBytes(maxBytes.toInt())
                 .build()
@@ -694,8 +692,8 @@ class PlayerActivity : AppCompatActivity() {
                 .setBufferDurationsMs(
                     if (lowLatency) minOf(liveMinMs, 8_000) else liveMinMs,
                     if (lowLatency) minOf(liveTarget, 25_000) else liveMax,
-                    liveRebufMs,
-                    liveBackMs
+                    2_000,
+                    4_000
                 )
                 .setTargetBufferBytes(maxBytes.toInt())
                 .build()

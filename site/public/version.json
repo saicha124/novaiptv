@@ -1,8 +1,8 @@
 {
-  "versionCode": 213,
-  "versionName": "2.13.115",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.115.apk",
-  "changelog": "2.13.115 : correction du démarrage après buffering (timeout de lecture allongé pour le proxy DVR local), tampon adaptatif selon le type de contenu (Live TV vs films/séries) selon le guide technique, amélioration de l'affichage du pourcentage de remplissage.",
-  "sha256": "d3cc44da40b73637af3a86ef24dfbd9bfb339cc535f73c42c985aae8a67aa173",
-  "size": 7227915
+  "versionCode": 214,
+  "versionName": "2.13.116",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.116.apk",
+  "changelog": "2.13.116 : correction du crash (minBufferMs < bufferForPlaybackAfterRebufferMs) dans le tampon adaptatif.",
+  "sha256": "802aa198c103cea12f65a9fc6bad80d14abdefe00ca6a2b4babb1f3171546d1e",
+  "size": 7228018
 }
