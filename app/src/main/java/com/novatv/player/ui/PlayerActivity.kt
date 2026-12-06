@@ -1692,7 +1692,10 @@ class PlayerActivity : AppCompatActivity() {
         // Le DVR ne s'applique qu'aux flux HTTP/HTTPS (pas aux fichiers locaux ni
         // aux enregistrements) : un fichier local servi par le proxy provoquerait
         // une erreur de conteneur (PARSE_CONTAINER_UNSUPPORTED).
-        if (!dvrDisabled && directMode && !downloadedPlayback && !LiveDvr.isHls(url) && url.isNotBlank() &&
+        // Le tampon local (DVR) s'applique aussi aux chaînes TV en direct (flux
+        // HTTP non-HLS) : même protection contre les coupures que pour les films
+        // et séries, au prix du retard habituel (DVR_DELAY_SEC).
+        if (!dvrDisabled && !downloadedPlayback && !LiveDvr.isHls(url) && url.isNotBlank() &&
             url.startsWith("http", ignoreCase = true)) {
             if (dvrSourceUrl == url && LiveDvr.isActive && dvrLocalUrl.isNotBlank()) {
                 playbackUrl = dvrLocalUrl
