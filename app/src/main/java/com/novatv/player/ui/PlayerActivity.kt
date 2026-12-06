@@ -808,21 +808,10 @@ class PlayerActivity : AppCompatActivity() {
                 )
                 if (retryThroughPortal(status)) return
                 if (quickSameUrlRetry(status)) return
-                // Échec du proxy DVR local (ex. HTTP 416) : on abandonne le tampon
-                // et on lit le flux directement au lieu de tourner en boucle.
-                if (errHost == "127.0.0.1" && dvrSourceUrl.isNotBlank()) {
-                    dvrDisabled = true
-                    dvrFallbackInProgress = true
-                    LiveDvr.stop()
-                    dvrSourceUrl = ""
-                    dvrLocalUrl = ""
-                    binding.errorText.visibility = View.GONE
-                    binding.buffering.visibility = View.VISIBLE
-                    TimingLog.log("dvr: échec proxy local ($status), repli sur lecture directe")
-                    handler.removeCallbacks(reconnectNow)
-                    handler.postDelayed({ playUrl(currentUrl) }, 300L)
-                    return
-                }
+                // Échec du proxy DVR local (ex. HTTP 416) : on ne désactive pas le
+                // tampon, on laisse la relance réutiliser le proxy existant (qui
+                // continue de télécharger) afin de garder la protection contre
+                // les coupures.
                 if (autoFailover(status)) return
                 binding.buffering.visibility = View.GONE
                 val (host, _) = httpInfo(error)
@@ -835,8 +824,13 @@ class PlayerActivity : AppCompatActivity() {
                 binding.errorText.text = reason
                 binding.errorText.visibility = View.VISIBLE
                 // Erreur permanente (4xx hors 408/429) : pas de relance en boucle.
-                val permanent = status in setOf(400, 404, 410, 416, 451) ||
-                    (status in 400..499 && status !in setOf(408, 429))
+                // Un 416 venant du proxy DVR local (127.0.0.1) n'est pas permanent :
+                // le tampon continue de télécharger, on relance pour réutiliser le proxy.
+                val localDvr = (errHost == "127.0.0.1" && dvrSourceUrl.isNotBlank())
+                val permanent = if (localDvr && status == 416) false else (
+                    status in setOf(400, 404, 410, 416, 451) ||
+                        (status in 400..499 && status !in setOf(408, 429))
+                )
                 if (!permanent) scheduleReconnect(reason)
             }
 
