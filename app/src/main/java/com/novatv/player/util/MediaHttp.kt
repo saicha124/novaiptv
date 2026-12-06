@@ -47,7 +47,11 @@ object MediaHttp {
             .setLoadErrorHandlingPolicy(retryPolicy())
     }
 
-    fun mediaSourceFactory(context: Context, cacheable: Boolean = false): DefaultMediaSourceFactory {
+    fun mediaSourceFactory(
+        context: Context,
+        cacheable: Boolean = false,
+        liveBuffer: Boolean = false
+    ): DefaultMediaSourceFactory {
         val repo = (context.applicationContext as App).repo
         val http = OkHttpDataSource.Factory(repo.mediaClient())
         var dataSource: DataSource.Factory =
@@ -57,6 +61,14 @@ object MediaHttp {
             // reprise d'un film repart sans retélécharger le début.
             dataSource = CacheDataSource.Factory()
                 .setCache(VodCache.get(context))
+                .setUpstreamDataSourceFactory(dataSource)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else if (liveBuffer) {
+            // Tampon disque du direct : les octets déjà lus restent sur le
+            // disque, une relance après coupure les retrouve au lieu de tout
+            // retélécharger, et un programme différé peut être rembobiné.
+            dataSource = CacheDataSource.Factory()
+                .setCache(VodCache.live(context))
                 .setUpstreamDataSourceFactory(dataSource)
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         }

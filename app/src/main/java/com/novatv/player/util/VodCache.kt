@@ -33,8 +33,19 @@ object VodCache {
     /** Taille préchargée par titre (8 Mo suffisent pour démarrer sans coupure). */
     const val PREFETCH_BYTES = 8L * 1024L * 1024L
 
+    /**
+     * Tampon disque du direct : les octets déjà lus restent sur le disque, donc
+     * une relance après coupure repart sans re-télécharger le début, et un
+     * programme en différé peut être rembobiné. Volontairement petit pour ne
+     * pas user la mémoire flash des box et ne pas évincer les films.
+     */
+    const val LIVE_MAX_BYTES = 256L * 1024L * 1024L
+
     @Volatile
     private var cache: SimpleCache? = null
+
+    @Volatile
+    private var liveCache: SimpleCache? = null
 
     private fun dir(context: Context): File =
         File(context.applicationContext.filesDir, "vod-cache")
@@ -53,6 +64,21 @@ object VodCache {
         }
     }
 
+    /** Cache séparé du direct (voir [LIVE_MAX_BYTES]). */
+    fun live(context: Context): SimpleCache {
+        liveCache?.let { return it }
+        synchronized(this) {
+            liveCache?.let { return it }
+            val created = SimpleCache(
+                File(context.applicationContext.filesDir, "live-cache"),
+                LeastRecentlyUsedCacheEvictor(LIVE_MAX_BYTES),
+                StandaloneDatabaseProvider(context.applicationContext)
+            )
+            liveCache = created
+            return created
+        }
+    }
+
     /** Taille occupée sur le disque, en octets (0 si le cache n'est pas ouvert). */
     fun size(context: Context): Long {
         val folder = dir(context)
@@ -66,6 +92,9 @@ object VodCache {
             runCatching { cache?.release() }
             cache = null
             runCatching { dir(context).deleteRecursively() }
+            runCatching { liveCache?.release() }
+            liveCache = null
+            runCatching { File(context.applicationContext.filesDir, "live-cache").deleteRecursively() }
         }
     }
 

@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -152,6 +154,16 @@ class PlayerActivity : AppCompatActivity() {
     /** Reprises immédiates du même lien avant les relances espacées. */
     private var sameUrlRetries = 0
 
+    /** Options retenues à la création du lecteur (recréé si la qualité change). */
+    private var cacheablePlayback = false
+    private var downloadedPlayback = false
+
+    /** Écoute du réseau : relance dès qu'une connexion revient. */
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** Lien de l'épisode suivant résolu juste avant la fin, pour enchaîner sans attente. */
+    private var nextPrepared = false
+
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
         override fun run() {
@@ -295,8 +307,10 @@ class PlayerActivity : AppCompatActivity() {
         override fun run() {
             binding.clock.text = formatClock(System.currentTimeMillis())
             if (directMode) updateDirectProgress()
+            if (directMode) maybePrefetchNext()
             updateProgramInfo()
             updateMediaInfo()
+            updateNetworkBadge()
             updateRecordButton()
             if (quickVisible) updateQuickLabels()
             // Toutes les 30 s : position, réserve et débit réels, pour dater
@@ -356,7 +370,10 @@ class PlayerActivity : AppCompatActivity() {
         val downloaded = !directUrl.isNullOrBlank() &&
             (OfflineDownloads.isDownloaded(this, downloadId) ||
                 OfflineDownloads.isDownloadedAny(this, downloadId))
+        cacheablePlayback = cacheable
+        downloadedPlayback = downloaded
         setupPlayer(cacheable, downloaded)
+        watchNetwork()
         setupDrawer()
         setupOverlayButtons()
         setupQuickMenu()
@@ -436,6 +453,13 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        networkCallback?.let { callback ->
+            runCatching {
+                (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+                    ?.unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
         saveVodPosition()
         commitWatchTime()
         player?.release()
@@ -512,7 +536,11 @@ class PlayerActivity : AppCompatActivity() {
             .setRenderersFactory(renderers)
             .setMediaSourceFactory(
                 if (downloaded) MediaHttp.offlineMediaSourceFactory(this)
-                else MediaHttp.mediaSourceFactory(this, cacheable)
+                else MediaHttp.mediaSourceFactory(
+                    this,
+                    cacheable,
+                    liveBuffer = !cacheable
+                )
             )
             .setTrackSelector(tracks)
             .setLoadControl(loadControl)
@@ -581,7 +609,9 @@ class PlayerActivity : AppCompatActivity() {
                         // moment de le jouer : un lien résolu à l'avance serait
                         // périmé (et un appel de trop invaliderait même celui de
                         // l'épisode en cours sur ces stockages).
-                        val fresh = if (followCmd.isNotBlank()) {
+                        // Lien déjà résolu avant la fin (préchargement) : on
+                        // enchaîne tout de suite au lieu de rappeler le portail.
+                        val fresh = if (followCmd.isNotBlank() && follow.isBlank()) {
                             repo.resolveEpisode(followCmd, followNumber)
                         } else {
                             ""
@@ -881,6 +911,7 @@ class PlayerActivity : AppCompatActivity() {
             if (drawerVisible) closeDrawer() else openDrawer()
         }
         binding.btnTracks.setOnClickListener { showTracksDialog() }
+        binding.btnSource.setOnClickListener { showQualityDialog() }
         binding.btnFormat.setOnClickListener { cycleResizeMode() }
         binding.btnReplay.setOnClickListener { showReplayDialog() }
         binding.btnRecord.setOnClickListener { toggleRecording() }
@@ -1156,6 +1187,189 @@ class PlayerActivity : AppCompatActivity() {
         handler.postDelayed(reconnectNow, 500L)
         TimingLog.log("lecture: reprise immédiate $sameUrlRetries/2 après coupure · «$streamLabel»")
         return true
+    }
+
+    /** Écoute les changements de réseau (Wi-Fi, Ethernet) pendant la lecture. */
+    private fun watchNetwork() {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        if (networkCallback != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                TimingLog.log("réseau: disponible · ${networkLabel()}")
+                handler.post {
+                    updateNetworkBadge()
+                    onNetworkRestored()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                TimingLog.log("réseau: perdu · ${networkLabel()}")
+                handler.post { updateNetworkBadge() }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                handler.post { updateNetworkBadge() }
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching { manager.registerNetworkCallback(request, callback) }
+            .onSuccess { networkCallback = callback }
+    }
+
+    /**
+     * Le réseau revient : on rejoue immédiatement au lieu d'attendre la relance
+     * programmée (jusqu'à 60 s en heures chargées). Rien n'est relancé si la
+     * lecture est saine ou si c'est l'utilisateur qui a mis en pause.
+     */
+    private fun onNetworkRestored() {
+        if (playStartedAt == 0L || currentUrl.isBlank()) return
+        val exo = player ?: return
+        if (!exo.playWhenReady && binding.errorText.visibility != View.VISIBLE) return
+        val bufferingTooLong = exo.playbackState == Player.STATE_BUFFERING &&
+            bufferingStart > 0L && System.currentTimeMillis() - bufferingStart >= 4_000L
+        val failed = binding.errorText.visibility == View.VISIBLE
+        if (!bufferingTooLong && !failed && !stallHold) return
+        sameUrlRetries = 0
+        handler.removeCallbacks(reconnectNow)
+        binding.buffering.visibility = View.VISIBLE
+        TimingLog.log("lecture: réseau revenu, relance immédiate · «$streamLabel»")
+        handler.postDelayed(reconnectNow, 800L)
+    }
+
+    /** Indicateur discret : réseau utilisé, débit annoncé, alerte si trop faible. */
+    private fun updateNetworkBadge() {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+        val kbps = caps?.linkDownstreamBandwidthKbps ?: 0
+        val need = (estimatedBitsPerSec / 1000L).toInt()
+        val type = when {
+            caps == null -> "hors ligne"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+            else -> "réseau"
+        }
+        // Faible : moins de 3,5 Mb/s annoncés, ou à peine le débit du flux.
+        val weak = caps == null ||
+            (kbps in 1..3_500) ||
+            (need > 0 && kbps > 0 && kbps * 3 < need * 4)
+        val label = if (kbps > 0) "$type · ${kbps / 1000} Mb/s" else type
+        binding.netBadge.text = if (weak) "⚠ $label" else label
+        binding.netBadge.setTextColor(
+            getColorCompat(if (weak) android.R.color.holo_orange_light else R.color.textDim)
+        )
+        binding.netBadge.visibility = View.VISIBLE
+    }
+
+    /** Menu qualité / source : plafonne la définition ou change de jeu d'en-têtes. */
+    private fun showQualityDialog() {
+        val items = arrayOf(
+            "Qualité automatique (celle du flux)",
+            "1080p maximum",
+            "720p maximum",
+            "480p maximum",
+            "Source suivante (nouveau lien)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Qualité et source")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> applyQuality(Store.QUALITY_AUTO)
+                    1 -> applyQuality(Store.QUALITY_1080P)
+                    2 -> applyQuality(Store.QUALITY_720P)
+                    3 -> applyQuality(Store.QUALITY_480P)
+                    else -> switchSource()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Le plafond de définition est fixé à la création du lecteur : on le recrée sans perdre la position. */
+    private fun applyQuality(quality: Int) {
+        if (repo.store.videoQuality == quality) return
+        repo.store.videoQuality = quality
+        val name = when (quality) {
+            Store.QUALITY_1080P -> "1080p"
+            Store.QUALITY_720P -> "720p"
+            Store.QUALITY_480P -> "480p"
+            else -> "automatique"
+        }
+        TimingLog.log("lecture: qualité $name · «$streamLabel»")
+        Toast.makeText(this, "Qualité : $name", Toast.LENGTH_SHORT).show()
+        restartPlayer()
+    }
+
+    /** Recrée le lecteur (nouvelles options) et reprend à la même position. */
+    private fun restartPlayer() {
+        val exo = player
+        if (exo != null && directMode) {
+            val position = exo.currentPosition
+            if (position > 5_000L) pendingSeek = position
+        } else {
+            pendingSeek = 0L
+        }
+        handler.removeCallbacks(reconnectNow)
+        stallHold = false
+        binding.errorText.visibility = View.GONE
+        binding.buffering.visibility = View.VISIBLE
+        player?.release()
+        player = null
+        setupPlayer(cacheablePlayback, downloadedPlayback)
+        playUrl(currentUrl)
+    }
+
+    /** Autre jeu d'en-têtes (et lien frais) pour le même flux. */
+    private fun switchSource() {
+        val host = uriHost(currentUrl)
+        val mode = repo.nextMediaMode(host)
+        TimingLog.log("lecture: source suivante (jeu d'en-têtes $mode) · hôte=$host")
+        Toast.makeText(this, "Nouvelle source…", Toast.LENGTH_SHORT).show()
+        pendingSeek = if (directMode) {
+            (player?.currentPosition ?: 0L).takeIf { it > 5_000L } ?: pendingSeek
+        } else {
+            0L
+        }
+        handler.removeCallbacks(reconnectNow)
+        stallHold = false
+        binding.errorText.visibility = View.GONE
+        binding.buffering.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val channel = current
+            val fresh = when {
+                episodeCmd.isNotBlank() -> repo.resolveEpisode(episodeCmd, episodeNumber)
+                channel != null && !directMode -> repo.streamUrl(channel)
+                else -> ""
+            }
+            playUrl(fresh.ifBlank { currentUrl })
+        }
+    }
+
+    /**
+     * Prépare l'épisode suivant 20 s avant la fin : le lien est demandé une
+     * seule fois et déjà prêt, donc l'enchaînement se fait sans écran noir.
+     */
+    private fun maybePrefetchNext() {
+        if (nextPrepared || nextCmd.isBlank()) return
+        if (binding.errorText.visibility == View.VISIBLE) return
+        val exo = player ?: return
+        val duration = exo.duration
+        if (duration <= 0L) return
+        val remaining = duration - exo.currentPosition
+        if (remaining <= 1_000L || remaining > 20_000L) return
+        nextPrepared = true
+        TimingLog.log("lecture: préparation de l'épisode suivant · reste ${remaining / 1000}s")
+        lifecycleScope.launch {
+            val cmd = nextCmd
+            val url = repo.resolveEpisode(cmd, nextNumber)
+            if (url.isNotBlank() && nextCmd == cmd) {
+                nextUrl = url
+                TimingLog.log("lecture: lien de l'épisode suivant prêt")
+            }
+        }
     }
 
     /** Mesure périodique de la lecture : c'est elle qui date les coupures. */

@@ -1,7 +1,7 @@
 {
-  "versionCode": 189,
-  "versionName": "2.13.91",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.91.apk",
-  "changelog": "2.13.91 : le journal de lecture est enregistré automatiquement dans Download (NovaTV-journal-streaming.txt, mis à jour en continu, même après un plantage), en plus du journal détaillé et des reprises immédiates après coupure.",
-  "sha256": "86d7d084cc7181e29dea6ba6664ddc59eebe5bb0511b7d9d2c4f37bfaded5c9e"
+  "versionCode": 190,
+  "versionName": "2.13.92",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.92.apk",
+  "changelog": "2.13.92 : reprise immédiate dès que le réseau revient, indicateur de connexion discret, menu Qualité / source, épisode suivant préchargé, tampon disque du direct et rotation des 3 derniers journaux.",
+  "sha256": "f6bad22cb9b260705f732c9ec991054a459171da033505b9111ac58cfcdb669f"
 }

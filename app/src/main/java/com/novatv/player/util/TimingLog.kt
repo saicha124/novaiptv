@@ -63,7 +63,86 @@ object TimingLog {
     /** À appeler une fois au démarrage de l'application. */
     fun install(context: Context) {
         app = context.applicationContext
+        // Une nouvelle session commence : la copie Download de la précédente
+        // recule d'un cran, seules les trois dernières sessions sont gardées.
+        runCatching {
+            writer.execute { rotateMirror(context.applicationContext) }
+        }
         log("app: démarrage (${deviceLabel()})")
+    }
+
+    /**
+     * Rotation des copies Download : la session qui vient de se terminer devient
+     * `-1`, la précédente `-2`, et la plus ancienne (`-3`) est effacée.
+     */
+    private fun rotateMirror(context: Context) {
+        runCatching { rotateMirrorFiles(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)) }
+        runCatching { rotateMirrorFiles(File(context.filesDir, "Download")) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { rotateMirrorMediaStore(context) }
+        } else {
+            runCatching {
+                rotateMirrorFiles(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+            }
+        }
+    }
+
+    private fun rotateMirrorFiles(dir: File?) {
+        if (dir == null || !dir.exists()) return
+        val current = File(dir, MIRROR_NAME)
+        if (!current.exists() || current.length() < 200L) return
+        File(dir, mirrorName(3)).delete()
+        File(dir, mirrorName(2)).renameTo(File(dir, mirrorName(3)))
+        File(dir, mirrorName(1)).renameTo(File(dir, mirrorName(2)))
+        current.renameTo(File(dir, mirrorName(1)))
+    }
+
+    private fun mirrorName(index: Int): String =
+        MIRROR_NAME.removeSuffix(".txt") + "-$index.txt"
+
+    /** Même rotation dans Download public (MediaStore) : renommage des entrées existantes. */
+    private fun rotateMirrorMediaStore(context: Context) {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        if (findMirrorUri(context, MIRROR_NAME) == null) return
+        deleteMirrorEntry(context, mirrorName(3))
+        renameMirrorEntry(context, mirrorName(2), mirrorName(3))
+        renameMirrorEntry(context, mirrorName(1), mirrorName(2))
+        renameMirrorEntry(context, MIRROR_NAME, mirrorName(1))
+    }
+
+    private fun findMirrorUri(context: Context, name: String): Uri? =
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+            arrayOf(name),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0))
+            } else {
+                null
+            }
+        }
+
+    private fun deleteMirrorEntry(context: Context, name: String) {
+        findMirrorUri(context, name)?.let { uri ->
+            runCatching { context.contentResolver.delete(uri, null, null) }
+        }
+    }
+
+    private fun renameMirrorEntry(context: Context, from: String, to: String) {
+        val uri = findMirrorUri(context, from) ?: return
+        deleteMirrorEntry(context, to)
+        runCatching {
+            context.contentResolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, to) },
+                null,
+                null
+            )
+        }
     }
 
     /** Ajoute une mesure au journal, sans jamais faire échouer l'appelant. */
@@ -171,15 +250,7 @@ object TimingLog {
     private fun writeMirrorMediaStore(context: Context, bytes: ByteArray) {
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-        val existing = resolver.query(
-            collection,
-            arrayOf(MediaStore.MediaColumns._ID),
-            "${MediaStore.MediaColumns.DISPLAY_NAME}=?",
-            arrayOf(MIRROR_NAME),
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) ContentUris.withAppendedId(collection, cursor.getLong(0)) else null
-        }
+        val existing = findMirrorUri(context, MIRROR_NAME)
         val uri = existing ?: resolver.insert(
             collection,
             ContentValues().apply {
