@@ -204,6 +204,8 @@ class PlayerActivity : AppCompatActivity() {
     /** Options retenues à la création du lecteur (recréé si la qualité change). */
     private var cacheablePlayback = false
     private var downloadedPlayback = false
+    /** Vrai si la lecture en cours est un film/série (VOD), pour adapter le tampon. */
+    private var isVodPlayback = false
 
     /** Écoute du réseau : relance dès qu'une connexion revient. */
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -638,6 +640,7 @@ class PlayerActivity : AppCompatActivity() {
         downloaded: Boolean = false,
         isVod: Boolean = false
     ) {
+        isVodPlayback = isVod
         refillHold = false
         refillCooldownUntil = 0L
         refillStillSince = 0L
@@ -658,28 +661,41 @@ class PlayerActivity : AppCompatActivity() {
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
         // vite, quitte à repasser par un court temps de chargement.
         val lowLatency = repo.store.livePriority == "low"
-        val startReserveSec = plan.startSec
-        val maxReserveSec = plan.maxSec
-        val maxBytes = plan.budgetBytes
+        // Tampon adaptatif selon le type de contenu (guide technique §3) :
+        // Live TV : départ 3-6 s, cible 15-25 s, max 25-35 s, rebuffer 2-4 s.
+        // Films/séries : départ 8-15 s, cible 25-45 s, max 45-60 s, rebuffer 5-10 s.
+        // On borne par la réserve configurée (appliquée au tampon DVR) et par la
+        // mémoire disponible, pour ne pas gonfler ExoPlayer au-delà du guide.
+        val liveMinMs = 4_000; val liveTargetMs = 20_000; val liveMaxMs = 30_000
+        val liveBackMs = 8_000; val liveRebufMs = 4_000
+        val vodMinMs = 10_000; val vodTargetMs = 30_000; val vodMaxMs = 45_000
+        val vodBackMs = 15_000; val vodRebufMs = 8_000
+        val reserveMs = plan.appliedSec * 1000
+        val liveTarget = minOf(liveTargetMs, reserveMs).coerceAtLeast(15_000)
+        val liveMax = minOf(liveMaxMs, reserveMs * 2).coerceAtLeast(liveTarget)
+        val vodTarget = minOf(vodTargetMs, reserveMs).coerceAtLeast(25_000)
+        val vodMax = minOf(vodMaxMs, reserveMs * 2).coerceAtLeast(vodTarget)
+        val maxBytes = minOf(
+            (if (isVod) vodMax else liveMax) / 1000 * BYTES_PER_SECOND,
+            plan.budgetBytes
+        ).coerceAtLeast(4 * 1024 * 1024)
         val loadControl = if (isVod) {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    startReserveSec * 1000,
-                    maxReserveSec * 1000,
-                    8_000,
-                    15_000
+                    if (lowLatency) minOf(vodMinMs, 12_000) else vodMinMs,
+                    if (lowLatency) minOf(vodTarget, 30_000) else vodMax,
+                    vodRebufMs,
+                    vodBackMs
                 )
                 .setTargetBufferBytes(maxBytes.toInt())
                 .build()
         } else {
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    if (lowLatency) minOf(startReserveSec * 600, 12_000)
-                    else startReserveSec * 1000,
-                    if (lowLatency) minOf(startReserveSec * 800, 30_000)
-                    else maxReserveSec * 1000,
-                    if (lowLatency) 4000 else 8000,
-                    if (lowLatency) 8000 else 15_000
+                    if (lowLatency) minOf(liveMinMs, 8_000) else liveMinMs,
+                    if (lowLatency) minOf(liveTarget, 25_000) else liveMax,
+                    liveRebufMs,
+                    liveBackMs
                 )
                 .setTargetBufferBytes(maxBytes.toInt())
                 .build()
@@ -1149,6 +1165,10 @@ class PlayerActivity : AppCompatActivity() {
         if (wp >= target || LiveDvr.isFinished) {
             dvrInitialBuffering = false
             binding.buffering.visibility = View.GONE
+            // Le tampon est prêt : on s'assure que la lecture démarre réellement
+            // (le flux était bloqué en attente des données du proxy local).
+            player?.playWhenReady = true
+            player?.play()
             if (LiveDvr.isFinished && wp < target) {
                 // Source terminée avant la réserve : repli en lecture directe.
                 TimingLog.log("dvr: source terminée avant la réserve initiale (${wp / (1024 * 1024)} Mo), repli direct")

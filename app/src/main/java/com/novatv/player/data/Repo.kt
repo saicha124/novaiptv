@@ -69,7 +69,14 @@ class Repo(context: Context) {
             val request = chain.request()
             val builder = request.newBuilder()
             mediaHeaders(request.url.host).forEach { (name, value) -> builder.header(name, value) }
-            chain.proceed(builder.build())
+            // Le proxy DVR local (127.0.0.1) bloque la réponse HTTP jusqu'à ce
+            // que le tampon de réserve soit rempli (jusqu'à 5 min). On allonge
+            // le délai de lecture pour ce seul hôte, sinon ExoPlayer abandonne
+            // avec un 416 et le flux ne démarre jamais après le buffering.
+            val host = request.url.host
+            val local = host == "127.0.0.1" || host == "localhost"
+            val chained = if (local) chain.withReadTimeout(300, TimeUnit.SECONDS) else chain
+            chained.proceed(builder.build())
         }
         // Les liens de stockage redirigent souvent vers un autre CDN : sans ce
         // second passage, le saut perdrait les en-têtes (dont le jeton) et le
