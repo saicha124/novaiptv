@@ -7,6 +7,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.novatv.player.App
@@ -541,6 +542,44 @@ class VodActivity : AppCompatActivity() {
             val actions = ArrayList<() -> Unit>(4)
             labels += "▶ Lire"
             actions += { openDetail(item) }
+            labels += "🔎 Vérifier le téléchargement"
+            actions += { verifyDownloads(downloads.map { it.request.id }) }
+            if (running.isNotEmpty() && downloads.size > 1) {
+                labels += "⏸ Tout mettre en pause"
+                actions += {
+                    val ids = OfflineDownloads.allDownloads(this@VodActivity)
+                        .filter {
+                            it.state == Download.STATE_DOWNLOADING ||
+                                it.state == Download.STATE_QUEUED
+                        }
+                        .map { it.request.id }
+                    ids.forEach { OfflineDownloads.stop(this@VodActivity, it) }
+                    Toast.makeText(
+                        this@VodActivity,
+                        "${ids.size} téléchargement(s) en pause",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    refreshDownloadGrid()
+                }
+            }
+            if (stopped.isNotEmpty() && downloads.size > 1) {
+                labels += "▶ Tout reprendre"
+                actions += {
+                    val ids = OfflineDownloads.allDownloads(this@VodActivity)
+                        .filter {
+                            it.state == Download.STATE_STOPPED ||
+                                it.state == Download.STATE_FAILED
+                        }
+                        .map { it.request.id }
+                    ids.forEach { OfflineDownloads.resume(this@VodActivity, it) }
+                    Toast.makeText(
+                        this@VodActivity,
+                        "${ids.size} téléchargement(s) repris",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    refreshDownloadGrid()
+                }
+            }
             if (running.isNotEmpty()) {
                 labels += "⏸ Mettre en pause"
                 actions += {
@@ -574,6 +613,25 @@ class VodActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Annuler", null)
                 .show()
+        }
+    }
+
+    /**
+     * Vérifie que les fichiers sont bien présents : un téléchargement dont les
+     * données ont disparu est retiré pour être proposé de nouveau.
+     */
+    private fun verifyDownloads(ids: List<String>) {
+        val missing = ids.count { !OfflineDownloads.verify(this, it) }
+        if (missing == 0) {
+            Toast.makeText(this, "Fichiers vérifiés : tout est lisible", Toast.LENGTH_SHORT)
+                .show()
+        } else {
+            Toast.makeText(
+                this,
+                "$missing fichier(s) incomplet(s) : relancez le téléchargement",
+                Toast.LENGTH_LONG
+            ).show()
+            refreshDownloadGrid()
         }
     }
 
@@ -742,8 +800,8 @@ class VodActivity : AppCompatActivity() {
             } else {
                 "${items.size} téléchargement(s) · " +
                     "${OfflineDownloads.formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
-                    "${OfflineDownloads.formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres" +
-                    " · appui long : gérer"
+                    "${OfflineDownloads.formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres · " +
+                    "${repo.store.downloadParallel} à la fois · appui long : gérer"
             }
             return
         }

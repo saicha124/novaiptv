@@ -106,6 +106,16 @@ data class ScheduledRecord(
 
 class Store(context: Context) {
 
+    /** Contexte de l'application, pour détecter un appareil à mémoire limitée. */
+    private val deviceContext: Context = context.applicationContext
+
+    /** Mi Box S et équivalents : 2 Go de RAM annoncés par le système. */
+    private val lowRamDevice: Boolean by lazy {
+        val manager = deviceContext.getSystemService(Context.ACTIVITY_SERVICE)
+            as? android.app.ActivityManager
+        manager?.isLowRamDevice == true
+    }
+
     companion object {
         const val MODE_M3U = "m3u"
         const val MODE_XTREAM = "xtream"
@@ -1147,10 +1157,40 @@ class Store(context: Context) {
         get() = bool("eveningMode", false)
         set(value) = putBool("eveningMode", value)
 
-    /** Mode appareil à mémoire limitée (Mi Box S et équivalents) : tampon renforcé et plafond 720p. */
+    /** Mode appareil à mémoire limitée (Mi Box S et équivalents) : tampon réduit et aperçus coupés. */
     var lowEndMode: Boolean
-        get() = bool("lowEndMode", false)
+        get() = bool("lowEndMode", lowRamDevice)
         set(value) = putBool("lowEndMode", value)
+
+    /** Mode économie : moins d'aperçus, tampon minimal, animations réduites. */
+    var ecoMode: Boolean
+        get() = bool("ecoMode", false)
+        set(value) = putBool("ecoMode", value)
+
+    /** Bascule seule vers une autre source après deux coupures du même flux. */
+    var autoFailover: Boolean
+        get() = bool("autoFailover", true)
+        set(value) = putBool("autoFailover", value)
+
+    /** Téléchargements simultanés : 1 par défaut (box), 2 sur appareil rapide. */
+    var downloadParallel: Int
+        get() = int("downloadParallel", if (lowRamDevice) 1 else 2).coerceIn(1, 2)
+        set(value) = putInt("downloadParallel", value.coerceIn(1, 2))
+
+    /** Support des téléchargements : "internal" ou "external" (clé USB). */
+    var downloadStorage: String
+        get() = str("downloadStorage", "internal")
+        set(value) = putStr("downloadStorage", if (value == "external") "external" else "internal")
+
+    /** Langue de sous-titres retenue (code ISO, vide = choix du flux). */
+    var subtitleLang: String
+        get() = str("subtitleLang", "")
+        set(value) = putStr("subtitleLang", value)
+
+    /** Taille des sous-titres : 0 petit, 1 normal, 2 grand. */
+    var subtitleSize: Int
+        get() = int("subtitleSize", 1).coerceIn(0, 2)
+        set(value) = putInt("subtitleSize", value.coerceIn(0, 2))
 
     /** Historique de recherche (jusqu'à 15 termes, séparés par \u001F). */
     var searchHistory: List<String>
@@ -1377,6 +1417,29 @@ class Store(context: Context) {
         val map = vodPositions
         if (millis <= 0L) map.remove(id) else map[id] = millis
         vodPositions = map
+    }
+
+    /** Durée connue d'un film ou d'un épisode, pour la barre des rails d'accueil. */
+    var vodDurations: MutableMap<String, Long>
+        get() = readStrMap("vodDurations")
+            .mapNotNull { (id, value) -> value.toLongOrNull()?.let { id to it } }
+            .toMap().toMutableMap()
+        set(value) = writeStrMap("vodDurations", value.mapValues { it.value.toString() })
+
+    fun vodDuration(id: String): Long = vodDurations[id] ?: 0L
+
+    fun setVodDuration(id: String, millis: Long) {
+        if (id.isBlank() || millis <= 0L) return
+        val map = vodDurations
+        map[id] = millis
+        vodDurations = map
+    }
+
+    /** Avancement 0…1000 d'un titre, 0 si la durée n'est pas encore connue. */
+    fun vodProgressPermille(id: String): Int {
+        val duration = vodDuration(id)
+        if (duration <= 0L) return 0
+        return ((vodPosition(id) * 1000L) / duration).toInt().coerceIn(0, 1000)
     }
 
     // ------------------------------------------------------------ fichiers

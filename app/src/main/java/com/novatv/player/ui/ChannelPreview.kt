@@ -64,7 +64,9 @@ class ChannelPreview(
 
     /** L'aperçu vidéo peut être coupé dans les Réglages (box qui rame). */
     private val enabled: Boolean
-        get() = repo.store.tvMiniPlayer
+        // Le mode économie coupe l'aperçu vidéo : c'est lui qui coûte le plus
+        // cher en mémoire et en bande passante sur une box lente.
+        get() = repo.store.tvMiniPlayer && !repo.store.ecoMode
 
     /** Aperçu la chaîne survolée ; sans effet si le panneau est masqué. */
     fun hover(value: Channel?) {

@@ -22,7 +22,9 @@ data class HomeCard(
     val meta: String = "",
     val image: String = "",
     val channel: Channel? = null,
-    val vod: VodItem? = null
+    val vod: VodItem? = null,
+    /** Avancement 0…1000 pour « Reprendre la lecture » (0 = pas de barre). */
+    val progress: Int = 0
 )
 
 /** Une rangée de l'accueil avec son en-tête de section. */
@@ -227,6 +229,9 @@ class HomeAdapter(
                 binding.cardTitle.text = card.title
                 binding.cardMeta.text = card.meta
                 binding.cardMeta.visibility = if (card.meta.isBlank()) View.GONE else View.VISIBLE
+                binding.cardProgress.progress = card.progress.coerceIn(0, 1000)
+                binding.cardProgress.visibility =
+                    if (card.progress > 0) View.VISIBLE else View.GONE
 
                 val isChannel = card.channel != null
                 binding.image.scaleType =

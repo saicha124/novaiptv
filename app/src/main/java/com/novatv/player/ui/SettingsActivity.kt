@@ -1,13 +1,16 @@
 package com.novatv.player.ui
 
 import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +24,8 @@ import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivitySettingsBinding
+import com.novatv.player.util.OfflineDownloads
+import com.novatv.player.util.ProviderHealth
 import com.novatv.player.util.TimingLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,6 +135,19 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvMiniPlayer.setOnCheckedChangeListener { _, checked ->
             store.tvMiniPlayer = checked
         }
+        binding.checkLowEnd.isChecked = store.lowEndMode
+        binding.checkLowEnd.setOnCheckedChangeListener { _, checked ->
+            store.lowEndMode = checked
+        }
+        binding.checkEco.isChecked = store.ecoMode
+        binding.checkEco.setOnCheckedChangeListener { _, checked ->
+            store.ecoMode = checked
+        }
+        binding.checkFailover.isChecked = store.autoFailover
+        binding.checkFailover.setOnCheckedChangeListener { _, checked ->
+            store.autoFailover = checked
+        }
+        updateDownloadPrefsLabels()
 
         binding.modeGroup.setOnCheckedChangeListener { _, _ -> updateModeVisibility() }
         binding.btnSave.setOnClickListener { saveAndLoad() }
@@ -162,6 +180,17 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(ImageDiagActivity.intent(this))
         }
         binding.btnExportLog.setOnClickListener { exportLog() }
+        binding.btnHealth.setOnClickListener { showHealth() }
+        binding.btnViewLog.setOnClickListener { showJournal() }
+        binding.btnDownloadParallel.setOnClickListener {
+            val next = if (store.downloadParallel >= 2) 1 else 2
+            store.downloadParallel = next
+            runCatching {
+                OfflineDownloads.downloadManager(this).setMaxParallelDownloads(next)
+            }
+            updateDownloadPrefsLabels()
+        }
+        binding.btnDownloadStorage.setOnClickListener { chooseStorage() }
         binding.btnPaste.setOnClickListener { pasteFromClipboard() }
         binding.btnLocal.setOnClickListener {
             runCatching { pickPlaylist.launch(arrayOf("*/*")) }
@@ -189,7 +218,130 @@ class SettingsActivity : AppCompatActivity() {
      * Écrit les mesures NovaTV-Timing dans Download, puis propose de les
      * partager : sans câble USB, ni Logcat Reader.
      */
+    private fun updateDownloadPrefsLabels() {
+        val store = repo.store
+        binding.btnDownloadParallel.text =
+            "Téléchargements simultanés : ${store.downloadParallel}"
+        val external = OfflineDownloads.externalStorageAvailable(this)
+        binding.btnDownloadStorage.text = when {
+            store.downloadStorage == "external" && external ->
+                "Téléchargements : clé USB / disque externe"
+            store.downloadStorage == "external" ->
+                "Téléchargements : support externe absent (interne utilisé)"
+            else -> "Téléchargements : mémoire interne"
+        }
+    }
+
+    /** Coupures par hôte et par heure, lues dans le journal de lecture. */
+    private fun showHealth() {
+        val report = ProviderHealth.analyze(TimingLog.read(this))
+        AlertDialog.Builder(this)
+            .setTitle("Santé du fournisseur")
+            .setMessage(ProviderHealth.format(report))
+            .setPositiveButton("Journal complet") { _, _ -> showJournal() }
+            .setNeutralButton("Partager") { _, _ -> shareJournal() }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    /** Journal lisible et copiable sans passer par un fichier. */
+    private fun showJournal() {
+        val text = TimingLog.snapshot(this).takeLast(20_000)
+        val view = TextView(this).apply {
+            this.text = text.ifBlank { "(journal vide pour l'instant)" }
+            setTextIsSelectable(true)
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setPadding(28, 12, 28, 12)
+        }
+        val scroll = ScrollView(this).apply { addView(view) }
+        AlertDialog.Builder(this)
+            .setTitle("Journal de lecture")
+            .setView(scroll)
+            .setPositiveButton("Copier") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Journal NovaTV", text))
+                Toast.makeText(this, "Journal copié", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Partager") { _, _ -> shareJournal() }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    /** Export daté puis partage (mail, Drive, WhatsApp…). */
+    private fun shareJournal() {
+        lifecycleScope.launch {
+            val export = withContext(Dispatchers.IO) {
+                TimingLog.export(
+                    this@SettingsActivity,
+                    TimingLog.header(this@SettingsActivity, repo.channelCount)
+                )
+            }
+            val share = TimingLog.shareIntent(export)
+            if (share == null) {
+                Toast.makeText(
+                    this@SettingsActivity,
+                    "Export impossible : utilisez « Afficher le journal » puis Copier",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                runCatching { startActivity(share) }
+            }
+        }
+    }
+
+    /**
+     * Support des téléchargements : mémoire interne ou clé USB. Le changement
+     * n'est proposé que sans téléchargement, pour ne pas laisser de fichiers
+     * orphelins sur l'ancien support.
+     */
+    private fun chooseStorage() {
+        val external = OfflineDownloads.externalStorageAvailable(this)
+        val current = repo.store.downloadStorage
+        val labels = arrayOf(
+            "Mémoire interne" + if (current == "internal") "  ✓" else "",
+            (if (external) "Clé USB / disque externe" else "Aucun support externe détecté") +
+                if (current == "external") "  ✓" else ""
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Support des téléchargements")
+            .setItems(labels) { _, which ->
+                if (which == 1 && !external) {
+                    Toast.makeText(this, "Branchez une clé USB puis rouvrez ce menu", Toast.LENGTH_LONG)
+                        .show()
+                    return@setItems
+                }
+                if (OfflineDownloads.hasDownloads(this)) {
+                    Toast.makeText(
+                        this,
+                        "Supprimez d'abord les téléchargements existants",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setItems
+                }
+                repo.store.downloadStorage = if (which == 1) "external" else "internal"
+                OfflineDownloads.releaseStorage()
+                updateDownloadPrefsLabels()
+                Toast.makeText(this, "Support enregistré", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
     private fun exportLog() {
+        // Android 8/9 : sans ce droit, Download public est refusé et l'export
+        // semblait impossible. On le demande une fois, puis on relance.
+        if (android.os.Build.VERSION.SDK_INT in 23..28 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                11
+            )
+            binding.statusText.text = "Autorisez le stockage puis relancez l'export"
+            return
+        }
         binding.statusText.text = "Export du journal…"
         lifecycleScope.launch {
             val header = buildString {
@@ -218,8 +370,10 @@ class SettingsActivity : AppCompatActivity() {
                 .setTitle("Journal enregistré")
                 .setMessage(
                     "${export.displayPath}\n${export.lineCount} lignes de mesures.\n\n" +
-                        "Une copie à jour du journal de lecture se trouve aussi dans " +
-                        "Download/NovaTV-journal-streaming.txt."
+                        "Copie automatique à jour : " +
+                        TimingLog.journalLocation(this@SettingsActivity) +
+                        "\n\nLe bouton « Afficher le journal » permet aussi de le lire " +
+                        "et de le copier sans fichier."
                 )
                 .setPositiveButton("Partager") { _, _ ->
                     share?.let { runCatching { startActivity(it) } }

@@ -29,6 +29,20 @@
             android:src="@drawable/bg_poster" />
     </FrameLayout>
 
+    <ProgressBar
+        android:id="@+id/cardProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_marginLeft="4dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginRight="4dp"
+        android:max="1000"
+        android:progress="0"
+        android:progressBackgroundTint="@color/textFaint"
+        android:progressTint="@color/accent"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/cardTitle"
         android:layout_width="match_parent"

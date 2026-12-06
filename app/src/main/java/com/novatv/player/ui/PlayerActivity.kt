@@ -1,12 +1,18 @@
 package com.novatv.player.ui
 
 import android.app.ActivityManager
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
@@ -14,6 +20,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.Surface
 import android.view.SurfaceView
@@ -21,14 +28,17 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.SeekBar
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -57,6 +67,8 @@ import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.MediaHttp
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Parental
+import com.novatv.player.util.ProviderHealth
+import com.novatv.player.util.SpeedProbe
 import com.novatv.player.util.TimingLog
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatDuration
@@ -64,7 +76,9 @@ import com.novatv.player.util.formatTime
 import com.novatv.player.util.normalizeName
 import com.novatv.player.util.openExternalPlayer
 import com.novatv.player.util.progressOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.URL
 import java.util.Locale
 import kotlin.math.abs
@@ -92,6 +106,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val WATCH_MS = 5_000L
         /** Sauvegarde de position VOD toutes les 15 s. */
         private const val POSITION_SAVE_MS = 15_000L
+        private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
+        private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
     }
 
     private lateinit var binding: ActivityPlayerBinding
@@ -276,6 +292,7 @@ class PlayerActivity : AppCompatActivity() {
     private val reconnectHealthy = Runnable {
         reconnectAttempts = 0
         sameUrlRetries = 0
+        failoverAttempts = 0
     }
     private var seekThumb: android.graphics.drawable.Drawable? = null
 
@@ -295,6 +312,24 @@ class PlayerActivity : AppCompatActivity() {
     private var pendingSeek = 0L
     /** Position de lecture saine la plus avancée, pour ne jamais repartir de 0. */
     private var lastGoodPosition = 0L
+
+    /** Bascule automatique de source : 3 essais maximum par lecture. */
+    private var failoverAttempts = 0
+    /** Le débit a déjà été testé pour ce lancement (évite une mesure en boucle). */
+    private var speedProbed = false
+    /** Reprise après rallumage de l'écran/HDMI. */
+    private var screenWasPlaying = false
+    /** Hôtes déjà signalés comme instables, pour ne pas répéter l'alerte. */
+    private val warnedHosts = HashSet<String>()
+    private var appliedSubtitleLang = ""
+    private var pipReceiver: BroadcastReceiver? = null
+
+    /** Sélecteur de sous-titre externe (.srt depuis Download ou une clé USB). */
+    private val subtitlePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) attachExternalSubtitle(uri)
+    }
 
     private lateinit var drawerAdapter: ChannelAdapter
     private val resizeModes = intArrayOf(
@@ -384,12 +419,13 @@ class PlayerActivity : AppCompatActivity() {
                 OfflineDownloads.isDownloadedAny(this, downloadId))
         cacheablePlayback = cacheable
         downloadedPlayback = downloaded
-        setupPlayer(cacheable, downloaded)
+        setupPlayer(cacheable, downloaded, !directUrl.isNullOrBlank())
         watchNetwork()
         setupDrawer()
         setupOverlayButtons()
         setupQuickMenu()
         setupSeekBar()
+        registerPlayerReceiver()
 
         nextUrl = intent.getStringExtra(EXTRA_NEXT_URL).orEmpty()
         nextTitle = intent.getStringExtra(EXTRA_NEXT_TITLE).orEmpty()
@@ -406,7 +442,7 @@ class PlayerActivity : AppCompatActivity() {
             pendingSeek = intent.getLongExtra(EXTRA_START_MS, 0L).coerceAtLeast(0L)
             lastGoodPosition = pendingSeek
             enterDirectMode(intent.getStringExtra(EXTRA_TITLE).orEmpty())
-            playUrl(directUrl)
+            requestStart(directUrl)
         } else {
             val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID)
             listKey = intent.getStringExtra(EXTRA_LIST_KEY) ?: "all"
@@ -473,6 +509,8 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         networkCallback = null
+        pipReceiver?.let { receiver -> runCatching { unregisterReceiver(receiver) } }
+        pipReceiver = null
         saveVodPosition()
         commitWatchTime()
         player?.release()
@@ -495,9 +533,14 @@ class PlayerActivity : AppCompatActivity() {
         watchStart = 0L
     }
 
-    private fun setupPlayer(cacheable: Boolean = false, downloaded: Boolean = false) {
+    private fun setupPlayer(
+        cacheable: Boolean = false,
+        downloaded: Boolean = false,
+        isVod: Boolean = false
+    ) {
         // Tampon choisi dans « Lecture » : 30, 60, 90 ou 120 s de marge.
         val bufferSec = bufferSeconds()
+        val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
         // Appareils à mémoire limitée (ex. Mi Box S 1re gen, 2 Go RAM) : on
         // renforce le tampon et on plafonne la qualité pour absorber les
         // coupures d'un réseau bridé ou d'un fournisseur IPTV saturé.
@@ -506,20 +549,39 @@ class PlayerActivity : AppCompatActivity() {
         // lecture et faisaient tourner le cercle de chargement sans image.
         val bufferSecAdj = bufferSec
         // Mode heures chargées (18 h–00 h) : tampon renforcé pour absorber la charge.
-        val evening = repo.store.eveningMode || isEveningHours()
-        val effectiveBuffer = if (evening) maxOf(bufferSecAdj, 90) else bufferSecAdj
+        val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
+        // Appareil à mémoire limitée : un gros tampon coûte de la RAM et retarde
+        // le démarrage. On le plafonne au lieu de le renforcer.
+        val effectiveBuffer = when {
+            lowEnd -> minOf(bufferSecAdj, 45)
+            evening -> maxOf(bufferSecAdj, 90)
+            else -> bufferSecAdj
+        }
         // Priorité Continuité : on attend d'avoir de la réserve avant de repartir,
         // ce qui évite les micro-coupures. Priorité Direct : on redémarre au plus
         // vite, quitte à repasser par un court temps de chargement.
         val lowLatency = repo.store.livePriority == "low"
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                if (lowLatency) effectiveBuffer * 400 else effectiveBuffer * 600,
-                if (lowLatency) effectiveBuffer * 800 else effectiveBuffer * 1000,
-                if (lowLatency) 1200 else 4000,
-                if (lowLatency) 2500 else 6000
-            )
-            .build()
+        // Film/série : lecture en avant de 60 à 120 s pour absorber les micro-
+        // coupures du soir, sans les +30 s de tampon qui retardaient le direct.
+        val loadControl = if (isVod) {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    15_000,
+                    if (lowEnd) 60_000 else 120_000,
+                    5_000,
+                    10_000
+                )
+                .build()
+        } else {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    if (lowLatency) effectiveBuffer * 400 else effectiveBuffer * 600,
+                    if (lowLatency) effectiveBuffer * 800 else effectiveBuffer * 1000,
+                    if (lowLatency) 1200 else 4000,
+                    if (lowLatency) 2500 else 6000
+                )
+                .build()
+        }
         val tracks = DefaultTrackSelector(this)
         val (maxWidth, maxHeight) = when (repo.store.videoQuality) {
             Store.QUALITY_1080P -> 1920 to 1080
@@ -559,7 +621,8 @@ class PlayerActivity : AppCompatActivity() {
             .setLoadControl(loadControl)
             .build()
         // Mode soirée : 0,90× absorbe les micro-coupures d'un serveur chargé.
-        exo.playbackParameters = PlaybackParameters(if (evening) 0.90f else 1f)
+        // (Désactivé en mode économie : le ralentissement coûte du décodage.)
+        exo.playbackParameters = PlaybackParameters(if (evening && !repo.store.ecoMode) 0.90f else 1f)
         exo.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -569,6 +632,7 @@ class PlayerActivity : AppCompatActivity() {
         )
         exo.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         binding.playerView.player = exo
+        applySubtitleSize()
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 // Le chien de garde ne doit pas reconnecter pendant le buffering.
@@ -618,6 +682,7 @@ class PlayerActivity : AppCompatActivity() {
                     lastGoodPosition = 0L
                     pendingSeek = 0L
                     authAttempts = 0
+                    failoverAttempts = 0
                     val label = nextTitle
                     binding.channelName.text = label
                     lifecycleScope.launch {
@@ -662,6 +727,7 @@ class PlayerActivity : AppCompatActivity() {
                 )
                 if (retryThroughPortal(status)) return
                 if (quickSameUrlRetry(status)) return
+                if (autoFailover(status)) return
                 binding.buffering.visibility = View.GONE
                 val (host, _) = httpInfo(error)
                 val reason = buildString {
@@ -678,6 +744,11 @@ class PlayerActivity : AppCompatActivity() {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 if (repo.store.selectSurround) selectSurroundTrack()
                 updateVideoFrameRate()
+                applyPreferredSubtitle()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updatePipActions()
             }
 
             override fun onRenderedFirstFrame() {
@@ -704,6 +775,45 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
         player = exo
+    }
+
+    /** Taille des sous-titres choisie dans « Pistes » (petit, normal, grand). */
+    private fun applySubtitleSize() {
+        val sp = when (repo.store.subtitleSize) {
+            0 -> 15f
+            2 -> 27f
+            else -> 20f
+        }
+        runCatching {
+            binding.playerView.subtitleView?.setFixedTextSize(
+                TypedValue.COMPLEX_UNIT_SP,
+                sp
+            )
+        }
+    }
+
+    /** Réapplique la langue de sous-titres mémorisée quand les pistes arrivent. */
+    private fun applyPreferredSubtitle() {
+        val lang = repo.store.subtitleLang
+        if (lang.isBlank() || !subtitlesEnabled) return
+        val exo = player ?: return
+        if (appliedSubtitleLang == lang) return
+        val group = exo.currentTracks.groups.firstOrNull { candidate ->
+            candidate.type == C.TRACK_TYPE_TEXT &&
+                (0 until candidate.length).any { index ->
+                    candidate.isTrackSupported(index) &&
+                        candidate.getTrackFormat(index).language?.startsWith(lang) == true
+                }
+        } ?: return
+        val index = (0 until group.length).first { candidate ->
+            group.isTrackSupported(candidate) &&
+                group.getTrackFormat(candidate).language?.startsWith(lang) == true
+        }
+        appliedSubtitleLang = lang
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+            .build()
     }
 
     /**
@@ -1148,6 +1258,241 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnMulti.visibility = View.VISIBLE
     }
 
+    /**
+     * Démarrage d'un film : propose « Reprendre » ou « Recommencer » quand une
+     * position est déjà connue, puis teste le débit si la qualité est auto.
+     */
+    private fun requestStart(url: String) {
+        val resumeAt = maxOf(
+            pendingSeek,
+            if (vodId.isNotBlank()) repo.store.vodPosition(vodId) else 0L
+        )
+        if (resumeAt <= 60_000L) {
+            pendingSeek = resumeAt.coerceAtLeast(0L)
+            startWithProbe(url, pendingSeek)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Reprendre la lecture ?")
+            .setMessage(
+                "« ${binding.channelName.text} » a été arrêté à ${formatDuration(resumeAt)}."
+            )
+            .setPositiveButton("Reprendre") { _, _ ->
+                pendingSeek = resumeAt
+                startWithProbe(url, resumeAt)
+            }
+            .setNegativeButton("Recommencer") { _, _ ->
+                pendingSeek = 0L
+                lastGoodPosition = 0L
+                if (vodId.isNotBlank()) repo.store.setVodPosition(vodId, 0L)
+                startWithProbe(url, 0L)
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    /**
+     * Test de débit avant la première image (qualité automatique seulement) :
+     * 512 Ko lus au plus, puis la définition est plafonnée si le réseau est juste.
+     * Évite de laisser le tampon se vider pendant tout le film.
+     */
+    private fun startWithProbe(url: String, position: Long) {
+        pendingSeek = position
+        currentUrl = url
+        if (speedProbed || downloadedPlayback || url.isBlank() ||
+            repo.store.videoQuality != Store.QUALITY_AUTO
+        ) {
+            playUrl(url)
+            return
+        }
+        speedProbed = true
+        binding.buffering.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val budget = if (repo.store.lowEndMode) 1_200L else 1_800L
+            val measured = withContext(Dispatchers.IO) {
+                SpeedProbe.measure(repo.mediaClient(), url, budget)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val chosen = if (measured.usable) {
+                SpeedProbe.qualityFor(measured.kbps)
+            } else {
+                Store.QUALITY_AUTO
+            }
+            if (measured.usable) {
+                TimingLog.log(
+                    "lecture: test de débit ${measured.kbps / 1000} Mb/s" +
+                        " · qualité conseillée ${SpeedProbe.qualityLabel(chosen)}"
+                )
+            }
+            if (chosen != Store.QUALITY_AUTO && chosen != repo.store.videoQuality) {
+                repo.store.videoQuality = chosen
+                Toast.makeText(
+                    this@PlayerActivity,
+                    "Débit ${measured.kbps / 1000} Mb/s : ${SpeedProbe.qualityLabel(chosen)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+                restartPlayer()
+            } else {
+                playUrl(url)
+            }
+        }
+    }
+
+    /**
+     * Écran éteint / rallumé (ou HDMI-CEC) et commandes du mini-player :
+     * la lecture ne repart jamais du début et ne se relance pas deux fois.
+     */
+    private fun registerPlayerReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(ACTION_PIP_PLAY)
+            addAction(ACTION_PIP_REW)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    ACTION_PIP_PLAY -> togglePause()
+                    ACTION_PIP_REW -> seekBy(-10_000L)
+                    Intent.ACTION_SCREEN_OFF -> {
+                        screenWasPlaying = player?.playWhenReady == true
+                        saveVodPosition()
+                        player?.pause()
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        if (screenWasPlaying) {
+                            screenWasPlaying = false
+                            player?.play()
+                        }
+                    }
+                }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            pipReceiver = receiver
+        }
+    }
+
+    /** Boutons pause / reculer dans la fenêtre du mini-player. */
+    private fun updatePipActions() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (!pipMode && !isInPictureInPictureMode) return
+        val playing = player?.isPlaying == true
+        val playPause = RemoteAction(
+            Icon.createWithResource(
+                this,
+                if (playing) android.R.drawable.ic_media_pause
+                else android.R.drawable.ic_media_play
+            ),
+            if (playing) "Pause" else "Lecture",
+            if (playing) "Mettre en pause" else "Reprendre",
+            PendingIntent.getBroadcast(
+                this,
+                10,
+                Intent(ACTION_PIP_PLAY).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        )
+        val rewind = RemoteAction(
+            Icon.createWithResource(this, android.R.drawable.ic_media_rew),
+            "Reculer",
+            "Reculer de 10 secondes",
+            PendingIntent.getBroadcast(
+                this,
+                11,
+                Intent(ACTION_PIP_REW).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        )
+        runCatching {
+            setPictureInPictureParams(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .setActions(listOf(rewind, playPause))
+                    .build()
+            )
+        }
+    }
+
+    /** Charge un .srt choisi dans Download / une clé USB, sans quitter le film. */
+    private fun attachExternalSubtitle(uri: Uri) {
+        val exo = player ?: return
+        if (currentUrl.isBlank()) return
+        val position = exo.currentPosition.coerceAtLeast(0L)
+        val playing = exo.isPlaying
+        val config = MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+            .setLanguage(repo.store.subtitleLang.ifBlank { "fr" })
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+        val item = MediaItem.Builder()
+            .setUri(currentUrl)
+            .setSubtitleConfigurations(listOf(config))
+            .build()
+        subtitlesEnabled = true
+        appliedSubtitleLang = ""
+        exo.setMediaItem(item, position)
+        exo.prepare()
+        exo.playWhenReady = playing
+        Toast.makeText(this, "Sous-titre chargé", Toast.LENGTH_SHORT).show()
+        TimingLog.log("lecture: sous-titre externe chargé · «$streamLabel»")
+    }
+
+    /**
+     * Bascule automatique de source après deux coupures rapprochées : autre jeu
+     * d'en-têtes puis lien frais, sans attendre que l'utilisateur ouvre le menu.
+     */
+    private fun autoFailover(status: Int): Boolean {
+        if (!repo.store.autoFailover || downloadedPlayback || currentUrl.isBlank()) return false
+        if (failoverAttempts >= 3) return false
+        // 401/403/405 : le portail a déjà ses propres tentatives (lien frais).
+        if (status == 401 || status == 403 || status == 405) return false
+        failoverAttempts++
+        val host = uriHost(currentUrl)
+        val mode = repo.nextMediaMode(host)
+        TimingLog.log(
+            "lecture: bascule auto $failoverAttempts/3 (jeu d'en-têtes $mode)" +
+                " · hôte=$host · «$streamLabel»"
+        )
+        pendingSeek = if (directMode) reconnectPosition() else 0L
+        handler.removeCallbacks(reconnectNow)
+        stallHold = false
+        binding.errorText.visibility = View.GONE
+        binding.buffering.visibility = View.VISIBLE
+        Toast.makeText(this, "Autre source…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val channel = current
+            val fresh = when {
+                episodeCmd.isNotBlank() -> repo.resolveEpisode(episodeCmd, episodeNumber)
+                channel != null && !directMode -> repo.streamUrl(channel)
+                else -> ""
+            }
+            playUrl(fresh.ifBlank { currentUrl })
+        }
+        return true
+    }
+
+    /** Prévient si l'hôte du flux cumule les coupures dans le journal. */
+    private fun warnIfHostUnstable(url: String) {
+        if (downloadedPlayback) return
+        val host = uriHost(url)
+        if (host.isBlank() || warnedHosts.size >= 6 || warnedHosts.contains(host)) return
+        val issues = ProviderHealth.errorsForHost(TimingLog.snapshot(this), host)
+        if (issues < 3) return
+        warnedHosts.add(host)
+        Toast.makeText(
+            this,
+            "Ce serveur a connu $issues coupures récentes",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     private fun playUrl(url: String) {
         currentUrl = url
         binding.errorText.visibility = View.GONE
@@ -1181,6 +1526,8 @@ class PlayerActivity : AppCompatActivity() {
             playStartedAt = System.currentTimeMillis()
             lastStreamLog = playStartedAt
             firstFrameLogged = false
+            appliedSubtitleLang = ""
+            warnIfHostUnstable(url)
             TimingLog.log(
                 "lecture: démarrage «$streamLabel» · ${if (directMode) "film/série" else "direct"}" +
                     " · hôte=${uriHost(url)}" +
@@ -1335,7 +1682,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.buffering.visibility = View.VISIBLE
         player?.release()
         player = null
-        setupPlayer(cacheablePlayback, downloadedPlayback)
+        setupPlayer(cacheablePlayback, downloadedPlayback, directMode)
         playUrl(currentUrl)
     }
 
@@ -1445,6 +1792,7 @@ class PlayerActivity : AppCompatActivity() {
         if (list.isEmpty()) return
         if (directMode) leaveDirectMode()
         authAttempts = 0
+        failoverAttempts = 0
         hideMenus()
         commitWatchTime()
         catchupProgram = null
@@ -1726,10 +2074,16 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Mini-player indisponible sur cette version d'Android", Toast.LENGTH_SHORT).show()
             return
         }
+        if (repo.store.ecoMode) {
+            Toast.makeText(this, "Mini-player désactivé en mode économie", Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
         val params = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
             .build()
         pipMode = true
+        updatePipActions()
         val ok = runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
         if (!ok) {
             pipMode = false
@@ -1815,13 +2169,48 @@ class PlayerActivity : AppCompatActivity() {
         textGroups.forEach { group ->
             for (trackIndex in 0 until group.length) {
                 if (!group.isTrackSupported(trackIndex)) continue
-                labels.add("Sous-titres · ${trackLabel(group.getTrackFormat(trackIndex), trackIndex)}")
+                val format = group.getTrackFormat(trackIndex)
+                labels.add("Sous-titres · ${trackLabel(format, trackIndex)}")
                 actions.add {
                     exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
                         .build()
+                    // Langue retenue pour les prochains films et épisodes.
+                    format.language?.takeIf { it.isNotBlank() }?.let {
+                        repo.store.subtitleLang = it
+                        appliedSubtitleLang = it
+                    }
+                    subtitlesEnabled = true
+                    Toast.makeText(
+                        this@PlayerActivity,
+                        "Sous-titres ${format.language ?: "activés"}",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
+            }
+        }
+
+        labels.add("Taille des sous-titres (${subtitleSizeLabel()})")
+        actions.add {
+            repo.store.subtitleSize = (repo.store.subtitleSize + 1) % 3
+            applySubtitleSize()
+            Toast.makeText(
+                this@PlayerActivity,
+                "Taille : ${subtitleSizeLabel()}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        labels.add("Charger un sous-titre (.srt)…")
+        actions.add {
+            runCatching {
+                subtitlePicker.launch(arrayOf("application/x-subrip", "text/plain", "*/*"))
+            }.onFailure {
+                Toast.makeText(
+                    this@PlayerActivity,
+                    "Aucun gestionnaire de fichiers",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
 
@@ -1835,6 +2224,12 @@ class PlayerActivity : AppCompatActivity() {
             .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun subtitleSizeLabel(): String = when (repo.store.subtitleSize) {
+        0 -> "petite"
+        2 -> "grande"
+        else -> "normale"
     }
 
     private fun trackLabel(format: Format, index: Int): String =
@@ -1949,6 +2344,7 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player ?: return
         val position = exo.currentPosition
         val duration = exo.duration
+        if (duration > 0L) repo.store.setVodDuration(vodId, duration)
         when {
             duration > 0L && position >= duration - 15_000L ->
                 repo.store.setVodPosition(vodId, 0L)

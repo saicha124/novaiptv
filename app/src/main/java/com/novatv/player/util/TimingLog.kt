@@ -1,14 +1,17 @@
 package com.novatv.player.util
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
@@ -330,14 +333,55 @@ object TimingLog {
         val lineCount = body.count { it == '\n' }
         val name = "NovaTV-journal-" +
             SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".txt"
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { exportToDownloads(context, name, body) }
-                .getOrElse { Export(null, "", lineCount) }
+        // 1) Download public (MediaStore à partir d'Android 10, écriture directe avant).
+        val public = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { exportToDownloads(context, name, body) }.getOrNull()
         } else {
-            runCatching { exportToDownloadsLegacy(context, name, body) }
-                .getOrElse { Export(null, "", lineCount) }
+            runCatching { exportToDownloadsLegacy(context, name, body) }.getOrNull()
         }
+        if (public != null && public.uri != null) return public
+        // 2) Repli garanti : Download propre à l'application, partageable sans
+        //    droit de stockage. Sans lui, un refus d'écriture (box Android 8/9)
+        //    laissait « Export impossible » alors que le journal existait.
+        return runCatching { exportToAppDownloads(context, name, body) }
+            .getOrElse { Export(null, "", lineCount) }
     }
+
+    /**
+     * Export de secours dans `Android/data/<app>/files/Download`, toujours
+     * accessible par l'application et partageable via FileProvider.
+     */
+    private fun exportToAppDownloads(context: Context, name: String, body: String): Export {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: File(context.filesDir, "Download").apply { if (!exists()) mkdirs() }
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, name)
+        file.writeText(body, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        return Export(uri, file.absolutePath, body.count { it == '\n' })
+    }
+
+    /** Vrai si le dossier Download public est accessible en écriture. */
+    fun publicDownloadReady(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+
+    /** Emplacement réel de la copie automatique, à afficher dans Réglages. */
+    fun journalLocation(context: Context): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || publicDownloadReady(context)) {
+            "${Environment.DIRECTORY_DOWNLOADS}/$MIRROR_NAME"
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            if (dir != null) "${dir.absolutePath}/$MIRROR_NAME"
+            else File(context.filesDir, "Download/$MIRROR_NAME").absolutePath
+        }
 
     private fun exportToDownloads(context: Context, name: String, body: String): Export {
         val resolver = context.contentResolver

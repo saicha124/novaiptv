@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.data.Store
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.novatv.player.model.VodEpisode
@@ -51,13 +52,91 @@ object OfflineDownloads {
             cache?.let { return it }
             val appContext = context.applicationContext
             val created = SimpleCache(
-                File(appContext.filesDir, CACHE_DIR),
+                storageDir(appContext),
                 NoOpCacheEvictor(),
                 databaseProvider(appContext)
             )
             cache = created
             return created
         }
+    }
+
+    /**
+     * Dossier des fichiers hors-ligne : mémoire interne de l'application, ou
+     * dossier propre à l'application sur une clé USB (`Android/data/...`), qui
+     * ne demande aucun droit et survit aux redémarrages.
+     */
+    fun storageDir(context: Context): File {
+        val appContext = context.applicationContext
+        val external = runCatching {
+            (appContext as App).repo.store.downloadStorage == "external"
+        }.getOrDefault(false)
+        val root = if (external) {
+            val dirs = appContext.getExternalFilesDirs(null)
+            dirs.getOrNull(1) ?: appContext.getExternalFilesDir(null) ?: appContext.filesDir
+        } else {
+            appContext.filesDir
+        }
+        return File(root, CACHE_DIR)
+    }
+
+    /** Vrai si un support externe (clé USB) est monté pour les téléchargements. */
+    fun externalStorageAvailable(context: Context): Boolean =
+        context.applicationContext.getExternalFilesDirs(null).getOrNull(1) != null
+
+    /** Libère le cache et le gestionnaire (changement de support de stockage). */
+    fun releaseStorage() {
+        synchronized(this) {
+            runCatching { manager?.release() }
+            manager = null
+            runCatching { cache?.release() }
+            cache = null
+        }
+    }
+
+    /** Vrai si au moins un téléchargement est connu (pour bloquer un changement de support). */
+    fun hasDownloads(context: Context): Boolean = allDownloads(context).isNotEmpty()
+
+    /**
+     * Vérifie qu'un téléchargement annoncé complet a bien ses données sur le
+     * disque. Si elles manquent (fichier effacé, cache reconstruit), la fiche
+     * est retirée pour proposer un nouveau téléchargement au lieu d'une lecture
+     * qui échoue.
+     */
+    fun verify(context: Context, contentId: String): Boolean {
+        if (contentId.isBlank()) return false
+        val download = getDownload(context, contentId) ?: return false
+        if (download.state != Download.STATE_COMPLETED) return false
+        val cache = downloadCache(context)
+        val key = download.request.customCacheKey ?: download.request.uri.toString()
+        val length = download.contentLength.coerceAtLeast(1L)
+        val cached = runCatching {
+            cache.isCached(key, 0L, length) ||
+                cache.getCachedSpans(key).isNotEmpty() ||
+                cache.keys.any { it.contains(contentId) }
+        }.getOrDefault(false)
+        if (!cached) remove(context, contentId)
+        return cached
+    }
+
+    /**
+     * Supprime les téléchargements terminés les plus anciens jusqu'à libérer
+     * [neededBytes]. Renvoie le nombre de titres retirés.
+     */
+    fun deleteOldestCompleted(context: Context, neededBytes: Long): Int {
+        if (neededBytes <= 0L) return 0
+        var freed = 0L
+        var count = 0
+        allDownloads(context)
+            .filter { it.state == Download.STATE_COMPLETED }
+            .sortedBy { it.updateTimeMs }
+            .forEach { download ->
+                if (freed >= neededBytes) return@forEach
+                freed += download.contentLength.coerceAtLeast(0L)
+                remove(context, download.request.id)
+                count++
+            }
+        return count
     }
 
     fun databaseProvider(context: Context): StandaloneDatabaseProvider {
@@ -83,7 +162,11 @@ object OfflineDownloads {
                 OkHttpDataSource.Factory(repo.mediaClient()),
                 Executors.newSingleThreadExecutor()
             ).apply {
-                maxParallelDownloads = 2
+                // Un seul téléchargement à la fois par défaut : deux flux
+                // simultanés saturent la box et coupent la lecture en cours.
+                maxParallelDownloads = runCatching {
+                    repo.store.downloadParallel
+                }.getOrDefault(1)
             }
             manager = created
             return created
@@ -424,7 +507,7 @@ object OfflineDownloads {
         val now = System.currentTimeMillis()
         if (cachedSizeBytes >= 0L && now - cachedSizeAt < 2_000L) return cachedSizeBytes
         val computed = runCatching {
-            File(context.applicationContext.filesDir, CACHE_DIR)
+            storageDir(context)
                 .walkTopDown()
                 .filter { it.isFile }
                 .sumOf { it.length() }
@@ -436,7 +519,7 @@ object OfflineDownloads {
 
     /** Espace disque encore disponible pour l'application. */
     fun freeSpaceBytes(context: Context): Long =
-        runCatching { context.applicationContext.filesDir.usableSpace }.getOrDefault(0L)
+        runCatching { storageDir(context).usableSpace }.getOrDefault(0L)
 
     /** Formate un nombre d'octets en unité lisible (o, Ko, Mo, Go). */
     fun formatBytes(bytes: Long): String {

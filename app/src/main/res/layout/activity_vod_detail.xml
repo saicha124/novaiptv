@@ -186,6 +186,13 @@
                 android:textSize="@dimen/detail_button_size" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/btnDownloadSeason"
+            style="@style/TvButton"
+            android:layout_marginTop="8dp"
+            android:text="Télécharger la saison"
+            android:visibility="gone" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/seasonList"
             android:layout_width="match_parent"

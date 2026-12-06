@@ -20,11 +20,13 @@ import com.novatv.player.model.VodSeason
 import com.novatv.player.ui.adapter.SeasonShelfAdapter
 import androidx.media3.exoplayer.offline.Download
 import com.novatv.player.util.OfflineDownloads
+import com.novatv.player.util.SpeedProbe
 import com.novatv.player.util.VodCache
 import com.novatv.player.util.detectLanguage
 import com.novatv.player.util.openExternalPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @androidx.media3.common.util.UnstableApi
 class VodDetailActivity : AppCompatActivity() {
@@ -121,6 +123,7 @@ class VodDetailActivity : AppCompatActivity() {
 
         binding.btnPlay.setOnClickListener { playMain() }
         binding.btnDownload.setOnClickListener { downloadTarget() }
+        binding.btnDownloadSeason.setOnClickListener { chooseSeasonDownload() }
         binding.btnDownload.setOnLongClickListener {
             val current = item ?: return@setOnLongClickListener true
             val target = targetEpisode(details)
@@ -295,6 +298,8 @@ class VodDetailActivity : AppCompatActivity() {
 
     /** Met à jour le libellé du bouton de téléchargement selon l'état. */
     private fun updateDownloadButton() {
+        binding.btnDownloadSeason.visibility =
+            if (seasons.isEmpty()) View.GONE else View.VISIBLE
         val target = targetEpisode(details)
         val download = if (target != null) {
             OfflineDownloads.getDownload(this, target.id)
@@ -384,13 +389,139 @@ class VodDetailActivity : AppCompatActivity() {
                     listOf(target) + details?.seasons.orEmpty().flatMap { season -> season.episodes }
                 )
             }
-            OfflineDownloads.download(this@VodDetailActivity, url, id, current)
-            Toast.makeText(
-                this@VodDetailActivity,
-                "Téléchargement lancé",
-                Toast.LENGTH_SHORT
-            ).show()
+            val estimated = withContext(Dispatchers.IO) {
+                SpeedProbe.contentLength(repo.mediaClient(), url)
+            }
+            freeSpaceFor(estimated) {
+                OfflineDownloads.download(this@VodDetailActivity, url, id, current)
+                Toast.makeText(
+                    this@VodDetailActivity,
+                    "Téléchargement lancé",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
+    }
+
+    /** Choix de la saison à télécharger, avec estimation de la taille. */
+    private fun chooseSeasonDownload() {
+        val info = details ?: return
+        if (info.seasons.isEmpty()) return
+        val labels = info.seasons.map { season ->
+            "Saison ${season.number} · ${season.episodes.size} épisode(s)"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Télécharger une saison")
+            .setItems(labels) { _, which ->
+                prepareSeasonDownload(info.seasons[which])
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    /** Résout les liens de la saison, estime la taille, puis met tout en file. */
+    private fun prepareSeasonDownload(season: VodSeason) {
+        val current = item ?: return
+        if (season.episodes.isEmpty()) return
+        binding.btnDownloadSeason.text = "Préparation…"
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                season.episodes.mapNotNull { episode ->
+                    val url = runCatching { repo.episodeUrl(episode) }.getOrDefault("")
+                    if (url.isBlank()) null else episode to url
+                }
+            }
+            binding.btnDownloadSeason.text = "Télécharger la saison"
+            if (resolved.isEmpty()) {
+                Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT)
+                    .show()
+                return@launch
+            }
+            val firstSize = withContext(Dispatchers.IO) {
+                SpeedProbe.contentLength(repo.mediaClient(), resolved.first().second)
+            }
+            val estimated = if (firstSize > 0L) firstSize * resolved.size else 0L
+            val sizeText = if (estimated > 0L) {
+                "≈ ${OfflineDownloads.formatBytes(estimated)}"
+            } else {
+                "taille inconnue"
+            }
+            AlertDialog.Builder(this@VodDetailActivity)
+                .setTitle("Saison ${season.number}")
+                .setMessage(
+                    "${resolved.size} épisode(s) · $sizeText\n" +
+                        "Espace libre : ${OfflineDownloads.formatBytes(OfflineDownloads.freeSpaceBytes(this@VodDetailActivity))}\n\n" +
+                        "Les épisodes sont ajoutés à la file de téléchargement."
+                )
+                .setPositiveButton("Télécharger") { _, _ ->
+                    freeSpaceFor(estimated) {
+                        OfflineDownloads.recordEpisodes(
+                            this@VodDetailActivity,
+                            current.id,
+                            season.episodes
+                        )
+                        resolved.forEach { (episode, url) ->
+                            OfflineDownloads.download(
+                                this@VodDetailActivity,
+                                url,
+                                episode.id,
+                                current
+                            )
+                        }
+                        Toast.makeText(
+                            this@VodDetailActivity,
+                            "${resolved.size} épisode(s) en file",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
+        }
+    }
+
+    /**
+     * Espace avant téléchargement : propose de supprimer les titres terminés
+     * les plus anciens quand la place manque, au lieu d'échouer en cours de route.
+     */
+    private fun freeSpaceFor(neededBytes: Long, onReady: () -> Unit) {
+        val margin = 300L * 1024L * 1024L
+        val free = OfflineDownloads.freeSpaceBytes(this)
+        if (neededBytes <= 0L || free >= neededBytes + margin) {
+            onReady()
+            return
+        }
+        val missing = neededBytes + margin - free
+        val completed = OfflineDownloads.allDownloads(this)
+            .filter { it.state == Download.STATE_COMPLETED }
+        val reclaimable = completed.sumOf { it.contentLength.coerceAtLeast(0L) }
+        if (reclaimable <= 0L) {
+            Toast.makeText(
+                this,
+                "Espace insuffisant : ${OfflineDownloads.formatBytes(free)} libres",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Espace insuffisant")
+            .setMessage(
+                "Il manque ${OfflineDownloads.formatBytes(missing)}.\n\n" +
+                    "Supprimer les téléchargements terminés les plus anciens " +
+                    "(${completed.size}) pour continuer ?"
+            )
+            .setPositiveButton("Libérer et continuer") { _, _ ->
+                val removed = OfflineDownloads.deleteOldestCompleted(this, missing)
+                Toast.makeText(this, "$removed téléchargement(s) supprimé(s)", Toast.LENGTH_SHORT)
+                    .show()
+                if (OfflineDownloads.freeSpaceBytes(this) >= neededBytes + margin / 2) {
+                    onReady()
+                } else {
+                    Toast.makeText(this, "Espace encore insuffisant", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 
     /** Efface un téléchargement et met à jour les boutons de la fiche. */

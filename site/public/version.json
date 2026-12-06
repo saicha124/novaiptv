@@ -1,7 +1,7 @@
 {
-  "versionCode": 191,
-  "versionName": "2.13.93",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.93.apk",
-  "changelog": "2.13.93 : bouton Pause pour les films, reprise à la bonne position après une coupure (plus de retour au début) et catégorie Téléchargements réparée (lecture, pause, reprise, suppression).",
-  "sha256": "8919c99f9e30d9cd3e97ef1a71770d3ce7f377e181a41e908bb3f0629451d0c0"
+  "versionCode": 192,
+  "versionName": "2.13.94",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.94.apk",
+  "changelog": "2.13.94 : journal lisible et copiable dans l'app (écriture directe dans Download, export garanti), santé du fournisseur par hôte et par heure, bascule automatique de source, test de débit avant lecture, reprise ou recommencer, sous-titres mémorisés et .srt externe, mini-player avec pause, téléchargements par saison avec estimation et vérification, support clé USB, modes mémoire/économie.",
+  "sha256": "742fc262b5d5317324508a9f23c36acb7e5208c04ba36bc5a42374e51fe8b698"
 }
