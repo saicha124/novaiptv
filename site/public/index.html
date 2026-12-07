@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.135 — Rails Top robustes</title>
+<title>NovaTV 2.13.136 — Découvertes et playback</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.135</h1>
-     <p class="lead">versionCode 233, minSdk 21, cible Android 14. 2.13.135 : rails Top plus robustes (réessai automatique jusqu'à affichage, pas de blocage), AlloCiné toujours source de classement.</p>
+    <h1>NovaTV 2.13.136</h1>
+     <p class="lead">versionCode 234, minSdk 21, cible Android 14. 2.13.136 : module Découvertes (TMDB/Trakt/TVmaze) + moteur playback de récupération/adaptation.</p>
 
-         <a class="dl" href="/NovaTV-2.13.135.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.135.apk</span><span>7 237 682 octets</span></div>
+         <a class="dl" href="/NovaTV-2.13.136.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.136.apk</span><span>7 279 486 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,21 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.135.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.136.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.136</h2>
+  <ul>
+    <li><strong>Module Découvertes.</strong> Nouvel écran accessible depuis le menu : classements TMDB (films/séries populaires, tendances, les mieux notés), complétés par Trakt et TVmaze. Chaque titre est rapproché du catalogue IPTV via la correspondance existante ; le bouton « Regarder » n'apparaît que si la correspondance est valide (jamais d'URL inventée).</li>
+    <li><strong>Moteur playback de récupération/adaptation.</strong> Classification réseau, estimation de débit (EWMA), décisions adaptatives avec hystérèse, profils de tampon Live/VOD appliqués au lecteur, reprise bornée avec respect de Retry-After, réinitialisation des échecs à la reconnexion, session de lecture et diagnostic. Aucun changement au moteur de lecture vidéo lui-même.</li>
+    <li><strong>Clés API jamais en dur.</strong> TMDB via <code>gradle.properties</code> (<code>tmdb.api.key</code>), Trakt via <code>trakt.client.id</code> ou préférences ; cache des classements 6–12 h et des métadonnées 24 h, repli hors connexion.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.135</h2>
+  <ul>
+    <li><strong>Rails Top plus robustes.</strong> Réessai automatique jusqu'à affichage, pas de blocage par cooldown, relance périodique ; AlloCiné reste la source de classement (IMDb bloque l'accès automatisé).</li>
+  </ul>
 
   <h2>Nouveautés 2.13.127</h2>
   <ul>

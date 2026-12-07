@@ -11,8 +11,11 @@ android {
         applicationId = "com.novatv.player"
         minSdk = 21
         targetSdk = 34
-        versionCode = 233
-        versionName = "2.13.135"
+        versionCode = 234
+        versionName = "2.13.136"
+        // Clé TMDB injectée via gradle.properties (tmdb.api.key=...), jamais en dur.
+        buildConfigField("String", "TMDB_API_KEY", "\"${project.findProperty("tmdb.api.key") ?: ""}\"")
+        buildConfigField("String", "TRAKT_CLIENT_ID", "\"${project.findProperty("trakt.client.id") ?: ""}\"")
     }
 
     buildTypes {
@@ -34,6 +37,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 
     packaging {
@@ -60,4 +64,7 @@ dependencies {
     implementation("io.coil-kt:coil:2.6.0")
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
 }

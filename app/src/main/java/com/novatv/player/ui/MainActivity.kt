@@ -551,12 +551,15 @@ class MainActivity : AppCompatActivity() {
         }
         binding.navSearch.setOnClickListener { showSearch() }
         binding.navSettings.setOnClickListener { openSettings() }
+        binding.navDiscovery.setOnClickListener {
+            startActivity(Intent(this, DiscoveryActivity::class.java))
+        }
 
         val railItems = listOf(
             binding.navHome, binding.navLive, binding.navGuide,
             binding.navMovies, binding.navSeries, binding.navMyList, binding.navReplay, binding.navMulti,
             binding.navRecordings, binding.navDownloads, binding.navSources,
-            binding.navSearch, binding.navSettings
+            binding.navSearch, binding.navDiscovery, binding.navSettings
         )
         railItems.forEach { item ->
             item.setOnKeyListener { _, keyCode, event ->

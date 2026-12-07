@@ -78,6 +78,13 @@ import com.novatv.player.util.formatTime
 import com.novatv.player.util.normalizeName
 import com.novatv.player.util.openExternalPlayer
 import com.novatv.player.util.progressOf
+import com.novatv.player.playback.ErrorCategory
+import com.novatv.player.playback.LiveController
+import com.novatv.player.playback.MediaType
+import com.novatv.player.playback.NetworkMonitor
+import com.novatv.player.playback.PlaybackRecoveryEngine
+import com.novatv.player.playback.PlaybackSession
+import com.novatv.player.playback.VodController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,6 +93,43 @@ import java.util.Locale
 import kotlin.math.abs
 
 class PlayerActivity : AppCompatActivity() {
+
+    private val playbackEngine = PlaybackRecoveryEngine()
+    private val liveController = LiveController(playbackEngine.config)
+    private val vodController = VodController(playbackEngine.config)
+    private var lastErrorCategory: ErrorCategory = ErrorCategory.UNKNOWN
+    private lateinit var networkMonitor: NetworkMonitor
+    private var playbackSession: PlaybackSession? = null
+
+    private val evalRunnable = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            val bufSec = ((p.bufferedPosition - p.currentPosition).coerceAtLeast(0L)) / 1000.0
+            val bitrate = p.videoFormat?.bitrate?.toDouble() ?: 0.0
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val recent = networkMonitor.recentRebuffer()
+            networkMonitor.setRecentRebuffer(false)
+            val state = playbackEngine.classifyNetwork(
+                bitrate, bufSec, networkMonitor.consecutiveFailures(), recent
+            )
+            val mt = playbackSession?.mediaType ?: MediaType.LIVE
+            val hasAlt = player?.currentTracks?.groups?.any { g ->
+                g.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && g.length > 1
+            } == true ||
+                (player?.currentTracks?.groups?.count { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO } ?: 0) > 1
+            val decision = playbackEngine.decisions.decide(
+                playbackEngine.throughput.smoothedBps(), bitrate, bufSec, state, hasAlt, mt
+            )
+            playbackEngine.diagnostics.record(
+                "decision", "${decision.name} state=$state buf=${bufSec}s tp=${playbackEngine.throughput.smoothedBps()}"
+            )
+            // Politique soir : priorité à la session active (pas de préchargement).
+            if (playbackEngine.isEveningHour(hour)) {
+                playbackEngine.diagnostics.record("evening", "active")
+            }
+            handler.postDelayed(this, playbackEngine.config.evalIntervalMs)
+        }
+    }
 
     companion object {
         const val EXTRA_CHANNEL_ID = "channel_id"
@@ -339,6 +383,8 @@ class PlayerActivity : AppCompatActivity() {
         sameUrlRetries = 0
         failoverAttempts = 0
         hostFailureCount.clear()
+        networkMonitor.resetFailures()
+        playbackEngine.decisions.resetHysteresis()
     }
     private var seekThumb: android.graphics.drawable.Drawable? = null
 
@@ -412,6 +458,8 @@ class PlayerActivity : AppCompatActivity() {
                 updatePreloadUi(exo)
                 bufferSafety(exo)
                 trackBufferGrowth(exo)
+                playbackSession?.updatePosition(exo.currentPosition)
+                playbackSession?.updateState(exo.playbackState)
             }
             // Toutes les 30 s : position, réserve et débit réels, pour dater
             // précisément une coupure dans le journal. L'écriture du journal est
@@ -460,6 +508,7 @@ class PlayerActivity : AppCompatActivity() {
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        networkMonitor = NetworkMonitor(playbackEngine)
 
         resizeIndex = repo.store.resizeMode.coerceIn(0, resizeModes.size - 1)
         binding.playerView.resizeMode = resizeModes[resizeIndex]
@@ -584,7 +633,7 @@ class PlayerActivity : AppCompatActivity() {
         pipReceiver = null
         saveVodPosition()
         commitWatchTime()
-        player?.release()
+        handler.removeCallbacks(evalRunnable); player?.release()
         player = null
         super.onDestroy()
     }
@@ -635,38 +684,33 @@ class PlayerActivity : AppCompatActivity() {
         // Films/séries : départ 8-15 s, cible 25-45 s, max 45-60 s, rebuffer 5-10 s.
         // On borne par la réserve configurée (appliquée au tampon DVR) et par la
         // mémoire disponible, pour ne pas gonfler ExoPlayer au-delà du guide.
-        val liveMinMs = 4_000; val liveTargetMs = 20_000; val liveMaxMs = 30_000
-        val vodMinMs = 10_000; val vodTargetMs = 30_000; val vodMaxMs = 45_000
+        // Profils de tampon issus des contrôleurs Live/VOD (spec §8/§9) : on
+        // applique les valeurs du contrôleur correspondant au type de média au
+        // DefaultLoadControl à la création du lecteur.
+        val controllerMinSec = if (isVod) vodController.minBufferSec else liveController.minBufferSec
+        val controllerMaxSec = if (isVod) vodController.maxBufferSec else liveController.maxBufferSec
+        val controllerStartupSec = if (isVod) vodController.startupBufferSec else liveController.startupBufferSec
+        val controllerRebufferSec = if (isVod) vodController.rebufferStartupSec else liveController.rebufferStartupSec
+        val controllerMinMs = controllerMinSec * 1000
+        val controllerMaxMs = controllerMaxSec * 1000
+        val controllerStartupMs = controllerStartupSec * 1000
+        val controllerRebufferMs = controllerRebufferSec * 1000
         val reserveMs = plan.appliedSec * 1000
-        val liveTarget = minOf(liveTargetMs, reserveMs).coerceAtLeast(15_000)
-        val liveMax = minOf(liveMaxMs, reserveMs * 2).coerceAtLeast(liveTarget)
-        val vodTarget = minOf(vodTargetMs, reserveMs).coerceAtLeast(25_000)
-        val vodMax = minOf(vodMaxMs, reserveMs * 2).coerceAtLeast(vodTarget)
+        val targetMs = minOf(controllerMaxMs, reserveMs).coerceAtLeast(controllerMinMs)
+        val maxMs = minOf(controllerMaxMs, reserveMs * 2).coerceAtLeast(targetMs)
         val maxBytes = minOf(
-            (if (isVod) vodMax else liveMax) / 1000 * BYTES_PER_SECOND,
+            maxMs / 1000 * BYTES_PER_SECOND,
             plan.budgetBytes
         ).coerceAtLeast(4 * 1024 * 1024)
-        val loadControl = if (isVod) {
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    if (lowLatency) minOf(vodMinMs, 12_000) else vodMinMs,
-                    if (lowLatency) minOf(vodTarget, 30_000) else vodMax,
-                    5_000,
-                    8_000
-                )
-                .setTargetBufferBytes(maxBytes.toInt())
-                .build()
-        } else {
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    if (lowLatency) minOf(liveMinMs, 8_000) else liveMinMs,
-                    if (lowLatency) minOf(liveTarget, 25_000) else liveMax,
-                    2_000,
-                    4_000
-                )
-                .setTargetBufferBytes(maxBytes.toInt())
-                .build()
-        }
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (lowLatency) minOf(controllerMinMs, if (isVod) 12_000 else 8_000) else controllerMinMs,
+                if (lowLatency) minOf(targetMs, if (isVod) 30_000 else 25_000) else maxMs,
+                controllerStartupMs,
+                controllerRebufferMs
+            )
+            .setTargetBufferBytes(maxBytes.toInt())
+            .build()
         val tracks = DefaultTrackSelector(this)
         val (maxWidth, maxHeight) = when (repo.store.videoQuality) {
             Store.QUALITY_1080P -> 1920 to 1080
@@ -720,6 +764,20 @@ class PlayerActivity : AppCompatActivity() {
         exo.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         binding.playerView.player = exo
         applySubtitleSize()
+        // Mesure du débit réel sur les transferts média (spec §5).
+        exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onLoadCompleted(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData
+            ) {
+                networkMonitor.recordTransfer(
+                    loadEventInfo.bytesLoaded,
+                    loadEventInfo.loadDurationMs,
+                    0
+                )
+            }
+        })
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 // Le chien de garde ne doit pas reconnecter pendant le buffering.
@@ -727,6 +785,7 @@ class PlayerActivity : AppCompatActivity() {
                 // Coupure après la première image : on date son début puis sa durée.
                 if (state == Player.STATE_BUFFERING && firstFrameLogged && rebufferSince == 0L) {
                     rebufferSince = System.currentTimeMillis()
+                    networkMonitor.setRecentRebuffer(true)
                 }
                 TimingLog.log(
                     "lecture: état=${playerStateName(state)} · «$streamLabel»" +
@@ -737,6 +796,8 @@ class PlayerActivity : AppCompatActivity() {
                     if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
                 if (state == Player.STATE_READY) {
                     authAttempts = 0
+                    handler.removeCallbacks(evalRunnable)
+                    handler.postDelayed(evalRunnable, playbackEngine.config.evalIntervalMs)
                     binding.errorText.visibility = View.GONE
                     handler.removeCallbacks(reconnectHealthy)
                     handler.postDelayed(reconnectHealthy, 60_000L)
@@ -752,6 +813,8 @@ class PlayerActivity : AppCompatActivity() {
                         rebufferSince = 0L
                         rebufferCount++
                         rebufferTotalMs += pause
+                        playbackSession?.rebufferCount = rebufferCount
+                        playbackSession?.rebufferTotalMs = rebufferTotalMs
                         val currentPlayer = player
                         val ahead = if (currentPlayer != null) {
                             (currentPlayer.bufferedPosition - currentPlayer.currentPosition)
@@ -840,6 +903,7 @@ class PlayerActivity : AppCompatActivity() {
                         " · pos=${(player?.currentPosition ?: 0L) / 1000}s" +
                         " · ${streamConfigLabel()}"
                 )
+                lastErrorCategory = playbackEngine.onError(status, error.cause)
                 if (retryThroughPortal(status)) return
                 if (quickSameUrlRetry(status)) return
                 if (autoFailover(status)) return
@@ -968,7 +1032,15 @@ class PlayerActivity : AppCompatActivity() {
             binding.buffering.visibility = View.GONE
             return
         }
-        reconnectAttempts++
+        // Moteur de récupération : ne relance pas pour les catégories non récupérables.
+        val nextAttempt = reconnectAttempts + 1
+        if (!playbackEngine.recovery.shouldRetry(lastErrorCategory, nextAttempt)) {
+            binding.errorText.text = "$reason\nRelance non applicable (${lastErrorCategory.name})"
+            binding.buffering.visibility = View.GONE
+            return
+        }
+        reconnectAttempts = nextAttempt
+        playbackSession?.recoveryAttempts = reconnectAttempts
         if (host.isNotBlank()) {
             val fails = (hostFailureCount[host] ?: 0) + 1
             hostFailureCount[host] = fails
@@ -979,10 +1051,9 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         val maxDelay = if (isEveningHours()) 60_000L else 30_000L
-        val baseDelay = minOf(maxDelay, 2_000L shl (reconnectAttempts - 1).coerceAtMost(4))
-        // Léger jitter pour éviter que plusieurs clients se reconnectent en même temps.
-        val jitter = (0..499).random().toLong()
-        val delayMs = (baseDelay + jitter).coerceAtMost(maxDelay + 500L)
+        // Délai issu du moteur de récupération (classifié), conservé dans les bornes existantes.
+        val baseDelay = playbackEngine.recovery.nextRetryDelayMs(reconnectAttempts, isEveningHours())
+        val delayMs = baseDelay.coerceAtMost(maxDelay + playbackEngine.config.retryJitterMs)
         val total = if (limit > 0) "$reconnectAttempts/$limit" else "$reconnectAttempts"
         TimingLog.log(
             "lecture: relance $total dans ${delayMs / 1000} s · raison=$reason" +
@@ -1360,9 +1431,9 @@ class PlayerActivity : AppCompatActivity() {
         ) {
             return
         }
-        player?.release()
+        handler.removeCallbacks(evalRunnable); player?.release()
         player = null
-        setupPlayer()
+        setupPlayer(cacheablePlayback, downloadedPlayback, directMode)
     }
 
     private fun enterDirectMode(title: String) {
@@ -1658,6 +1729,12 @@ class PlayerActivity : AppCompatActivity() {
         // (seuils Live/VOD du guide technique) et bufferSafety() pour la réserve.
         var playbackUrl = url
         currentUrl = url
+        // Session de lecture pour le moteur (spec §3.A).
+        val mt = if (directMode) {
+            if (cacheablePlayback) MediaType.VOD else MediaType.LIVE
+        } else MediaType.LIVE
+        playbackSession = PlaybackSession(mediaType = mt, sourceId = url)
+        playbackEngine.decisions.resetHysteresis()
         binding.errorText.visibility = View.GONE
         // Le chien de garde ne doit pas déclencher de relance pendant le
         // buffering initial : on réinitialise son horloge au démarrage.
@@ -1864,7 +1941,7 @@ class PlayerActivity : AppCompatActivity() {
         stallHold = false
         binding.errorText.visibility = View.GONE
         binding.buffering.visibility = View.VISIBLE
-        player?.release()
+        handler.removeCallbacks(evalRunnable); player?.release()
         player = null
         setupPlayer(cacheablePlayback, downloadedPlayback, directMode)
         playUrl(currentUrl)

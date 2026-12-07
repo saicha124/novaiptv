@@ -238,6 +238,20 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/navDiscovery"
+                    style="@style/RailItem">
+
+                    <ImageView
+                        style="@style/RailIcon"
+                        android:contentDescription="@string/nav_discovery"
+                        android:src="@drawable/ic_search" />
+
+                    <TextView
+                        style="@style/RailLabel"
+                        android:text="@string/nav_discovery" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/navSettings"
                     style="@style/RailItem">
 

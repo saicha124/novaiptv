@@ -13,6 +13,16 @@ import java.util.concurrent.TimeUnit
  * « À l'affiche » pour les films du moment et « Top séries » pour les séries.
  * Les deux pages sont publiques et paginées par quinze titres.
  *
+ * Note honnête : IMDb (popularité / moviemeter / tvmeter) a été envisagé comme
+ * source principale, mais aucune source IMDb publique et fiable n'existe sans
+ * clé ni coût : les données « Meters » d'IMDb sont vendues via AWS Data
+ * Exchange (contrats annuels à six chiffres) et le site bloque toute requête
+ * automatisée (WAF, HTTP 202). Le seul contournement connu (lecteur Jina,
+ * r.jina.ai) est un proxy tiers sans SLA, limité à 20 requêtes/min/IP et au
+ * parsing fragile d'une page Markdown : il a été écarté pour ne pas rendre le
+ * rail dépendant d'un service tiers instable. AlloCiné (site français de
+ * référence, gratuit, pages publiques) est donc la source retenue.
+ *
  * Le portail IPTV ne publie pas ce classement : on récupère l'ordre du site,
  * puis on ne garde que les titres réellement présents dans l'abonnement.
  *
@@ -162,6 +172,75 @@ object Charts {
         return t.trim()
     }
 
+    /** Mots courants retirés pour une clé « allégée » (variant supplémentaire). */
+    private val STOP_WORDS = setOf(
+        "le", "la", "les", "l", "un", "une", "du", "de", "des", "au", "aux", "et",
+        "ou", "a", "d", "the", "an", "of", "and", "or", "to", "in", "on", "at",
+        "for", "with", "by", "from", "part", "episode", "season", "vol", "volume",
+        "chapter", "movie", "film", "series", "vs", "versus"
+    )
+
+    /** Harmonise les connecteurs (& / and / vs / versus) pour une même clé. */
+    private fun normalizeConnectives(text: String): String =
+        text.replace("&", " and ")
+            .replace(Regex("(?i)\\bversus\\b"), " vs ")
+
+    /** Retire les mots courants d'un titre pour une clé « allégée ». */
+    private fun stripStopWords(text: String): String =
+        text.split(Regex("\\s+"))
+            .filter { token ->
+                token.isNotBlank() &&
+                    normalizeName(token) !in STOP_WORDS &&
+                    token.lowercase().trim(',', '.', ':', '-', '–', '—', '(', ')') !in STOP_WORDS
+            }
+            .joinToString(" ")
+
+    /** Conversion chiffre romain -> arabe (null si ce n'est pas un romain valide). */
+    private fun romanToInt(s: String): Int? {
+        val map = mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100, 'D' to 500, 'M' to 1000)
+        var total = 0
+        var prev = 0
+        for (ch in s.uppercase().reversed()) {
+            val v = map[ch] ?: return null
+            if (v < prev) total -= v else total += v
+            prev = v
+        }
+        if (total <= 0 || intToRoman(total) != s.uppercase()) return null
+        return total
+    }
+
+    /** Conversion arabe -> chiffre romain (1..50). */
+    private fun intToRoman(n: Int): String {
+        val vals = listOf(
+            1000 to "M", 900 to "CM", 500 to "D", 400 to "CD", 100 to "C",
+            90 to "XC", 50 to "L", 40 to "XL", 10 to "X", 9 to "IX", 5 to "V",
+            4 to "IV", 1 to "I"
+        )
+        var x = n
+        val sb = StringBuilder()
+        for ((v, r) in vals) while (x >= v) {
+            sb.append(r)
+            x -= v
+        }
+        return sb.toString()
+    }
+
+    /** Variantes d'un texte avec chiffres romains <-> arabes. */
+    private fun romanVariants(text: String): List<String> {
+        val out = mutableListOf<String>()
+        val toArabic = Regex("\\b[IVXLCDM]+\\b", RegexOption.IGNORE_CASE)
+            .replace(text) { m ->
+                romanToInt(m.value)?.toString() ?: m.value
+            }
+        if (toArabic != text) out.add(toArabic)
+        val toRoman = Regex("\\b(\\d{1,2})\\b").replace(text) { m ->
+            val n = m.groupValues[1].toIntOrNull()
+            if (n != null && n in 1..50) intToRoman(n) else m.groupValues[1]
+        }
+        if (toRoman != text) out.add(toRoman)
+        return out
+    }
+
     /**
      * Clé de comparaison d'un titre : sans année, sans qualité, sans suffixe
      * après deux-points ni tiret, sans accent ni ponctuation, et sans article
@@ -169,7 +248,7 @@ object Charts {
      * portail.
      */
     fun matchKey(name: String?): String {
-        var text = name.orEmpty()
+        var text = normalizeConnectives(name.orEmpty())
         text = PARENS.replace(text, " ")
         text = TAGS.replace(text, " ")
         // On retire les années, mais on les garde si le titre se réduit à rien
@@ -187,26 +266,53 @@ object Charts {
     /**
      * Ensemble de clés candidates pour un titre, pour multiplier les chances
      * de correspondance (article, sous-titre conservé, titre complet…).
+     * Des variantes supplémentaires sont générées pour les catalogues dont les
+     * noms de VOD sont en anglais uniquement (connecteurs harmonisés, mots
+     * courants retirés, chiffres romains <-> arabes, premiers mots…).
      */
     fun keys(name: String?): Set<String> {
         val result = LinkedHashSet<String>()
         val base = name.orEmpty()
         val cleaned = TAGS.replace(PARENS.replace(base, " "), " ")
-        val noYears = YEARS.replace(cleaned, " ")
-        // 1. clé principale (sans sous-titre, sans article)
-        result.add(matchKey(base))
-        // 2. titre complet nettoyé (avec sous-titre), sans article
-        result.add(normalizeName(stripArticle(noYears)))
-        // 3. titre complet nettoyé (avec article conservé)
-        result.add(normalizeName(noYears))
-        // 4. chaque partie séparée par « : » ou « - »
-        for (part in COLON_SPLIT.split(noYears)) {
-            val p = stripArticle(part.trim())
-            if (p.isNotBlank()) result.add(normalizeName(p))
-        }
-        for (part in noYears.split(Regex("\\s+-\\s+"))) {
-            val p = stripArticle(part.trim())
-            if (p.isNotBlank()) result.add(normalizeName(p))
+        val connected = normalizeConnectives(cleaned)
+        val noYears = YEARS.replace(connected, " ")
+
+        val textVariants = LinkedHashSet<String>()
+        textVariants.add(connected)
+        textVariants.add(noYears)
+        textVariants.addAll(romanVariants(connected))
+        textVariants.addAll(romanVariants(noYears))
+
+        for (text in textVariants) {
+            val ny = YEARS.replace(text, " ")
+            val usable = if (normalizeName(ny).length >= 3) ny else text
+            // 1. clé principale (sans sous-titre, sans article)
+            result.add(matchKey(usable))
+            // 2. titre complet nettoyé (avec sous-titre), sans article
+            result.add(normalizeName(stripArticle(usable)))
+            // 3. titre complet nettoyé (avec article conservé)
+            result.add(normalizeName(usable))
+            // 4. chaque partie séparée par « : » ou « - »
+            for (part in COLON_SPLIT.split(usable)) {
+                val p = stripArticle(part.trim())
+                if (p.isNotBlank()) result.add(normalizeName(p))
+            }
+            for (part in usable.split(Regex("\\s+-\\s+"))) {
+                val p = stripArticle(part.trim())
+                if (p.isNotBlank()) result.add(normalizeName(p))
+            }
+            // 5. clé allégée (mots courants retirés)
+            val stripped = stripStopWords(usable)
+            if (stripped.isNotBlank()) {
+                result.add(normalizeName(stripped))
+                result.add(normalizeName(stripArticle(stripped)))
+            }
+            // 6. premiers mots significatifs (aide aux titres longs tronqués)
+            val words = usable.trim().split(Regex("\\s+"))
+            if (words.size >= 2) {
+                result.add(normalizeName(words.take(3).joinToString(" ")))
+                result.add(normalizeName(stripStopWords(words.take(4).joinToString(" "))))
+            }
         }
         result.remove("")
         return result.filter { it.length >= 3 }.toSet()
@@ -276,20 +382,23 @@ object Charts {
                     // déjà tenté en passe 1 ; on ne refait pas le fuzzy pour éviter les doublons
                     continue
                 }
-                val tKey = matchKey(title)
+                val tKey = matchKey(title).ifBlank { normalizeName(stripStopWords(title)) }
                 if (tKey.length < 3) continue
                 // chercher l'item le plus proche non utilisé
                 var best: VodItem? = null
                 var bestDist = Int.MAX_VALUE
                 for (item in pool) {
                     if (item.id in usedIds) continue
-                    val iKey = matchKey(item.name)
+                    val iKey = matchKey(item.name).ifBlank { normalizeName(stripStopWords(item.name.orEmpty())) }
                     if (iKey.length < 3) continue
                     val dist = levenshtein(tKey, iKey)
-                    // Repli conservateur : une seule correction pour les titres
-                    // courts, deux pour les longs, et seulement si la première
-                    // lettre coïncide (évite les faux positifs).
-                    val threshold = if (tKey.length >= 12) 2 else 1
+                    // Repli conservateur : plus de tolérance pour les titres longs
+                    // (catalogues anglais), toujours avec première lettre commune.
+                    val threshold = when {
+                        tKey.length >= 15 -> 3
+                        tKey.length >= 10 -> 2
+                        else -> 1
+                    }
                     if (dist <= threshold && dist < bestDist &&
                         tKey.firstOrNull() == iKey.firstOrNull() && tKey.length >= 6) {
                         bestDist = dist
