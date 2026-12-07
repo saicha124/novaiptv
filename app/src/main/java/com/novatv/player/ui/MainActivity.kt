@@ -828,13 +828,31 @@ class MainActivity : AppCompatActivity() {
 
     /** Première vignette du premier rail, après la ligne du bandeau. */
     private fun focusFirstCard() {
-        binding.homeRows.post {
-            val first = binding.homeRows
-                .findViewHolderForAdapterPosition(homeAdapter.sectionStart())
-                ?.itemView
-                ?.findViewById<RecyclerView>(R.id.sectionList)
-                ?.getChildAt(0)
-            if (first == null || !first.requestFocus()) binding.navHome.requestFocus()
+        focusFirstCard(attempt = 0)
+    }
+
+    /**
+     * Focus sur la première vignette du premier rail.
+     *
+     * La liste n'est pas toujours mesurée au moment où l'utilisateur appuie sur
+     * ▶ depuis le menu (accueil encore en chargement, retour d'un autre écran,
+     * rangée recyclée) : la recherche renvoyait alors null, le focus retombait
+     * sur « Accueil » et ▶ semblait ne rien faire. On réessaie après les passes
+     * de layout au lieu d'abandonner au premier essai.
+     */
+    private fun focusFirstCard(attempt: Int) {
+        if (!homeTab || isFinishing || isDestroyed) return
+        binding.homeRows.scrollToPosition(homeAdapter.sectionStart())
+        val rail = binding.homeRows
+            .findViewHolderForAdapterPosition(homeAdapter.sectionStart())
+            ?.itemView
+            ?.findViewById<RecyclerView>(R.id.sectionList)
+        val first = rail?.findViewHolderForAdapterPosition(0)?.itemView ?: rail?.getChildAt(0)
+        if (first?.requestFocus() == true) return
+        if (attempt < 4) {
+            binding.homeRows.postDelayed({ focusFirstCard(attempt + 1) }, 80L)
+        } else {
+            binding.navHome.requestFocus()
         }
     }
 

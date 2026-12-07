@@ -1,8 +1,8 @@
 {
-  "versionCode": 215,
-  "versionName": "2.13.117",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.117.apk",
-  "changelog": "2.13.117 : tampon DVR local retiré du chemin de lecture au profit du tampon adaptatif d'ExoPlayer (seuils direct et films), réserve et mémoire toujours respectées, interface nettoyée.",
-  "sha256": "9b29d4341de954f6e6b0ca24267b9fc7e7159bd745c13439aa8d651d3f3a21c2",
-  "size": 7213230
+  "versionCode": 216,
+  "versionName": "2.13.118",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.118.apk",
+  "changelog": "2.13.118 : le journal mesure le délai lancement → première image et la croissance du tampon (bilan à 60 s + coupures) ; accueil : bouton « Changer » des rails accessible à la télécommande et direction droite depuis le menu vers l'accueil corrigée.",
+  "sha256": "040ce762987fa885f97c4e7a2faa09ae46f85791255101b6af214011effab782",
+  "size": 7216715
 }

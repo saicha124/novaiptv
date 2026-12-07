@@ -75,6 +75,25 @@ class HomeAdapter(
     /** Position de la première rangée, juste après le bandeau. */
     fun sectionStart(): Int = if (featured == null) 0 else 1
 
+    /**
+     * Focus sur la vignette [index] de la ligne [outerPos] de la liste verticale
+     * (0 = bandeau « À l'affiche »). Utilisé pour remonter depuis le bouton
+     * d'action d'une section vers la rangée précédente.
+     */
+    private fun focusRowCard(outer: RecyclerView, outerPos: Int, index: Int = 0) {
+        val row = outer.findViewHolderForAdapterPosition(outerPos)?.itemView ?: return
+        val inner = row.findViewById<RecyclerView>(R.id.sectionList)
+        if (inner == null) {
+            row.requestFocus()
+            return
+        }
+        inner.post {
+            val target = inner.findViewHolderForAdapterPosition(index)?.itemView
+                ?: inner.getChildAt(index)
+            target?.requestFocus()
+        }
+    }
+
     /** Remplace le film à l'affiche, sans toucher aux rangées. */
     fun submitFeatured(value: FeaturedFilm?) {
         if (featured == value) return
@@ -184,9 +203,41 @@ class HomeAdapter(
                 binding.sectionAction.visibility = View.VISIBLE
                 binding.sectionAction.text = section.actionLabel
                 binding.sectionAction.setOnClickListener { action() }
+                // Le bouton (« Changer », « Toutes les chaînes ») flottait hors de
+                // la navigation à la télécommande : il faut une entrée et une
+                // sortie explicites au clavier.
+                binding.sectionAction.setOnKeyListener { v, keyCode, event ->
+                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val card = binding.sectionList
+                                .findViewHolderForAdapterPosition(0)?.itemView
+                                ?: binding.sectionList.getChildAt(0)
+                            card?.requestFocus() == true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            val outer = binding.root.parent as? RecyclerView
+                                ?: return@setOnKeyListener false
+                            val pos = outer.getChildAdapterPosition(binding.root)
+                            val target = if (featured != null) 0 else pos - 1
+                            if (target >= 0) {
+                                focusRowCard(outer, target)
+                                true
+                            } else {
+                                v.rootView.findViewById<View>(com.novatv.player.R.id.navHome)
+                                    ?.requestFocus() == true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT ->
+                            v.rootView.findViewById<View>(com.novatv.player.R.id.navHome)
+                                ?.requestFocus() == true
+                        else -> false
+                    }
+                }
             } else {
                 binding.sectionAction.visibility = View.GONE
                 binding.sectionAction.setOnClickListener(null)
+                binding.sectionAction.setOnKeyListener(null)
             }
             cardAdapter.submit(section.cards)
         }
@@ -262,6 +313,18 @@ class HomeAdapter(
                         }
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                             val inner = v.parent as? RecyclerView ?: return@setOnKeyListener false
+                            // En haut de la rangée, ▲ mène au bouton d'action de la
+                            // section, juste au-dessus : sans cela « Changer » (catégorie
+                            // du rail Séries/Films) restait inaccessible à la télécommande.
+                            if (keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+                                inner.getChildAdapterPosition(v) == 0
+                            ) {
+                                val action = (inner.parent as? View)
+                                    ?.findViewById<View>(com.novatv.player.R.id.sectionAction)
+                                if (action != null && action.visibility == View.VISIBLE &&
+                                    action.requestFocus()
+                                ) return@setOnKeyListener true
+                            }
                             var rowView: View? = inner.parent as? View
                             while (rowView != null && rowView.parent !is RecyclerView) {
                                 rowView = rowView.parent as? View

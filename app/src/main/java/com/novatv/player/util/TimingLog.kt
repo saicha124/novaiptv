@@ -54,6 +54,10 @@ object TimingLog {
     /** Dernière réécriture de la copie Download (0 = à réécrire tout de suite). */
     private val lastMirror = AtomicLong(0L)
 
+    /** Instant du lancement du processus : départ de la mesure « lancement → première image ». */
+    @Volatile
+    private var launchAt = 0L
+
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "NovaTV-timing").apply { isDaemon = true }
     }
@@ -66,6 +70,7 @@ object TimingLog {
     /** À appeler une fois au démarrage de l'application. */
     fun install(context: Context) {
         app = context.applicationContext
+        launchAt = System.currentTimeMillis()
         // Une nouvelle session commence : la copie Download de la précédente
         // recule d'un cran, seules les trois dernières sessions sont gardées.
         runCatching {
@@ -147,6 +152,14 @@ object TimingLog {
             )
         }
     }
+
+    /**
+     * Millisecondes écoulées depuis le lancement de l'application (0 si inconnu).
+     * Sert à comparer, sur l'appareil, le délai réel entre l'ouverture de
+     * l'application et la première image du flux.
+     */
+    fun sinceLaunch(): Long =
+        if (launchAt <= 0L) 0L else System.currentTimeMillis() - launchAt
 
     /** Ajoute une mesure au journal, sans jamais faire échouer l'appelant. */
     fun log(message: String) {

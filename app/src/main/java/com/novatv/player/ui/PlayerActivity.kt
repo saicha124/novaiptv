@@ -195,6 +195,18 @@ class PlayerActivity : AppCompatActivity() {
     private var playStartedAt = 0L
     private var lastStreamLog = 0L
     private var firstFrameLogged = false
+    /** Ouverture de l'écran de lecture : départ de la mesure lancement → première image. */
+    private var playerOpenedAt = 0L
+    /** Croissance de la réserve : un échantillon toutes les 2 s les 30 premières
+     *  secondes, puis toutes les 10 s, puis un bilan à 60 s. */
+    private var bufferTraceStart = 0L
+    private var bufferTraceDone = false
+    private var bufferTraceMax = 0
+    private var nextBufferSampleAt = 0L
+    /** Coupures après la première image : nombre et temps total passé en tampon. */
+    private var rebufferCount = 0
+    private var rebufferSince = 0L
+    private var rebufferTotalMs = 0L
     /** Reprises immédiates du même lien avant les relances espacées. */
     private var sameUrlRetries = 0
 
@@ -397,6 +409,7 @@ class PlayerActivity : AppCompatActivity() {
             player?.let { exo ->
                 updatePreloadUi(exo)
                 bufferSafety(exo)
+                trackBufferGrowth(exo)
             }
             // Toutes les 30 s : position, réserve et débit réels, pour dater
             // précisément une coupure dans le journal. L'écriture du journal est
@@ -441,6 +454,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        playerOpenedAt = System.currentTimeMillis()
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -708,6 +722,10 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 // Le chien de garde ne doit pas reconnecter pendant le buffering.
                 if (state == Player.STATE_BUFFERING) stallLastMove = System.currentTimeMillis()
+                // Coupure après la première image : on date son début puis sa durée.
+                if (state == Player.STATE_BUFFERING && firstFrameLogged && rebufferSince == 0L) {
+                    rebufferSince = System.currentTimeMillis()
+                }
                 TimingLog.log(
                     "lecture: état=${playerStateName(state)} · «$streamLabel»" +
                         " · pos=${(player?.currentPosition ?: 0L) / 1000}s" +
@@ -727,6 +745,21 @@ class PlayerActivity : AppCompatActivity() {
                     stallLastPosition = player?.currentPosition ?: 0L
                     stallHold = false
                     bufferingStart = 0L
+                    if (rebufferSince > 0L) {
+                        val pause = System.currentTimeMillis() - rebufferSince
+                        rebufferSince = 0L
+                        rebufferCount++
+                        rebufferTotalMs += pause
+                        val currentPlayer = player
+                        val ahead = if (currentPlayer != null) {
+                            (currentPlayer.bufferedPosition - currentPlayer.currentPosition)
+                                .coerceAtLeast(0L) / 1000L
+                        } else 0L
+                        TimingLog.log(
+                            "tampon: reprise après ${pause} ms sans image · ${rebufferCount} coupure(s)" +
+                                " · total ${rebufferTotalMs / 1000}s · avance=${ahead}s · «$streamLabel»"
+                        )
+                    }
                 }
                 if (state == Player.STATE_READY && pendingSeek > 0L) {
                     val target = pendingSeek
@@ -838,9 +871,13 @@ class PlayerActivity : AppCompatActivity() {
                 applyVideoFrameRate()
                 if (!firstFrameLogged && playStartedAt > 0L) {
                     firstFrameLogged = true
+                    val now = System.currentTimeMillis()
                     val video = player?.videoFormat
+                    val fromLaunch = TimingLog.sinceLaunch()
                     TimingLog.log(
-                        "lecture: première image après ${System.currentTimeMillis() - playStartedAt} ms" +
+                        "lecture: première image après ${now - playStartedAt} ms" +
+                            " · écran ouvert depuis ${now - playerOpenedAt} ms" +
+                            (if (fromLaunch > 0L) " · application lancée depuis ${fromLaunch / 1000}s" else "") +
                             " · «$streamLabel»" +
                             if (video != null && video.width > 0) " · ${video.width}×${video.height}" else ""
                     )
@@ -1650,6 +1687,13 @@ class PlayerActivity : AppCompatActivity() {
             playStartedAt = System.currentTimeMillis()
             lastStreamLog = playStartedAt
             firstFrameLogged = false
+            bufferTraceStart = playStartedAt
+            bufferTraceDone = false
+            bufferTraceMax = 0
+            nextBufferSampleAt = playStartedAt
+            rebufferCount = 0
+            rebufferSince = 0L
+            rebufferTotalMs = 0L
             appliedSubtitleLang = ""
             warnIfHostUnstable(url)
             TimingLog.log(
@@ -1854,6 +1898,50 @@ class PlayerActivity : AppCompatActivity() {
                 TimingLog.log("lecture: lien de l'épisode suivant prêt")
             }
         }
+    }
+
+    /**
+     * Croissance de la réserve pendant les 60 premières secondes de lecture.
+     *
+     * C'est la mesure qui dira, après un essai sur l'appareil, si le tampon
+     * natif d'ExoPlayer se remplit vraiment (avance qui monte jusqu'à la cible)
+     * ou s'il reste bloqué par un flux à fenêtre courte — et si les coupures
+     * diminuent pour autant. Les coupures elles-mêmes sont datées par
+     * [logStreamHealth] et par la reprise après mise en tampon.
+     */
+    private fun trackBufferGrowth(exo: ExoPlayer) {
+        if (bufferTraceDone || playStartedAt <= 0L) return
+        val now = System.currentTimeMillis()
+        if (now < nextBufferSampleAt) return
+        val elapsed = now - bufferTraceStart
+        val aheadSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (aheadSec > bufferTraceMax) bufferTraceMax = aheadSec
+        if (elapsed < 30_000L) {
+            // Début de lecture : la réserve se remplit vite, on échantillonne serré.
+            TimingLog.log(
+                "tampon: +${elapsed / 1000}s avance=${aheadSec}s · max=${bufferTraceMax}s" +
+                    " · état=${playerStateName(exo.playbackState)} · «$streamLabel»"
+            )
+            nextBufferSampleAt = now + 2_000L
+            return
+        }
+        if (elapsed < 60_000L) {
+            TimingLog.log(
+                "tampon: +${elapsed / 1000}s avance=${aheadSec}s · max=${bufferTraceMax}s" +
+                    " · coupures=${rebufferCount} · «$streamLabel»"
+            )
+            nextBufferSampleAt = now + 10_000L
+            return
+        }
+        // Bilan : c'est cette ligne qu'il faudra comparer entre deux versions.
+        bufferTraceDone = true
+        TimingLog.log(
+            "tampon: bilan après ${elapsed / 1000}s · max=${bufferTraceMax}s" +
+                (if (bufferTraceMax > 0) " (${bufferTraceMax * 100 / reservePlan().startSec} % du départ)" else "") +
+                " · coupures=${rebufferCount} · temps en tampon=${rebufferTotalMs / 1000}s" +
+                " · ${streamConfigLabel()} · «$streamLabel»"
+        )
     }
 
     /** Mesure périodique de la lecture : c'est elle qui date les coupures. */
