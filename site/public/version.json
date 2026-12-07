@@ -1,8 +1,8 @@
 {
-  "versionCode": 228,
-  "versionName": "2.13.130",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.130.apk",
-  "changelog": "2.13.130 : rails Top retombent sur l'aperçu déjà chargé si le catalogue complet est vide, et topRanked ne vide plus le rail si la catégorie de classement ne correspond pas exactement.",
-  "sha256": "8cf4153ce3be9eb8e7735e29e8d32b229243e8032466b449fb51da16ee86903b",
-  "size": 7236647
+  "versionCode": 229,
+  "versionName": "2.13.131",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.131.apk",
+  "changelog": "2.13.131 : plus de blocage hasSource pour les rails Top ; ils se remplissent dès qu'un aperçu est disponible.",
+  "sha256": "f31ad2e86556b69af8dfe77de8be83822a1322a1c6857137d14d914dd4fb0502",
+  "size": 7236619
 }

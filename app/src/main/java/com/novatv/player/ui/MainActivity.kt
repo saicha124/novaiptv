@@ -2418,7 +2418,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun ensure(reset: Boolean = false) {
-            if (!repo.store.hasSource) return
             if (loading) return
             if (!reset && items.isNotEmpty()) return
             // Cache encore vide : nouvelle tentative au chargement suivant, sans
