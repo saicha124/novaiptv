@@ -38,7 +38,7 @@ object Charts {
 
     private fun url(kind: String, page: Int): String = when (kind) {
         VodItem.KIND_SERIES -> "https://www.allocine.fr/series/top/?page=$page"
-        else -> "https://www.allocine.fr/film/aucinema/?page=$page"
+        else -> "https://www.allocine.fr/film/aucinema/top/?page=$page"
     }
 
     /** Titre + lien de la fiche, dans la liste paginée. */

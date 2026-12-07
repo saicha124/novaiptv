@@ -1038,24 +1038,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         movieRail.section()?.let { sections.add(it) }
-        // Rail « Top film du moment » : calculé directement sur les données
-        // déjà chargées pour l'accueil, pour s'afficher sans dépendre d'un
-        // chargement asynchrone qui peut échouer silencieusement. Le
-        // classement local (note puis année) sert de base ; le classement
-        // AlloCiné est appliqué en arrière-plan quand il est disponible.
-        val topMovies = topMovieRail.rankedItems().ifEmpty { topRanked(frenchFilms(movies)) }
-        if (topMovies.isNotEmpty()) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_top),
-                    title = getString(R.string.home_top_movies),
-                    cards = topMovies.take(TOP_LIMIT).map { vodCard(it) },
-                    actionLabel = getString(R.string.home_see_all),
-                    onAction = { openVod(VodItem.KIND_MOVIE) },
-                    id = "top_movies"
-                )
-            )
-        }
+        topMovieRail.section()?.let { sections.add(it) }
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
@@ -1071,19 +1054,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         seriesRail.section()?.let { sections.add(it) }
-        val topSeries = topSeriesRail.rankedItems().ifEmpty { topRanked(frenchFilms(series)) }
-        if (topSeries.isNotEmpty()) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_top),
-                    title = getString(R.string.home_top_series),
-                    cards = topSeries.take(TOP_LIMIT).map { vodCard(it) },
-                    actionLabel = getString(R.string.home_see_all),
-                    onAction = { openVod(VodItem.KIND_SERIES) },
-                    id = "top_series"
-                )
-            )
-        }
+        topSeriesRail.section()?.let { sections.add(it) }
         val tEvening = System.currentTimeMillis()
         val evening = eveningHomeCards()
         TimingLog.log("publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
@@ -2431,9 +2402,6 @@ class MainActivity : AppCompatActivity() {
             lastFailure = 0L
         }
 
-        /** Items classés (AlloCiné si disponible, sinon vide) pour affichage. */
-        fun rankedItems(): List<VodItem> = items
-
         fun section(): HomeSection? {
             if (items.isEmpty()) return null
             return HomeSection(
@@ -2450,47 +2418,63 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun ensure(reset: Boolean = false) {
-            if (loading) return
-            if (!reset && items.isNotEmpty()) return
-            // Cache encore vide : nouvelle tentative au chargement suivant, sans
-            // relire le disque à chaque republication de l'accueil.
-            if (!reset && System.currentTimeMillis() - lastFailure < TOP_RETRY_MS) return
+            android.util.Log.d("TopRail", "$railId ensure reset=$reset items=${items.size} loading=$loading")
+            if (loading) {
+                android.util.Log.d("TopRail", "$railId skip: already loading")
+                return
+            }
+            if (!reset && items.isNotEmpty()) {
+                android.util.Log.d("TopRail", "$railId skip: already has ${items.size} items")
+                return
+            }
+            if (!reset && System.currentTimeMillis() - lastFailure < TOP_RETRY_MS) {
+                android.util.Log.d("TopRail", "$railId skip: retry cooldown")
+                return
+            }
+            // Repli immédiat et synchrone sur l'aperçu déjà en mémoire, pour
+            // que le rail s'affiche tout de suite pendant le chargement complet.
+            val preview = if (kind == VodItem.KIND_SERIES) homeSeries else homeMovies
+            val previewPool = preview.filter { it.kind == kind }
+            if (previewPool.isNotEmpty() && items.isEmpty()) {
+                val local = topRanked(frenchFilms(previewPool))
+                android.util.Log.d("TopRail", "$railId sync fallback: pool=${previewPool.size} ranked=${local.size}")
+                if (local.isNotEmpty()) items = local
+            }
             loading = true
             val gen = generation
             lifecycleScope.launch {
                 try {
-                    // Catalogue : le cache disque suffit dans la plupart des cas ;
-                    // s'il est vide (premier lancement, onglet VOD jamais ouvert),
-                    // on charge le catalogue du portail, sinon il n'y a rien à
-                    // classer et le rail ne pouvait jamais apparaître.
                     var pool = withContext(Dispatchers.IO) {
                         repo.cachedVod(kind).filter { it.kind == kind }
                     }
-                    // Repli sur les données déjà chargées pour l'accueil (aperçu)
-                    // si le cache disque est vide : le rail s'affiche au moins
-                    // avec ce que l'on a, au lieu d'attendre un téléchargement
-                    // complet qui peut échouer ou prendre trop de temps.
+                    android.util.Log.d("TopRail", "$railId cachedVod pool=${pool.size}")
                     if (pool.isEmpty()) {
-                        val preview = if (kind == VodItem.KIND_SERIES) homeSeries else homeMovies
-                        pool = preview.filter { it.kind == kind }
+                        pool = previewPool
+                        android.util.Log.d("TopRail", "$railId use preview pool=${pool.size}")
                     }
-                    // Dernier recours : téléchargement complet du catalogue.
                     if (pool.isEmpty()) {
                         pool = runCatching { repo.loadVod(kind) }
                             .getOrDefault(emptyList())
                             .filter { it.kind == kind }
+                        android.util.Log.d("TopRail", "$railId loadVod pool=${pool.size}")
                     }
-                    if (gen != generation) return@launch
-                    // Ordre du « Top 100 du moment » publié sur le net (AlloCiné),
-                    // limité aux titres de l'abonnement ; à défaut (site muet ou
-                    // aucun titre commun), classement local du catalogue.
+                    if (gen != generation) {
+                        android.util.Log.d("TopRail", "$railId stale generation, abort")
+                        return@launch
+                    }
                     val chart = runCatching { repo.topChart(kind) }.getOrDefault(emptyList())
+                    android.util.Log.d("TopRail", "$railId chart size=${chart.size}")
                     val fromWeb = Charts.ranked(frenchFilms(pool), chart)
                     val ranked = if (fromWeb.isNotEmpty()) fromWeb else topRanked(pool)
-                    if (gen != generation) return@launch
+                    android.util.Log.d("TopRail", "$railId ranked=${ranked.size} fromWeb=${fromWeb.size}")
+                    if (gen != generation) {
+                        android.util.Log.d("TopRail", "$railId stale generation, abort")
+                        return@launch
+                    }
                     if (ranked.isNotEmpty()) items = ranked
                     else lastFailure = System.currentTimeMillis()
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    android.util.Log.e("TopRail", "$railId exception: ${t}", t)
                     lastFailure = System.currentTimeMillis()
                 } finally {
                     loading = false
