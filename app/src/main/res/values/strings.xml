@@ -36,8 +36,8 @@
     <string name="home_eyebrow_series">Séries</string>
     <string name="home_eyebrow_live">En direct</string>
     <string name="home_eyebrow_top">Top du moment</string>
-    <string name="home_top_movies">Top 100 films du moment</string>
-    <string name="home_top_series">Top 100 séries du moment</string>
+    <string name="home_top_movies">Top film du moment</string>
+    <string name="home_top_series">Top séries du moment</string>
     <string name="home_customize">Personnaliser les rails</string>
     <string name="home_empty_title">Rien à afficher pour le moment</string>
     <string name="home_loading">Chargement du catalogue…</string>

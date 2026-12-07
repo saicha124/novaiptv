@@ -80,10 +80,10 @@ class MainActivity : AppCompatActivity() {
             "live" to "En direct",
             "recent_movies" to "Films récents",
             "movie_category" to "Films par catégorie",
-            "top_movies" to "Top 100 films du moment",
+            "top_movies" to "Top film du moment",
             "recent_series" to "Séries récentes",
             "series_category" to "Séries par catégorie",
-            "top_series" to "Top 100 séries du moment",
+            "top_series" to "Top séries du moment",
             "evening" to "Ce soir à la télé"
         )
         /** Catégorie du portail qui porte déjà un classement : Top 100, Top Films… */
