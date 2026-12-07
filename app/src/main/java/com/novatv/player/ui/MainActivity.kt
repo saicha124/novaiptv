@@ -1038,7 +1038,24 @@ class MainActivity : AppCompatActivity() {
             )
         }
         movieRail.section()?.let { sections.add(it) }
-        topMovieRail.section()?.let { sections.add(it) }
+        // Rail « Top film du moment » : calculé directement sur les données
+        // déjà chargées pour l'accueil, pour s'afficher sans dépendre d'un
+        // chargement asynchrone qui peut échouer silencieusement. Le
+        // classement local (note puis année) sert de base ; le classement
+        // AlloCiné est appliqué en arrière-plan quand il est disponible.
+        val topMovies = topMovieRail.rankedItems().ifEmpty { topRanked(frenchFilms(movies)) }
+        if (topMovies.isNotEmpty()) {
+            sections.add(
+                HomeSection(
+                    eyebrow = getString(R.string.home_eyebrow_top),
+                    title = getString(R.string.home_top_movies),
+                    cards = topMovies.take(TOP_LIMIT).map { vodCard(it) },
+                    actionLabel = getString(R.string.home_see_all),
+                    onAction = { openVod(VodItem.KIND_MOVIE) },
+                    id = "top_movies"
+                )
+            )
+        }
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
@@ -1054,7 +1071,19 @@ class MainActivity : AppCompatActivity() {
             )
         }
         seriesRail.section()?.let { sections.add(it) }
-        topSeriesRail.section()?.let { sections.add(it) }
+        val topSeries = topSeriesRail.rankedItems().ifEmpty { topRanked(frenchFilms(series)) }
+        if (topSeries.isNotEmpty()) {
+            sections.add(
+                HomeSection(
+                    eyebrow = getString(R.string.home_eyebrow_top),
+                    title = getString(R.string.home_top_series),
+                    cards = topSeries.take(TOP_LIMIT).map { vodCard(it) },
+                    actionLabel = getString(R.string.home_see_all),
+                    onAction = { openVod(VodItem.KIND_SERIES) },
+                    id = "top_series"
+                )
+            )
+        }
         val tEvening = System.currentTimeMillis()
         val evening = eveningHomeCards()
         TimingLog.log("publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
@@ -2401,6 +2430,9 @@ class MainActivity : AppCompatActivity() {
             loading = false
             lastFailure = 0L
         }
+
+        /** Items classés (AlloCiné si disponible, sinon vide) pour affichage. */
+        fun rankedItems(): List<VodItem> = items
 
         fun section(): HomeSection? {
             if (items.isEmpty()) return null
