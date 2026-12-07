@@ -2368,7 +2368,7 @@ class MainActivity : AppCompatActivity() {
             }
             .firstOrNull()
         val scoped = if (topCategory != null) {
-            pool.filter { it.category?.trim() == topCategory }
+            pool.filter { it.category?.trim() == topCategory }.ifEmpty { pool }
         } else {
             pool
         }
@@ -2435,9 +2435,15 @@ class MainActivity : AppCompatActivity() {
                     var pool = withContext(Dispatchers.IO) {
                         repo.cachedVod(kind).filter { it.kind == kind }
                     }
-                    // Le cache disque est la source principale ; si l'onglet VOD
-                    // n'a jamais été ouvert (cache vide), on charge le catalogue du
-                    // portail, sinon il n'y a rien à classer.
+                    // Repli sur les données déjà chargées pour l'accueil (aperçu)
+                    // si le cache disque est vide : le rail s'affiche au moins
+                    // avec ce que l'on a, au lieu d'attendre un téléchargement
+                    // complet qui peut échouer ou prendre trop de temps.
+                    if (pool.isEmpty()) {
+                        val preview = if (kind == VodItem.KIND_SERIES) homeSeries else homeMovies
+                        pool = preview.filter { it.kind == kind }
+                    }
+                    // Dernier recours : téléchargement complet du catalogue.
                     if (pool.isEmpty()) {
                         pool = runCatching { repo.loadVod(kind) }
                             .getOrDefault(emptyList())

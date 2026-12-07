@@ -1,8 +1,8 @@
 {
-  "versionCode": 227,
-  "versionName": "2.13.129",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.129.apk",
-  "changelog": "2.13.129 : robustesse des rails (loading remis à zéro même en cas d'erreur, seuil evening à 1), top rails s'affichent dès qu'un titre est disponible.",
-  "sha256": "3642747a2d1f6b309bd1ee57300d3d94698e464f42752a5bf49a82069a2aaaad",
-  "size": 7236310
+  "versionCode": 228,
+  "versionName": "2.13.130",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.130.apk",
+  "changelog": "2.13.130 : rails Top retombent sur l'aperçu déjà chargé si le catalogue complet est vide, et topRanked ne vide plus le rail si la catégorie de classement ne correspond pas exactement.",
+  "sha256": "8cf4153ce3be9eb8e7735e29e8d32b229243e8032466b449fb51da16ee86903b",
+  "size": 7236647
 }
