@@ -130,9 +130,11 @@ object Charts {
         return result
     }
 
-    /** Retire un article initial ou final (« , Le »). */
+    /** Retire un article initial ou final (« , Le », « L'… »). */
     private fun stripArticle(text: String): String {
         var t = text.trim()
+        // article contracté en tête : « L'Affaire », « L’Affaire »
+        t = t.replace(Regex("^(?i)l['’]\\s*"), "")
         // article après une virgule en fin de titre : « Matrix, The »
         val suffix = Regex(",\\s*(" + ARTICLE_WORDS.joinToString("|") + ")\\s*$", RegexOption.IGNORE_CASE)
         t = suffix.replace(t, "")
@@ -152,7 +154,10 @@ object Charts {
         var text = name.orEmpty()
         text = PARENS.replace(text, " ")
         text = TAGS.replace(text, " ")
-        text = YEARS.replace(text, " ")
+        // On retire les années, mais on les garde si le titre se réduit à rien
+        // (titre composé uniquement d'une année, ex. « 1917 »).
+        val withoutYears = YEARS.replace(text, " ")
+        if (normalizeName(withoutYears).length >= 3) text = withoutYears
         // on garde la partie avant le séparateur principal (sous-titre retiré)
         text = text.substringBefore(':').substringBefore('–').substringBefore('—')
         // tiret simple : on ne coupe que si suivi d'un espace (évite « beau-père »)
@@ -263,9 +268,12 @@ object Charts {
                     val iKey = matchKey(item.name)
                     if (iKey.length < 3) continue
                     val dist = levenshtein(tKey, iKey)
-                    // seuil : au plus 2 pour les titres courts, 3 pour les longs
-                    val threshold = if (tKey.length >= 10) 3 else 2
-                    if (dist <= threshold && dist < bestDist) {
+                    // Repli conservateur : une seule correction pour les titres
+                    // courts, deux pour les longs, et seulement si la première
+                    // lettre coïncide (évite les faux positifs).
+                    val threshold = if (tKey.length >= 12) 2 else 1
+                    if (dist <= threshold && dist < bestDist &&
+                        tKey.firstOrNull() == iKey.firstOrNull() && tKey.length >= 6) {
                         bestDist = dist
                         best = item
                     }
