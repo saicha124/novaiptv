@@ -1078,6 +1078,22 @@ class Store(context: Context) {
         get() = strSet(pk("homeHiddenRails"))
         set(value) { putStrSet(pk("homeHiddenRails"), value) }
 
+    /** Titres du « Top 100 du moment » retenus du site de classement, par type. */
+    fun readTopChart(kind: String): List<String> = runCatching {
+        val type = object : TypeToken<List<String>>() {}.type
+        gson.fromJson<List<String>>(str("topChart_$kind"), type)
+    }.getOrNull().orEmpty()
+
+    /** Heure de récupération du classement, pour ne pas le redemander à chaque accueil. */
+    fun topChartAt(kind: String): Long = long("topChartAt_$kind")
+
+    fun writeTopChart(kind: String, titles: List<String>) {
+        prefs.edit()
+            .putString(pk("topChart_$kind"), gson.toJson(titles))
+            .putLong(pk("topChartAt_$kind"), System.currentTimeMillis())
+            .apply()
+    }
+
     fun epgUpdateDue(): Boolean {
         if (epgIntervalHrs <= 0) return false
         val elapsed = System.currentTimeMillis() - lastRefresh

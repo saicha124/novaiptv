@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.123 — Top 100 du moment et rails personnalisables</title>
+<title>NovaTV 2.13.124 — Top 100 du moment selon AlloCiné</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.123</h1>
-     <p class="lead">versionCode 221, minSdk 21, cible Android 14. 2.13.123 : deux nouveaux rails « Top 100 films du moment » et « Top 100 séries du moment », et un bouton « Personnaliser les rails » en haut de l'accueil pour cocher les rangées visibles.</p>
+    <h1>NovaTV 2.13.124</h1>
+     <p class="lead">versionCode 222, minSdk 21, cible Android 14. 2.13.124 : les rails « Top 100 films du moment » et « Top 100 séries du moment » suivent le classement publié sur le net par AlloCiné, et s'affichent dès le premier lancement.</p>
 
-         <a class="dl" href="/NovaTV-2.13.123.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.123.apk</span><span>7 230 638 octets</span></div>
+         <a class="dl" href="/NovaTV-2.13.124.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.124.apk</span><span>7 233 912 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.123.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.124.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.124</h2>
+  <ul>
+    <li><strong>Le « Top 100 du moment » vient maintenant du net.</strong> Les deux rails suivent le classement public d'AlloCiné : « À l'affiche » pour les films du moment, « Top séries » pour les séries. Les titres du site sont rapprochés du catalogue de l'abonnement (sans tenir compte des accents, de l'année, de la qualité ni du suffixe après « : ») et affichés dans l'ordre du classement ; un titre absent de l'abonnement est simplement ignoré. Le classement est gardé six heures et le rail survit à une coupure réseau.</li>
+    <li><strong>Les rails s'affichent dès le premier lancement.</strong> Ils ne lisaient que le catalogue déjà en cache : si l'onglet Films ou Séries n'avait jamais été ouvert, il n'y avait aucun titre à classer et les rangées restaient invisibles. L'accueil charge désormais le catalogue du portail quand le cache est vide. Si le site est injoignable ou si aucun titre ne correspond, le classement local (note puis année) prend le relais.</li>
+    <li>Conserve 2.13.123 : rails « Top 100 du moment » et bouton « Personnaliser les rails ».</li>
+  </ul>
 
   <h2>Nouveautés 2.13.123</h2>
   <ul>

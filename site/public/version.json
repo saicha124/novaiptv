@@ -1,8 +1,8 @@
 {
-  "versionCode": 221,
-  "versionName": "2.13.123",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.123.apk",
-  "changelog": "2.13.123 : deux rails « Top 100 du moment » (films et séries) et un bouton « Personnaliser les rails » en haut de l'accueil pour cocher les rangées visibles.",
-  "sha256": "25ce1cb19dc5b6e7d2046bc734022ca9ddaa1522553c52cd7b44cb63a947de4c",
-  "size": 7230638
+  "versionCode": 222,
+  "versionName": "2.13.124",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.124.apk",
+  "changelog": "2.13.124 : les rails « Top 100 du moment » suivent le classement publié par AlloCiné sur le net, et s'affichent dès le premier lancement (chargement du catalogue quand le cache est vide).",
+  "sha256": "f542b24578f8a02298c3b4fb75232dc1c98f8a10ddeb19d074156050dd3bbffd",
+  "size": 7233912
 }

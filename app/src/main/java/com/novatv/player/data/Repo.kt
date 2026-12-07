@@ -1157,6 +1157,24 @@ class Repo(context: Context) {
     fun cachedVod(kind: String): List<VodItem> = visibleVod(tagSource(store.loadVod(kind)))
 
     /**
+     * Classement « Top 100 du moment » publié par AlloCiné pour ce type de
+     * catalogue. Il est gardé six heures : l'accueil ne relance pas de requête
+     * à chaque republication, et le rail survit à une coupure réseau.
+     */
+    suspend fun topChart(kind: String, force: Boolean = false): List<String> =
+        withContext(Dispatchers.IO) {
+            val cached = store.readTopChart(kind)
+            if (!force && cached.isNotEmpty() &&
+                System.currentTimeMillis() - store.topChartAt(kind) < Charts.TTL_MS
+            ) {
+                return@withContext cached
+            }
+            val fetched = runCatching { Charts.fetch(http, kind) }.getOrDefault(emptyList())
+            if (fetched.isNotEmpty()) store.writeTopChart(kind, fetched)
+            if (fetched.isNotEmpty()) fetched else store.readTopChart(kind)
+        }
+
+    /**
      * Catégories de films du rail de l'accueil : celles du portail (Stalker) ou,
      * à défaut, les genres déjà connus du catalogue en cache.
      */

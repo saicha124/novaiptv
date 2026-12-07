@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.data.Charts
 import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
@@ -2426,14 +2427,28 @@ class MainActivity : AppCompatActivity() {
             loading = true
             val gen = generation
             lifecycleScope.launch {
-                val pool = withContext(Dispatchers.IO) {
+                // Catalogue : le cache disque suffit dans la plupart des cas ;
+                // s'il est vide (premier lancement, onglet VOD jamais ouvert),
+                // on charge le catalogue du portail, sinon il n'y a rien à
+                // classer et le rail ne pouvait jamais apparaître.
+                var pool = withContext(Dispatchers.IO) {
                     repo.cachedVod(kind).filter { it.kind == kind }
+                }
+                if (pool.size < MIN_RAIL_CARDS) {
+                    pool = runCatching { repo.loadVod(kind) }
+                        .getOrDefault(emptyList())
+                        .filter { it.kind == kind }
                 }
                 if (gen != generation) {
                     loading = false
                     return@launch
                 }
-                val ranked = topRanked(pool)
+                // Ordre du « Top 100 du moment » publié sur le net (AlloCiné),
+                // limité aux titres de l'abonnement ; à défaut (site muet ou
+                // aucun titre commun), classement local du catalogue.
+                val chart = runCatching { repo.topChart(kind) }.getOrDefault(emptyList())
+                val fromWeb = Charts.ranked(frenchFilms(pool), chart)
+                val ranked = if (fromWeb.size >= MIN_RAIL_CARDS) fromWeb else topRanked(pool)
                 if (gen != generation) {
                     loading = false
                     return@launch
