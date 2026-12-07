@@ -1,8 +1,8 @@
 {
-  "versionCode": 224,
-  "versionName": "2.13.126",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.126.apk",
-  "changelog": "2.13.126 : correspondance AlloCiné renforcée (articles L'/Le/La/Les, titres composés d'une année conservés, repli approximatif plus conservateur) pour remplir les rails Top 100.",
-  "sha256": "3005c2879582ae41bb433b3a537a67914713f2d48b1c29e9966273c7b89c82bf",
-  "size": 7236436
+  "versionCode": 225,
+  "versionName": "2.13.127",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.127.apk",
+  "changelog": "2.13.127 : les rails Top 100 s'affichent dès qu'il y a au moins un titre dans le catalogue (classement local en repli), et le catalogue est chargé du portail quand le cache est vide.",
+  "sha256": "80f8265082242016aaf3645e0162010098bea9002083d75370b37ba325d9c025",
+  "size": 7236378
 }

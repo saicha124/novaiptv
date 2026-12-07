@@ -2403,7 +2403,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun section(): HomeSection? {
-            if (items.size < MIN_RAIL_CARDS) return null
+            if (items.isEmpty()) return null
             return HomeSection(
                 eyebrow = getString(R.string.home_eyebrow_top),
                 title = getString(
@@ -2434,7 +2434,10 @@ class MainActivity : AppCompatActivity() {
                 var pool = withContext(Dispatchers.IO) {
                     repo.cachedVod(kind).filter { it.kind == kind }
                 }
-                if (pool.size < MIN_RAIL_CARDS) {
+                // Le cache disque est la source principale ; si l'onglet VOD
+                // n'a jamais été ouvert (cache vide), on charge le catalogue du
+                // portail, sinon il n'y a rien à classer.
+                if (pool.isEmpty()) {
                     pool = runCatching { repo.loadVod(kind) }
                         .getOrDefault(emptyList())
                         .filter { it.kind == kind }
@@ -2448,12 +2451,12 @@ class MainActivity : AppCompatActivity() {
                 // aucun titre commun), classement local du catalogue.
                 val chart = runCatching { repo.topChart(kind) }.getOrDefault(emptyList())
                 val fromWeb = Charts.ranked(frenchFilms(pool), chart)
-                val ranked = if (fromWeb.size >= MIN_RAIL_CARDS) fromWeb else topRanked(pool)
+                val ranked = if (fromWeb.isNotEmpty()) fromWeb else topRanked(pool)
                 if (gen != generation) {
                     loading = false
                     return@launch
                 }
-                if (ranked.size >= MIN_RAIL_CARDS) items = ranked
+                if (ranked.isNotEmpty()) items = ranked
                 else lastFailure = System.currentTimeMillis()
                 loading = false
                 if (!isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
