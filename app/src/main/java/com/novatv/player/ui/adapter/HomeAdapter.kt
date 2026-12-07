@@ -110,6 +110,32 @@ class HomeAdapter(
         }
     }
 
+    /**
+     * Amène le focus sur l'en-tête d'une rangée : la puce de catégorie
+     * sélectionnée s'il y en a une, sinon le bouton d'action (« Changer »,
+     * « Tout voir »). Renvoie false si la rangée n'a rien au-dessus de ses
+     * vignettes.
+     */
+    private fun focusRowHead(inner: RecyclerView): Boolean {
+        val row = inner.parent as? View ?: return false
+        val chips = row.findViewById<ViewGroup>(R.id.sectionChips)
+        val chipsShown =
+            row.findViewById<View>(R.id.sectionChipsScroll)?.visibility == View.VISIBLE
+        val chip = if (chips != null && chipsShown && chips.childCount > 0) {
+            chips.getChildAt(((chips.tag as? Int) ?: 0).coerceIn(0, chips.childCount - 1))
+        } else null
+        val target = chip
+            ?: row.findViewById<View>(R.id.sectionAction)
+                ?.takeIf { it.visibility == View.VISIBLE }
+            ?: return false
+        // Le focus est parfois refusé pendant la distribution de la touche (vue
+        // fraîchement liée, bande de puces en cours de mesure). On le reprend au
+        // tour suivant, mais la touche reste consommée : sinon ▲ retombait sur la
+        // navigation par défaut et filait vers la rangée du dessus.
+        if (!target.requestFocus()) inner.post { target.requestFocus() }
+        return true
+    }
+
     /** Remplace le film à l'affiche, sans toucher aux rangées. */
     fun submitFeatured(value: FeaturedFilm?) {
         if (featured == value) return
@@ -290,12 +316,20 @@ class HomeAdapter(
                             val card = binding.sectionList
                                 .findViewHolderForAdapterPosition(0)?.itemView
                                 ?: binding.sectionList.getChildAt(0)
-                            card?.requestFocus() == true
+                                ?: return@setOnKeyListener false
+                            if (!card.requestFocus()) {
+                                binding.sectionList.post { card.requestFocus() }
+                            }
+                            true
                         }
-                        // ▲ continue vers « Changer ».
-                        KeyEvent.KEYCODE_DPAD_UP ->
-                            binding.sectionAction.visibility == View.VISIBLE &&
-                                binding.sectionAction.requestFocus()
+                        // ▲ continue vers « Changer » : la touche reste consommée
+                        // même si le focus est posé au tour suivant.
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            val action = binding.sectionAction
+                            if (action.visibility != View.VISIBLE) return@setOnKeyListener false
+                            if (!action.requestFocus()) action.post { action.requestFocus() }
+                            true
+                        }
                         // ◀ depuis la première puce sort vers le menu.
                         KeyEvent.KEYCODE_DPAD_LEFT -> index == 0 &&
                             binding.root.rootView
@@ -388,31 +422,14 @@ class HomeAdapter(
                         }
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                             val inner = v.parent as? RecyclerView ?: return@setOnKeyListener false
-                            // En haut de la rangée, ▲ mène au bouton d'action de la
-                            // section, juste au-dessus : sans cela « Changer » (catégorie
-                            // du rail Séries/Films) restait inaccessible à la télécommande.
+                            // En haut de la rangée, ▲ mène à l'en-tête de la section :
+                            // la puce de catégorie sélectionnée, puis « Changer » ou
+                            // « Tout voir ». Ces deux entrées restaient inatteignables à
+                            // la télécommande quand le focus refusait de s'y poser.
                             if (keyCode == KeyEvent.KEYCODE_DPAD_UP &&
-                                inner.getChildAdapterPosition(v) == 0
-                            ) {
-                                val row = inner.parent as? View
-                                // Rangée à puces : ▲ passe d'abord par la puce
-                                // sélectionnée, puis par « Changer ».
-                                val chips = row?.findViewById<ViewGroup>(R.id.sectionChips)
-                                val chipsShown = row
-                                    ?.findViewById<View>(R.id.sectionChipsScroll)
-                                    ?.visibility == View.VISIBLE
-                                if (chips != null && chipsShown && chips.childCount > 0) {
-                                    val index = ((chips.tag as? Int) ?: 0)
-                                        .coerceIn(0, chips.childCount - 1)
-                                    if (chips.getChildAt(index).requestFocus()) {
-                                        return@setOnKeyListener true
-                                    }
-                                }
-                                val action = row?.findViewById<View>(R.id.sectionAction)
-                                if (action != null && action.visibility == View.VISIBLE &&
-                                    action.requestFocus()
-                                ) return@setOnKeyListener true
-                            }
+                                inner.getChildAdapterPosition(v) == 0 &&
+                                focusRowHead(inner)
+                            ) return@setOnKeyListener true
                             var rowView: View? = inner.parent as? View
                             while (rowView != null && rowView.parent !is RecyclerView) {
                                 rowView = rowView.parent as? View

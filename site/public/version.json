@@ -1,8 +1,8 @@
 {
-  "versionCode": 219,
-  "versionName": "2.13.121",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.121.apk",
-  "changelog": "2.13.121 : une seule règle de reprise du focus pour l'accueil — le bandeau et la première vignette partagent la même garde, sans changement de comportement.",
-  "sha256": "5a294e5a4545e63426b40e48ed15e7cce40febec29c4414f65c85b65947d1a0b",
-  "size": 7220898
+  "versionCode": 220,
+  "versionName": "2.13.122",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.122.apk",
+  "changelog": "2.13.122 : « Changer », « Tout voir » et les puces de catégories redeviennent atteignables à la télécommande — ▲ reste consommée par l'en-tête de la rangée au lieu de filer vers la rangée du dessus.",
+  "sha256": "26aa9a7d6dbe49ddb2c7f4c1c9647562463ec608eb1cc62a9b8b0016d7474e7f",
+  "size": 7221241
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.121 — Une seule règle de focus pour l'accueil</title>
+<title>NovaTV 2.13.122 — Changer, Tout voir et les puces à la télécommande</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.121</h1>
-     <p class="lead">versionCode 219, minSdk 21, cible Android 14. 2.13.121 : le bandeau et la première vignette partagent une seule règle de reprise du focus — même comportement qu'en 2.13.120, avec un seul endroit à lire.</p>
+    <h1>NovaTV 2.13.122</h1>
+     <p class="lead">versionCode 220, minSdk 21, cible Android 14. 2.13.122 : ▲ depuis la première vignette d'une rangée atteint de nouveau les puces de catégories, « Changer » et « Tout voir » — la touche n'est plus rendue à la rangée du dessus quand l'en-tête refuse le focus un court instant.</p>
 
-         <a class="dl" href="/NovaTV-2.13.121.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.121.apk</span><span>7 220 898 octets</span></div>
+         <a class="dl" href="/NovaTV-2.13.122.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.122.apk</span><span>7 221 241 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,15 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.121.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.122.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.122</h2>
+  <ul>
+    <li><strong>« Changer », « Tout voir » et les puces de nouveau accessibles.</strong> Depuis la première vignette d'une rangée, ▲ doit ouvrir l'en-tête de la section : la puce de catégorie sélectionnée, puis « Changer » ou « Tout voir ». Quand le focus refusait de s'y poser un court instant, la touche retombait sur la navigation par défaut et le focus sautait à la rangée du dessus. ▲ est maintenant consommée par l'en-tête et le focus y est repris au tour suivant ; ▼ ramène aux vignettes de la rangée.</li>
+    <li>Conserve 2.13.121 : une seule règle de reprise du focus pour l'accueil, partagée par le bandeau et la première vignette.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.121</h2>
   <ul>
@@ -856,7 +862,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 5a294e5a4545e63426b40e48ed15e7cce40febec29c4414f65c85b65947d1a0b<br>
+    APK — SHA-256 : 26aa9a7d6dbe49ddb2c7f4c1c9647562463ec608eb1cc62a9b8b0016d7474e7f<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
