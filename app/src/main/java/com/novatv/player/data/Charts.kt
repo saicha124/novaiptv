@@ -36,10 +36,25 @@ object Charts {
         "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
-    private fun url(kind: String, page: Int): String = when (kind) {
-        VodItem.KIND_SERIES -> "https://www.allocine.fr/series/top/?page=$page"
-        else -> "https://www.allocine.fr/film/aucinema/top/?page=$page"
+    /**
+     * Sources de classement par type, dans l'ordre de priorité : d'abord les
+     * titres récents (à l'affiche / top de la semaine), puis les meilleurs de
+     * tous les temps pour élargir la couverture et maximiser les correspondances
+     * avec le catalogue de l'abonnement.
+     */
+    private fun sourceUrls(kind: String): List<String> = when (kind) {
+        VodItem.KIND_SERIES -> listOf(
+            "https://www.allocine.fr/series/top/",
+            "https://www.allocine.fr/series/meilleures/"
+        )
+        else -> listOf(
+            "https://www.allocine.fr/film/aucinema/top/",
+            "https://www.allocine.fr/film/meilleurs/"
+        )
     }
+
+    private fun url(base: String, page: Int): String =
+        if (page <= 1) base else "$base?page=$page"
 
     /** Titre + lien de la fiche, dans la liste paginée. */
     private val LINKED_TITLE =
@@ -71,18 +86,21 @@ object Charts {
      *  original récupéré sur la fiche de détail. */
     fun fetch(client: OkHttpClient, kind: String): List<String> {
         val entries = LinkedHashMap<String, String>() // titre VF -> href de la fiche
-        for (page in 1..PAGES) {
+        for (base in sourceUrls(kind)) {
             if (entries.size >= LIMIT) break
-            val html = runCatching { get(client, url(kind, page)) }.getOrNull() ?: break
-            val found = LINKED_TITLE.findAll(html)
-                .map { it.groupValues[2].trim() to it.groupValues[1].trim() }
-                .filter { (title, _) -> title.isNotBlank() }
-                .toList()
-            if (found.isEmpty()) break
-            for ((title, href) in found) {
+            for (page in 1..PAGES) {
                 if (entries.size >= LIMIT) break
-                val decoded = decode(title)
-                if (!entries.containsKey(decoded)) entries[decoded] = href
+                val html = runCatching { get(client, url(base, page)) }.getOrNull() ?: break
+                val found = LINKED_TITLE.findAll(html)
+                    .map { it.groupValues[2].trim() to it.groupValues[1].trim() }
+                    .filter { (title, _) -> title.isNotBlank() }
+                    .toList()
+                if (found.isEmpty()) break
+                for ((title, href) in found) {
+                    if (entries.size >= LIMIT) break
+                    val decoded = decode(title)
+                    if (!entries.containsKey(decoded)) entries[decoded] = href
+                }
             }
         }
         if (entries.isEmpty()) return emptyList()

@@ -2372,13 +2372,15 @@ class MainActivity : AppCompatActivity() {
         } else {
             pool
         }
-        return frenchFilms(scoped)
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val films = frenchFilms(scoped)
+        // Priorité aux titres récents et bien notés : d'abord les films/séries
+        // des trois dernières années classés par note, puis les autres.
+        val recent = films.filter { vodYear(it) >= currentYear - 2 }
+        val older = films.filter { vodYear(it) < currentYear - 2 }
+        return (recent.sortedByDescending { ratingValue(it.rating.orEmpty()) } +
+            older.sortedByDescending { ratingValue(it.rating.orEmpty()) })
             .distinctBy { "${it.name.trim().lowercase()}|${vodYear(it)}" }
-            .sortedWith(
-                compareByDescending<VodItem> { ratingValue(it.rating.orEmpty()) }
-                    .thenByDescending { vodYear(it) }
-                    .thenBy { it.name.orEmpty() }
-            )
             .take(limit)
     }
 
@@ -2465,8 +2467,18 @@ class MainActivity : AppCompatActivity() {
                     val chart = runCatching { repo.topChart(kind) }.getOrDefault(emptyList())
                     android.util.Log.d("TopRail", "$railId chart size=${chart.size}")
                     val fromWeb = Charts.ranked(frenchFilms(pool), chart)
-                    val ranked = if (fromWeb.isNotEmpty()) fromWeb else topRanked(pool)
-                    android.util.Log.d("TopRail", "$railId ranked=${ranked.size} fromWeb=${fromWeb.size}")
+                    // Garantir au moins 20 titres : on complète le classement web
+                    // avec le repli local (note puis année) pour remplir le rail.
+                    val localFallback = topRanked(pool)
+                    val combined = if (fromWeb.isNotEmpty()) {
+                        val webIds = fromWeb.map { it.id }.toHashSet()
+                        (fromWeb + localFallback.filter { it.id !in webIds })
+                            .distinctBy { it.id }
+                    } else {
+                        localFallback
+                    }
+                    val ranked = combined.take(TOP_LIMIT)
+                    android.util.Log.d("TopRail", "$railId ranked=${ranked.size} fromWeb=${fromWeb.size} local=${localFallback.size}")
                     if (gen != generation) {
                         android.util.Log.d("TopRail", "$railId stale generation, abort")
                         return@launch

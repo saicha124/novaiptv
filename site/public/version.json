@@ -1,8 +1,8 @@
 {
-  "versionCode": 231,
-  "versionName": "2.13.133",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.133.apk",
-  "changelog": "2.13.133 : film Top utilise désormais le classement AlloCiné « meilleurs films à l'affiche » (par avis spectateurs) au lieu de la liste brute des films en salle ; simplification du code des rails Top (un seul chemin) + logs device (logcat tag TopRail).",
-  "sha256": "1b8e292c6d74f3bdfee5ffc0d9f7e492edeb2492524f55ec1be0b6ccddc5e0cf",
-  "size": 7237106
+  "versionCode": 232,
+  "versionName": "2.13.134",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.134.apk",
+  "changelog": "2.13.134 : rails Top enrichis avec plusieurs classements AlloCiné (films à l'affiche + meilleurs de tous les temps ; séries top semaine + meilleures) pour maximiser les correspondances avec le catalogue ; complément automatique avec le repli local pour garantir au moins 20 titres classés ; priorité aux titres récents et bien notés.",
+  "sha256": "8b20772bb6482578ecf66ed33cb31fd6637afaef2be811d6ac93119b8037c914",
+  "size": 7237499
 }
