@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.119 — Puces de catégories à l'accueil et indicateur réseau</title>
+<title>NovaTV 2.13.120 — Le focus de l'accueil respecte la vignette lue</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.119</h1>
-     <p class="lead">versionCode 217, minSdk 21, cible Android 14. 2.13.119 : les rails Films et Séries de l'accueil reçoivent leurs puces de catégories, le réessai de focus ne reprend plus la main à l'utilisateur, l'indicateur réseau s'affiche dix secondes sans le faux débit « 1048 Mb/s », et le journal du tampon est simplifié.</p>
+    <h1>NovaTV 2.13.120</h1>
+     <p class="lead">versionCode 218, minSdk 21, cible Android 14. 2.13.120 : la garde de focus de l'accueil couvre désormais le premier essai aussi — quand les rails se republient pendant qu'une vignette est sélectionnée, le focus n'est plus ramené sur la première vignette.</p>
 
-         <a class="dl" href="/NovaTV-2.13.119.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.119.apk</span><span>7 221 334 octets</span></div>
+         <a class="dl" href="/NovaTV-2.13.120.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.120.apk</span><span>7 221 268 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.119.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.120.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.120</h2>
+  <ul>
+    <li><strong>Le focus reste sur la vignette que vous lisez.</strong> La garde ne protégeait que les réessais : quand l'accueil se republiait (catalogue qui arrive, rafraîchissement du guide) alors qu'une vignette était déjà sélectionnée, le premier essai ramenait le focus sur la première vignette. La garde s'applique maintenant à tous les essais : dès que le focus est posé dans les rails (bandeau, puces, vignettes), il n'est plus déplacé.</li>
+    <li><strong>La navigation au clavier est intacte.</strong> Depuis le menu, ▶ et le clic sur « Accueil » posent toujours le focus dans l'accueil : la garde ne retient que le cas où les rails ont déjà la main.</li>
+    <li>Conserve 2.13.119 : puces de catégories dans les rails Films et Séries, indicateur réseau affiché dix secondes sans le faux « 1048 Mb/s », journal du tampon simplifié.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.119</h2>
   <ul>
@@ -843,7 +850,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 2a43737fd16e2fd43fb883d5d1b961237d81349f3caf8885d79fd6082a266d59<br>
+    APK — SHA-256 : 86b7846d54e23a7943158af44159d5f2c74f47b02ce80b0288fd964d5623e71a<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.

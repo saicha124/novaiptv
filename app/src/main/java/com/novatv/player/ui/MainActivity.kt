@@ -834,6 +834,16 @@ class MainActivity : AppCompatActivity() {
         return focus !== binding.navHome
     }
 
+    /** Vrai si le focus est déjà dans les rails de l'accueil (bandeau, puces, vignettes). */
+    private fun focusInHomeRows(): Boolean {
+        var view: View? = currentFocus
+        while (view != null) {
+            if (view === binding.homeRows) return true
+            view = view.parent as? View
+        }
+        return false
+    }
+
     /**
      * Focus sur la première vignette du premier rail.
      *
@@ -845,9 +855,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun focusFirstCard(attempt: Int = 0) {
         if (!homeTab || isFinishing || isDestroyed) return
-        // Garde : un réessai ne reprend jamais le focus que l'utilisateur a
-        // déjà déplacé entre deux tentatives (il lisait la rangée suivante et
-        // se retrouvait ramené sur la première vignette).
+        // Garde à tous les essais, y compris le premier : quand l'accueil se
+        // republie pendant que l'utilisateur lit une vignette ou une puce, le
+        // focus déjà posé dans les rails n'est pas ramené sur la première
+        // vignette (l'essai 0 repartait de zéro à chaque republication).
+        if (focusInHomeRows()) return
+        // Un réessai ne reprend pas non plus un focus déplacé entre-temps.
         if (attempt > 0 && userMovedFocus()) return
         if (attempt == 0) binding.homeRows.scrollToPosition(homeAdapter.sectionStart())
         val rail = binding.homeRows
