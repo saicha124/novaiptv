@@ -1,8 +1,8 @@
 {
-  "versionCode": 232,
-  "versionName": "2.13.134",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.134.apk",
-  "changelog": "2.13.134 : rails Top enrichis avec plusieurs classements AlloCiné (films à l'affiche + meilleurs de tous les temps ; séries top semaine + meilleures) pour maximiser les correspondances avec le catalogue ; complément automatique avec le repli local pour garantir au moins 20 titres classés ; priorité aux titres récents et bien notés.",
-  "sha256": "8b20772bb6482578ecf66ed33cb31fd6637afaef2be811d6ac93119b8037c914",
-  "size": 7237499
+  "versionCode": 233,
+  "versionName": "2.13.135",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.135.apk",
+  "changelog": "2.13.135 : rails Top plus robustes — réessai automatique jusqu'à affichage, pas de blocage par cooldown, relance périodique ; AlloCiné reste la source de classement (IMDb bloque l'accès automatisé).",
+  "sha256": "31f2199fa84222278cf44970e1d5bfd875ef837680a0564b580ba65fe8f6d28e",
+  "size": 7237682
 }

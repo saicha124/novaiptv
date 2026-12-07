@@ -243,6 +243,8 @@ class MainActivity : AppCompatActivity() {
             }
             movieRail.maybeRotate()
             seriesRail.maybeRotate()
+            topMovieRail.ensure()
+            topSeriesRail.ensure()
             maybeRefreshEvening()
             preview.refresh()
             handler.postDelayed(this, 60_000L)
@@ -2429,10 +2431,6 @@ class MainActivity : AppCompatActivity() {
                 android.util.Log.d("TopRail", "$railId skip: already has ${items.size} items")
                 return
             }
-            if (!reset && System.currentTimeMillis() - lastFailure < TOP_RETRY_MS) {
-                android.util.Log.d("TopRail", "$railId skip: retry cooldown")
-                return
-            }
             // Repli immédiat et synchrone sur l'aperçu déjà en mémoire, pour
             // que le rail s'affiche tout de suite pendant le chargement complet.
             val preview = if (kind == VodItem.KIND_SERIES) homeSeries else homeMovies
@@ -2490,7 +2488,16 @@ class MainActivity : AppCompatActivity() {
                     lastFailure = System.currentTimeMillis()
                 } finally {
                     loading = false
-                    if (!isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
+                    if (!isFinishing && !isDestroyed) {
+                        publishHome(homeMovies, homeSeries)
+                        // Réessai automatique tant que le rail reste vide, pour
+                        // qu'il apparaisse dès que le catalogue est disponible.
+                        if (items.isEmpty()) {
+                            handler.postDelayed({
+                                if (!isFinishing && !isDestroyed) ensure()
+                            }, 5000L)
+                        }
+                    }
                 }
             }
         }
