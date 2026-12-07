@@ -1,8 +1,8 @@
 {
-  "versionCode": 222,
-  "versionName": "2.13.124",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.124.apk",
-  "changelog": "2.13.124 : les rails « Top 100 du moment » suivent le classement publié par AlloCiné sur le net, et s'affichent dès le premier lancement (chargement du catalogue quand le cache est vide).",
-  "sha256": "f542b24578f8a02298c3b4fb75232dc1c98f8a10ddeb19d074156050dd3bbffd",
-  "size": 7233912
+  "versionCode": 223,
+  "versionName": "2.13.125",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.125.apk",
+  "changelog": "2.13.125 : la correspondance entre le classement AlloCiné et le catalogue est renforcée (articles Le/La/Les/L'/The, titre original face au titre français, variantes et rapprochement approximatif), pour remplir davantage les rails Top 100.",
+  "sha256": "3ed5f781c94cd93bfc971f7d8fef4822c6c8e0b1b6cfac63c998fd03803820b8",
+  "size": 7236320
 }
