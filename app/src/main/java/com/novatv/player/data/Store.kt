@@ -1167,11 +1167,6 @@ class Store(context: Context) {
         get() = bool("ecoMode", false)
         set(value) = putBool("ecoMode", value)
 
-    /** Ne plus attendre le remplissage du tampon de sécurité : lecture directe. */
-    var skipBufferWait: Boolean
-        get() = bool("skipBufferWait", false)
-        set(value) = putBool("skipBufferWait", value)
-
     /** Bascule seule vers une autre source après deux coupures du même flux. */
     var autoFailover: Boolean
         get() = bool("autoFailover", true)

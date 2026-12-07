@@ -170,24 +170,20 @@ class PreferencesActivity : AppCompatActivity() {
                 render(index)
             }
         }
-        actionRow("ℹ️", "Comprendre le tampon de sécurité", "Pourquoi l'écran affiche un chargement au démarrage") {
+        actionRow("ℹ️", "Comprendre le tampon de sécurité", "Pourquoi l'écran affiche parfois un chargement") {
             AlertDialog.Builder(this)
                 .setTitle("Tampon de sécurité")
                 .setMessage(
-                    "Au démarrage d'un direct ou d'un film, NovaTV remplit d'abord un tampon " +
-                        "de sécurité (la réserve choisie : 30, 60, 90 ou 120 s). Pendant ce temps " +
-                        "la barre de progression s'affiche : c'est normal, la lecture commence " +
-                        "dès que la réserve est prête. Ce retard protège contre les coupures : si " +
-                        "le réseau se coupe, le lecteur continue avec ce qui est déjà en tampon.\n\n" +
-                        "Vous pouvez ignorer l'attente avec « Lire maintenant » ; la protection " +
-                        "sera désactivée pour cette lecture."
+                    "NovaTV laisse le lecteur constituer une avance (la réserve choisie : " +
+                        "30, 60, 90 ou 120 s) avant de puiser dans le flux. Au démarrage, une " +
+                        "barre de progression indique cette avance : la première image arrive " +
+                        "dès que le seuil de départ est atteint, sans attendre toute la réserve.\n\n" +
+                        "Si le réseau ralentit, la lecture est brièvement mise en pause le temps " +
+                        "de reconstituer cette avance, plutôt que de figer l'image. La taille du " +
+                        "tampon reste bornée par la mémoire de l'appareil."
                 )
                 .setPositiveButton("OK", null)
                 .show()
-        }
-        switchRow("⏭", "Ignorer l'attente du tampon", "Lecture directe sans tampon de sécurité", store.skipBufferWait) { on ->
-            store.skipBufferWait = on
-            toast(if (on) "Tampon désactivé pour les prochaines lectures" else "Tampon réactivé")
         }
         valueRow("🎞", "Qualité vidéo", videoQualityLabel(store.videoQuality)) { index ->
             choose(
