@@ -304,6 +304,15 @@
                     </LinearLayout>
 
                     <TextView
+                        android:id="@+id/homeCustomize"
+                        style="@style/TvButton"
+                        android:layout_marginRight="10dp"
+                        android:text="@string/home_customize"
+                        android:textSize="13sp"
+                        android:paddingLeft="14dp"
+                        android:paddingRight="14dp" />
+
+                    <TextView
                         android:id="@+id/homeClock"
                         style="@style/CountBadge"
                         android:textColor="@color/text"

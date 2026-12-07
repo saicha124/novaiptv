@@ -1073,6 +1073,11 @@ class Store(context: Context) {
         get() = str("homeSeriesCategory")
         set(value) = putStr("homeSeriesCategory", value)
 
+    /** Rails masqués de l'accueil (« Personnaliser les rails ») ; vide = tous visibles. */
+    var homeHiddenRails: MutableSet<String>
+        get() = strSet(pk("homeHiddenRails"))
+        set(value) { putStrSet(pk("homeHiddenRails"), value) }
+
     fun epgUpdateDue(): Boolean {
         if (epgIntervalHrs <= 0) return false
         val elapsed = System.currentTimeMillis() - lastRefresh

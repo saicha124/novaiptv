@@ -48,11 +48,14 @@ data class HomeSection(
     val cards: List<HomeCard>,
     val actionLabel: String = "",
     val onAction: (() -> Unit)? = null,
-    val filter: HomeFilter? = null
+    val filter: HomeFilter? = null,
+    /** Identifiant stable du rail, pour « Personnaliser les rails ». */
+    val id: String = ""
 ) {
     /** Contenu visible, hors lambda : sert à éviter les re-liaisons inutiles. */
     fun sameContent(other: HomeSection): Boolean =
-        eyebrow == other.eyebrow &&
+        id == other.id &&
+            eyebrow == other.eyebrow &&
             title == other.title &&
             actionLabel == other.actionLabel &&
             cards == other.cards &&
