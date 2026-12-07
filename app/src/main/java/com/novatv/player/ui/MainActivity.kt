@@ -1705,7 +1705,7 @@ class MainActivity : AppCompatActivity() {
                 channel = channel
             )
         }.let { list ->
-            if (list.size < MIN_RAIL_CARDS) emptyList() else list
+            if (list.isEmpty()) emptyList() else list
         }
 
     /** Type d'une émission, d'après la catégorie fournie par le guide. */
@@ -2427,39 +2427,38 @@ class MainActivity : AppCompatActivity() {
             loading = true
             val gen = generation
             lifecycleScope.launch {
-                // Catalogue : le cache disque suffit dans la plupart des cas ;
-                // s'il est vide (premier lancement, onglet VOD jamais ouvert),
-                // on charge le catalogue du portail, sinon il n'y a rien à
-                // classer et le rail ne pouvait jamais apparaître.
-                var pool = withContext(Dispatchers.IO) {
-                    repo.cachedVod(kind).filter { it.kind == kind }
-                }
-                // Le cache disque est la source principale ; si l'onglet VOD
-                // n'a jamais été ouvert (cache vide), on charge le catalogue du
-                // portail, sinon il n'y a rien à classer.
-                if (pool.isEmpty()) {
-                    pool = runCatching { repo.loadVod(kind) }
-                        .getOrDefault(emptyList())
-                        .filter { it.kind == kind }
-                }
-                if (gen != generation) {
+                try {
+                    // Catalogue : le cache disque suffit dans la plupart des cas ;
+                    // s'il est vide (premier lancement, onglet VOD jamais ouvert),
+                    // on charge le catalogue du portail, sinon il n'y a rien à
+                    // classer et le rail ne pouvait jamais apparaître.
+                    var pool = withContext(Dispatchers.IO) {
+                        repo.cachedVod(kind).filter { it.kind == kind }
+                    }
+                    // Le cache disque est la source principale ; si l'onglet VOD
+                    // n'a jamais été ouvert (cache vide), on charge le catalogue du
+                    // portail, sinon il n'y a rien à classer.
+                    if (pool.isEmpty()) {
+                        pool = runCatching { repo.loadVod(kind) }
+                            .getOrDefault(emptyList())
+                            .filter { it.kind == kind }
+                    }
+                    if (gen != generation) return@launch
+                    // Ordre du « Top 100 du moment » publié sur le net (AlloCiné),
+                    // limité aux titres de l'abonnement ; à défaut (site muet ou
+                    // aucun titre commun), classement local du catalogue.
+                    val chart = runCatching { repo.topChart(kind) }.getOrDefault(emptyList())
+                    val fromWeb = Charts.ranked(frenchFilms(pool), chart)
+                    val ranked = if (fromWeb.isNotEmpty()) fromWeb else topRanked(pool)
+                    if (gen != generation) return@launch
+                    if (ranked.isNotEmpty()) items = ranked
+                    else lastFailure = System.currentTimeMillis()
+                } catch (_: Throwable) {
+                    lastFailure = System.currentTimeMillis()
+                } finally {
                     loading = false
-                    return@launch
+                    if (!isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
                 }
-                // Ordre du « Top 100 du moment » publié sur le net (AlloCiné),
-                // limité aux titres de l'abonnement ; à défaut (site muet ou
-                // aucun titre commun), classement local du catalogue.
-                val chart = runCatching { repo.topChart(kind) }.getOrDefault(emptyList())
-                val fromWeb = Charts.ranked(frenchFilms(pool), chart)
-                val ranked = if (fromWeb.isNotEmpty()) fromWeb else topRanked(pool)
-                if (gen != generation) {
-                    loading = false
-                    return@launch
-                }
-                if (ranked.isNotEmpty()) items = ranked
-                else lastFailure = System.currentTimeMillis()
-                loading = false
-                if (!isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
             }
         }
     }
