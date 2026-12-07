@@ -41,6 +41,27 @@
             android:visibility="gone" />
     </LinearLayout>
 
+    <!-- Puces de catégories de la rangée (Films, Séries) : mêmes pastilles que
+         l'écran des films. Masquées sur les rangées qui n'ont pas de filtre. -->
+    <HorizontalScrollView
+        android:id="@+id/sectionChipsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:clipToPadding="false"
+        android:focusable="false"
+        android:paddingLeft="22dp"
+        android:paddingRight="22dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/sectionChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/sectionList"
         android:layout_width="match_parent"

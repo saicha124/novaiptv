@@ -39,6 +39,7 @@ import com.novatv.player.ui.adapter.FeaturedFilm
 import com.novatv.player.ui.adapter.GroupAdapter
 import com.novatv.player.ui.adapter.HomeAdapter
 import com.novatv.player.ui.adapter.HomeCard
+import com.novatv.player.ui.adapter.HomeFilter
 import com.novatv.player.ui.adapter.HomeSection
 import com.novatv.player.ui.adapter.SourceCard
 import com.novatv.player.ui.adapter.SourceCardAdapter
@@ -820,15 +821,17 @@ class MainActivity : AppCompatActivity() {
         focusFeaturedOnce = false
         binding.homeRows.scrollToPosition(0)
         binding.homeRows.post {
+            if (userMovedFocus()) return@post
             val hero = binding.homeRows.findViewHolderForAdapterPosition(0)?.itemView
             if (hero?.requestFocus() != true) focusFirstCard()
         }
         return true
     }
 
-    /** Première vignette du premier rail, après la ligne du bandeau. */
-    private fun focusFirstCard() {
-        focusFirstCard(attempt = 0)
+    /** Vrai dès que l'utilisateur a posé le focus ailleurs qu'au menu. */
+    private fun userMovedFocus(): Boolean {
+        val focus = currentFocus ?: return false
+        return focus !== binding.navHome
     }
 
     /**
@@ -840,20 +843,21 @@ class MainActivity : AppCompatActivity() {
      * sur « Accueil » et ▶ semblait ne rien faire. On réessaie après les passes
      * de layout au lieu d'abandonner au premier essai.
      */
-    private fun focusFirstCard(attempt: Int) {
+    private fun focusFirstCard(attempt: Int = 0) {
         if (!homeTab || isFinishing || isDestroyed) return
-        binding.homeRows.scrollToPosition(homeAdapter.sectionStart())
+        // Garde : un réessai ne reprend jamais le focus que l'utilisateur a
+        // déjà déplacé entre deux tentatives (il lisait la rangée suivante et
+        // se retrouvait ramené sur la première vignette).
+        if (attempt > 0 && userMovedFocus()) return
+        if (attempt == 0) binding.homeRows.scrollToPosition(homeAdapter.sectionStart())
         val rail = binding.homeRows
             .findViewHolderForAdapterPosition(homeAdapter.sectionStart())
             ?.itemView
             ?.findViewById<RecyclerView>(R.id.sectionList)
         val first = rail?.findViewHolderForAdapterPosition(0)?.itemView ?: rail?.getChildAt(0)
         if (first?.requestFocus() == true) return
-        if (attempt < 4) {
-            binding.homeRows.postDelayed({ focusFirstCard(attempt + 1) }, 80L)
-        } else {
-            binding.navHome.requestFocus()
-        }
+        // Focus déjà au menu : rien à reprendre, on réessaie simplement plus tard.
+        if (attempt < 4) binding.homeRows.postDelayed({ focusFirstCard(attempt + 1) }, 80L)
     }
 
     private fun buildHome() {
@@ -2302,18 +2306,28 @@ class MainActivity : AppCompatActivity() {
             val current = category ?: return null
             // Chaque rangée ne montre que son type : jamais un film dans la
             // rangée des séries, ni l'inverse, même si un cache est mélangé.
-            val scoped = if (kind == VodItem.KIND_MOVIE) {
-                frenchFilms(items.filter { it.kind == kind })
-            } else {
-                frenchFilms(items.filter { it.kind == kind })
-            }
+            val scoped = frenchFilms(items.filter { it.kind == kind })
             if (scoped.isEmpty()) return null
+            // Puces de catégories, comme sur l'écran des films : « Auto »
+            // (rotation toutes les 15 min) puis les catégories du portail.
+            val labels = ArrayList<String>(categories.size + 1)
+            labels.add("Auto")
+            categories.forEach { labels.add(it.name) }
+            val index = categories.indexOfFirst { it.id == current.id }
             return HomeSection(
                 eyebrow = eyebrow,
                 title = "$noun · ${current.name}",
                 cards = scoped.shuffled(java.util.Random(seed)).take(20).map { vodCard(it) },
                 actionLabel = "Changer",
-                onAction = { choose() }
+                onAction = { choose() },
+                filter = HomeFilter(
+                    labels = labels,
+                    selected = if (index < 0) 0 else index + 1,
+                    onSelect = { picked ->
+                        saveCategory(if (picked == 0) "" else categories[picked - 1].id)
+                        ensure(reset = true)
+                    }
+                )
             )
         }
 

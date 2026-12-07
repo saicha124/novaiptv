@@ -1,8 +1,8 @@
 {
-  "versionCode": 216,
-  "versionName": "2.13.118",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.118.apk",
-  "changelog": "2.13.118 : le journal mesure le délai lancement → première image et la croissance du tampon (bilan à 60 s + coupures) ; accueil : bouton « Changer » des rails accessible à la télécommande et direction droite depuis le menu vers l'accueil corrigée.",
-  "sha256": "040ce762987fa885f97c4e7a2faa09ae46f85791255101b6af214011effab782",
-  "size": 7216715
+  "versionCode": 217,
+  "versionName": "2.13.119",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.119.apk",
+  "changelog": "2.13.119 : puces de catégories dans les rails Films et Séries de l'accueil, réessai de focus qui ne reprend plus la main à l'utilisateur, badge réseau affiché 10 s sans le faux « 1048 Mb/s », mesures du tampon simplifiées.",
+  "sha256": "2a43737fd16e2fd43fb883d5d1b961237d81349f3caf8885d79fd6082a266d59",
+  "size": 7221334
 }

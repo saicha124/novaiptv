@@ -199,10 +199,12 @@ class PlayerActivity : AppCompatActivity() {
     private var playerOpenedAt = 0L
     /** Croissance de la réserve : un échantillon toutes les 2 s les 30 premières
      *  secondes, puis toutes les 10 s, puis un bilan à 60 s. */
-    private var bufferTraceStart = 0L
     private var bufferTraceDone = false
     private var bufferTraceMax = 0
     private var nextBufferSampleAt = 0L
+    /** Fin d'affichage du badge réseau : dix secondes après un démarrage ou un
+     *  changement de réseau, il disparaît au lieu de rester sur l'image. */
+    private var netBadgeUntil = 0L
     /** Coupures après la première image : nombre et temps total passé en tampon. */
     private var rebufferCount = 0
     private var rebufferSince = 0L
@@ -1687,7 +1689,7 @@ class PlayerActivity : AppCompatActivity() {
             playStartedAt = System.currentTimeMillis()
             lastStreamLog = playStartedAt
             firstFrameLogged = false
-            bufferTraceStart = playStartedAt
+            netBadgeUntil = playStartedAt + 10_000L
             bufferTraceDone = false
             bufferTraceMax = 0
             nextBufferSampleAt = playStartedAt
@@ -1736,6 +1738,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onAvailable(network: Network) {
                 TimingLog.log("réseau: disponible · ${networkLabel()}")
                 handler.post {
+                    netBadgeUntil = System.currentTimeMillis() + 10_000L
                     updateNetworkBadge()
                     onNetworkRestored()
                 }
@@ -1747,7 +1750,10 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                handler.post { updateNetworkBadge() }
+                handler.post {
+                    netBadgeUntil = System.currentTimeMillis() + 10_000L
+                    updateNetworkBadge()
+                }
             }
         }
         val request = NetworkRequest.Builder()
@@ -1777,11 +1783,21 @@ class PlayerActivity : AppCompatActivity() {
         handler.postDelayed(reconnectNow, 800L)
     }
 
-    /** Indicateur discret : réseau utilisé, débit annoncé, alerte si trop faible. */
+    /**
+     * Indicateur discret : réseau utilisé, débit annoncé, alerte si trop faible.
+     * Il n'apparaît que dix secondes (démarrage ou changement de réseau) :
+     * laissé en permanence, il masquait l'image sans rien apprendre.
+     */
     private fun updateNetworkBadge() {
+        if (System.currentTimeMillis() >= netBadgeUntil) {
+            binding.netBadge.visibility = View.GONE
+            return
+        }
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val caps = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
-        val kbps = caps?.linkDownstreamBandwidthKbps ?: 0
+        // Plusieurs firmwares annoncent 1 048 576 kb/s quand le débit est
+        // inconnu : affiché « Wi-Fi · 1048 Mb/s », ce n'est pas une mesure.
+        val kbps = (caps?.linkDownstreamBandwidthKbps ?: 0).takeIf { it in 1 until 1_000_000 } ?: 0
         val need = (estimatedBitsPerSec / 1000L).toInt()
         val type = when {
             caps == null -> "hors ligne"
@@ -1913,35 +1929,27 @@ class PlayerActivity : AppCompatActivity() {
         if (bufferTraceDone || playStartedAt <= 0L) return
         val now = System.currentTimeMillis()
         if (now < nextBufferSampleAt) return
-        val elapsed = now - bufferTraceStart
+        val elapsed = now - playStartedAt
         val aheadSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         if (aheadSec > bufferTraceMax) bufferTraceMax = aheadSec
-        if (elapsed < 30_000L) {
-            // Début de lecture : la réserve se remplit vite, on échantillonne serré.
+        if (elapsed >= 60_000L) {
+            // Bilan : c'est cette ligne qu'il faudra comparer entre deux versions.
+            bufferTraceDone = true
             TimingLog.log(
-                "tampon: +${elapsed / 1000}s avance=${aheadSec}s · max=${bufferTraceMax}s" +
-                    " · état=${playerStateName(exo.playbackState)} · «$streamLabel»"
+                "tampon: bilan après ${elapsed / 1000}s · max=${bufferTraceMax}s" +
+                    " (${bufferTraceMax * 100 / reservePlan().startSec} % du départ)" +
+                    " · coupures=${rebufferCount} · temps en tampon=${rebufferTotalMs / 1000}s" +
+                    " · ${streamConfigLabel()} · «$streamLabel»"
             )
-            nextBufferSampleAt = now + 2_000L
             return
         }
-        if (elapsed < 60_000L) {
-            TimingLog.log(
-                "tampon: +${elapsed / 1000}s avance=${aheadSec}s · max=${bufferTraceMax}s" +
-                    " · coupures=${rebufferCount} · «$streamLabel»"
-            )
-            nextBufferSampleAt = now + 10_000L
-            return
-        }
-        // Bilan : c'est cette ligne qu'il faudra comparer entre deux versions.
-        bufferTraceDone = true
         TimingLog.log(
-            "tampon: bilan après ${elapsed / 1000}s · max=${bufferTraceMax}s" +
-                (if (bufferTraceMax > 0) " (${bufferTraceMax * 100 / reservePlan().startSec} % du départ)" else "") +
-                " · coupures=${rebufferCount} · temps en tampon=${rebufferTotalMs / 1000}s" +
-                " · ${streamConfigLabel()} · «$streamLabel»"
+            "tampon: +${elapsed / 1000}s avance=${aheadSec}s · max=${bufferTraceMax}s" +
+                " · coupures=${rebufferCount} · «$streamLabel»"
         )
+        // La réserve se remplit vite au début : échantillonnage serré, puis large.
+        nextBufferSampleAt = now + if (elapsed < 30_000L) 2_000L else 10_000L
     }
 
     /** Mesure périodique de la lecture : c'est elle qui date les coupures. */

@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
@@ -14,6 +15,8 @@ import com.novatv.player.databinding.ItemHomeCardBinding
 import com.novatv.player.databinding.ItemHomeRowBinding
 import com.novatv.player.model.Channel
 import com.novatv.player.model.VodItem
+import com.novatv.player.ui.setChipSelected
+import com.novatv.player.ui.tvButton
 import com.novatv.player.util.onTvLongClick
 
 /** Une vignette de rangée : chaîne en direct ou titre du catalogue. */
@@ -27,20 +30,33 @@ data class HomeCard(
     val progress: Int = 0
 )
 
+/** Puces de catégories d'une rangée : « Auto » puis les catégories du portail. */
+data class HomeFilter(
+    val labels: List<String>,
+    val selected: Int,
+    val onSelect: (Int) -> Unit
+) {
+    /** Même affichage : la lambda de sélection n'entre pas dans la comparaison. */
+    fun sameContent(other: HomeFilter?): Boolean =
+        other != null && labels == other.labels && selected == other.selected
+}
+
 /** Une rangée de l'accueil avec son en-tête de section. */
 data class HomeSection(
     val eyebrow: String,
     val title: String,
     val cards: List<HomeCard>,
     val actionLabel: String = "",
-    val onAction: (() -> Unit)? = null
+    val onAction: (() -> Unit)? = null,
+    val filter: HomeFilter? = null
 ) {
     /** Contenu visible, hors lambda : sert à éviter les re-liaisons inutiles. */
     fun sameContent(other: HomeSection): Boolean =
         eyebrow == other.eyebrow &&
             title == other.title &&
             actionLabel == other.actionLabel &&
-            cards == other.cards
+            cards == other.cards &&
+            if (filter == null) other.filter == null else filter.sameContent(other.filter)
 }
 
 /** Le film à l'affiche, sa description et l'état de reprise, première ligne de l'accueil. */
@@ -239,7 +255,66 @@ class HomeAdapter(
                 binding.sectionAction.setOnClickListener(null)
                 binding.sectionAction.setOnKeyListener(null)
             }
+            bindChips(section.filter)
             cardAdapter.submit(section.cards)
+        }
+
+        /** Puces de catégories : choix direct, à la télécommande comme au doigt. */
+        private fun bindChips(filter: HomeFilter?) {
+            binding.sectionChips.removeAllViews()
+            if (filter == null || filter.labels.isEmpty()) {
+                binding.sectionChipsScroll.visibility = View.GONE
+                return
+            }
+            binding.sectionChipsScroll.visibility = View.VISIBLE
+            // Index retenu pour que le ▲ depuis les vignettes retrouve la puce.
+            binding.sectionChips.tag = filter.selected
+            val chips = ArrayList<TextView>(filter.labels.size)
+            filter.labels.forEachIndexed { index, label ->
+                val chip = binding.root.context.tvButton(label)
+                chip.setChipSelected(index == filter.selected)
+                chip.setOnClickListener {
+                    if (index == filter.selected) return@setOnClickListener
+                    chips.forEachIndexed { i, c -> c.setChipSelected(i == index) }
+                    binding.sectionChips.tag = index
+                    filter.onSelect(index)
+                }
+                chip.setOnFocusChangeListener { v, hasFocus ->
+                    if (hasFocus) revealChip(v)
+                }
+                chip.setOnKeyListener { _, keyCode, event ->
+                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                    when (keyCode) {
+                        // ▼ rend la main aux vignettes de la rangée.
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val card = binding.sectionList
+                                .findViewHolderForAdapterPosition(0)?.itemView
+                                ?: binding.sectionList.getChildAt(0)
+                            card?.requestFocus() == true
+                        }
+                        // ▲ continue vers « Changer ».
+                        KeyEvent.KEYCODE_DPAD_UP ->
+                            binding.sectionAction.visibility == View.VISIBLE &&
+                                binding.sectionAction.requestFocus()
+                        // ◀ depuis la première puce sort vers le menu.
+                        KeyEvent.KEYCODE_DPAD_LEFT -> index == 0 &&
+                            binding.root.rootView
+                                .findViewById<View>(com.novatv.player.R.id.navHome)
+                                ?.requestFocus() == true
+                        else -> false
+                    }
+                }
+                chips.add(chip)
+                binding.sectionChips.addView(chip)
+            }
+        }
+
+        /** La puce qui prend le focus doit rester visible dans la bande. */
+        private fun revealChip(chip: View) {
+            val scroll = binding.sectionChipsScroll
+            scroll.smoothScrollTo(
+                (chip.left - (scroll.width - chip.width) / 2).coerceAtLeast(0), 0
+            )
         }
     }
 
@@ -319,8 +394,21 @@ class HomeAdapter(
                             if (keyCode == KeyEvent.KEYCODE_DPAD_UP &&
                                 inner.getChildAdapterPosition(v) == 0
                             ) {
-                                val action = (inner.parent as? View)
-                                    ?.findViewById<View>(com.novatv.player.R.id.sectionAction)
+                                val row = inner.parent as? View
+                                // Rangée à puces : ▲ passe d'abord par la puce
+                                // sélectionnée, puis par « Changer ».
+                                val chips = row?.findViewById<ViewGroup>(R.id.sectionChips)
+                                val chipsShown = row
+                                    ?.findViewById<View>(R.id.sectionChipsScroll)
+                                    ?.visibility == View.VISIBLE
+                                if (chips != null && chipsShown && chips.childCount > 0) {
+                                    val index = ((chips.tag as? Int) ?: 0)
+                                        .coerceIn(0, chips.childCount - 1)
+                                    if (chips.getChildAt(index).requestFocus()) {
+                                        return@setOnKeyListener true
+                                    }
+                                }
+                                val action = row?.findViewById<View>(R.id.sectionAction)
                                 if (action != null && action.visibility == View.VISIBLE &&
                                     action.requestFocus()
                                 ) return@setOnKeyListener true

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NovaTV 2.13.118 — Mesures du tampon et accueil à la télécommande</title>
+<title>NovaTV 2.13.119 — Puces de catégories à l'accueil et indicateur réseau</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.118</h1>
-     <p class="lead">versionCode 216, minSdk 21, cible Android 14. 2.13.118 : le journal de lecture mesure le délai entre le lancement et la première image, et la croissance du tampon pendant les 60 premières secondes (avec un bilan des coupures), pour vérifier sur l'appareil si le tampon natif d'ExoPlayer réduit réellement les interruptions. À l'accueil, le bouton « Changer » des rails répond à la télécommande et la direction droite depuis le menu rentre de nouveau dans le contenu.</p>
+    <h1>NovaTV 2.13.119</h1>
+     <p class="lead">versionCode 217, minSdk 21, cible Android 14. 2.13.119 : les rails Films et Séries de l'accueil reçoivent leurs puces de catégories, le réessai de focus ne reprend plus la main à l'utilisateur, l'indicateur réseau s'affiche dix secondes sans le faux débit « 1048 Mb/s », et le journal du tampon est simplifié.</p>
 
-         <a class="dl" href="/NovaTV-2.13.118.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.118.apk</span><span>7 216 715 octets</span></div>
+         <a class="dl" href="/NovaTV-2.13.119.apk" download>⬇ Télécharger l'APK (6,9 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.119.apk</span><span>7 221 334 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,18 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.118.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.119.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.119</h2>
+  <ul>
+    <li><strong>Puces de catégories dans les rails.</strong> Les rangées « Films · … » et « Séries · … » de l'accueil affichent la même bande de puces que l'écran des films : « Auto » (rotation toutes les 15 min) puis les catégories du portail. Un appui change la catégorie du rail sur place, sans passer par la boîte de dialogue « Changer ».</li>
+    <li><strong>Puces accessibles à la télécommande.</strong> ▲ depuis la première vignette atteint la puce sélectionnée, ◀/▶ parcourent la bande, ▼ rend la main aux vignettes et ▲ continue vers « Changer » ; ◀ sur la première puce sort vers le menu.</li>
+    <li><strong>Le réessai de focus ne prend plus la main.</strong> Quand le focus de l'accueil arrive un peu tard (liste en cours d'affichage), il n'est plus replacé si l'utilisateur a déjà bougé : le réessai s'arrête au lieu de ramener de force sur la première vignette.</li>
+    <li><strong>Indicateur réseau honnête et discret.</strong> Les débits « inconnus » annoncés par certains firmwares (1 048 576 kb/s, affiché « Wi-Fi · 1048 Mb/s ») ne sont plus pris pour une mesure : seul le type de liaison est écrit. Le badge n'apparaît plus que dix secondes après le démarrage de la lecture ou un changement de réseau, puis disparaît.</li>
+    <li><strong>Journal du tampon simplifié.</strong> Un seul échantillonnage (toutes les 2 s pendant 30 s, puis toutes les 10 s), le bilan à 60 s et le compteur de coupures ; les champs redondants et les branches dupliquées sont retirés.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.118</h2>
   <ul>
@@ -834,7 +843,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 040ce762987fa885f97c4e7a2faa09ae46f85791255101b6af214011effab782<br>
+    APK — SHA-256 : 2a43737fd16e2fd43fb883d5d1b961237d81349f3caf8885d79fd6082a266d59<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
