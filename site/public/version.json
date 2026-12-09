@@ -1,8 +1,8 @@
 {
-  "versionCode": 256,
-  "versionName": "2.13.158",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.158.apk",
-  "changelog": "2.13.158 : réinitialisation de l'horloge du chien de garde à la libération de l'attente (évite la reconnexion en plein préchargement) ; extraction d'appoint depuis l'URL live originale pour afficher une vraie image au lieu du logo.",
-  "sha256": "c350fa16c1ea7a16cd5ca02e45fcb5f2ccedf6fbd50a09d26f3624d539dc8407",
-  "size": 7305031
+  "versionCode": 257,
+  "versionName": "2.13.159",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.159.apk",
+  "changelog": "2.13.159 : attente de préchargement des films portée à 40 s ; le chien de garde ne relance plus pendant l'attente ; compte à rebours 40 s.",
+  "sha256": "1f33ab043cbba0d7fc84451c74bc1c70b1e61ea7728bbfc240ca355c98d6a0dc",
+  "size": 7305088
 }

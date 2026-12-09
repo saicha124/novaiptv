@@ -169,7 +169,7 @@ class PlayerActivity : AppCompatActivity() {
         /** Avance chargée au tout début d'un film/série avant la première image. */
         private const val VOD_START_LEAD_MS = 40_000L
         /** Attente maximale pour cette avance (départ trop lent sinon). */
-        private const val VOD_START_LEAD_MAX_WAIT_MS = 15_000L
+        private const val VOD_START_LEAD_MAX_WAIT_MS = 40_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
     }
@@ -329,9 +329,11 @@ class PlayerActivity : AppCompatActivity() {
                 // image : pendant ce remplissage le buffering est normal, on ne
                 // doit pas relancer (sinon le remplissage ne finit jamais).
                 val dvrFilling = dvrLocalUrl.isNotBlank() && !firstFrameLogged
+                // Pendant l'attente de départ d'un film, on ne relance pas.
+                val preloadHold = startLeadHold
                 // Si le buffering dure trop longtemps (lien mort, 401 en boucle),
                 // on relance avec un lien frais au lieu de laisser le cercle tourner.
-                if (!dvrFilling && nowBuf - bufferingStart >= 30_000L && !stallHold) {
+                if (!dvrFilling && !preloadHold && nowBuf - bufferingStart >= 30_000L && !stallHold) {
                     stallHold = true
                     bufferingStart = 0L
                     TimingLog.log(
@@ -346,9 +348,9 @@ class PlayerActivity : AppCompatActivity() {
             bufferingStart = 0L
             val pos = exo.currentPosition
             val now = System.currentTimeMillis()
-            // Pendant le remplissage du tampon DVR (40 s), on ne déclenche
-            // jamais de relance, même si la position reste à zéro.
-            if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) {
+            // Pendant le remplissage du tampon DVR (40 s) ou l'attente de départ
+            // d'un film, on ne déclenche jamais de relance.
+            if ((dvrLocalUrl.isNotBlank() && !firstFrameLogged) || startLeadHold) {
                 stallLastPosition = pos
                 stallLastMove = now
                 handler.postDelayed(this, WATCH_MS)
