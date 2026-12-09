@@ -172,6 +172,16 @@ class MainActivity : AppCompatActivity() {
     private var homeMovies: List<VodItem> = emptyList()
     private var homeSeries: List<VodItem> = emptyList()
 
+    /** Catalogue complet en cache, relu en arrière-plan par publishHome. */
+    private var cachedMovies: List<VodItem> = emptyList()
+    private var cachedSeries: List<VodItem> = emptyList()
+
+    /** Rails lourds (Top 100, genres) calculés sur le cache, hors du fil principal. */
+    private val heavyTop = HashMap<String, List<VodItem>>()
+    private val heavyGenres = HashMap<String, List<VodItem>>()
+    private var heavyKey = ""
+    private var heavyJob: Job? = null
+
     /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
     private var featuredFilm: VodItem? = null
     private var featuredPlot = ""
@@ -991,10 +1001,16 @@ class MainActivity : AppCompatActivity() {
         // un changement de source ne doit pas laisser l'ancien « Reprendre ».
         // Calcul hors du fil principal : la lecture disque des catalogues peut
         // être lourde sur un grand portail, et bloquerait l'accueil.
-        val knownIds = withContext(Dispatchers.IO) {
-            (repo.store.loadVod(VodItem.KIND_MOVIE) +
-                repo.store.loadVod(VodItem.KIND_SERIES)).mapTo(HashSet()) { it.id }
+        val cached = withContext(Dispatchers.IO) {
+            val films = repo.cachedVod(VodItem.KIND_MOVIE)
+            val series = repo.cachedVod(VodItem.KIND_SERIES)
+            Triple(films, series, (films + series).mapTo(HashSet()) { it.id })
         }
+        if (cached.first.isNotEmpty()) cachedMovies = cached.first
+        if (cached.second.isNotEmpty()) cachedSeries = cached.second
+        // Rails Top et genres : le calcul repart dès que le cache change.
+        ensureHeavyRails()
+        val knownIds = cached.third
         val sourceRecent = if (knownIds.isNotEmpty()) {
             recent.filter { it.id in knownIds }
         } else {
@@ -1054,8 +1070,10 @@ class MainActivity : AppCompatActivity() {
             )
         }
         movieRail.section()?.let { sections.add(it) }
-        topMovieRail.section(films)?.let { sections.add(it) }
-        genreRails.forEach { rail -> rail.section(films)?.let { sections.add(it) } }
+        topMovieRail.section(films, heavyTop[VodItem.KIND_MOVIE].orEmpty())?.let { sections.add(it) }
+        genreRails.forEach { rail ->
+            rail.section(films, heavyGenres[rail.railId].orEmpty())?.let { sections.add(it) }
+        }
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
@@ -1071,7 +1089,10 @@ class MainActivity : AppCompatActivity() {
             )
         }
         seriesRail.section()?.let { sections.add(it) }
-        topSeriesRail.section(frenchFilms(series))?.let { sections.add(it) }
+        topSeriesRail.section(
+            frenchFilms(series),
+            heavyTop[VodItem.KIND_SERIES].orEmpty()
+        )?.let { sections.add(it) }
         val tEvening = System.currentTimeMillis()
         val evening = eveningHomeCards()
         TimingLog.log("publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
@@ -1558,6 +1579,13 @@ class MainActivity : AppCompatActivity() {
         liveHomeCache = emptyList()
         homeMovies = emptyList()
         homeSeries = emptyList()
+        cachedMovies = emptyList()
+        cachedSeries = emptyList()
+        heavyTop.clear()
+        heavyGenres.clear()
+        heavyKey = ""
+        heavyJob?.cancel()
+        heavyJob = null
         homeBuilt = false
         homeSeeded = false
         homeVodAttemptAt = 0L
@@ -2448,8 +2476,9 @@ class MainActivity : AppCompatActivity() {
 
         private val railId = if (kind == VodItem.KIND_SERIES) "top_series" else "top_movies"
 
-        fun section(pool: List<VodItem>): HomeSection? {
-            val items = topRanked(pool.filter { it.kind == kind })
+        /** [ready] vient du cache complet ; sinon on classe l'aperçu en mémoire. */
+        fun section(preview: List<VodItem>, ready: List<VodItem> = emptyList()): HomeSection? {
+            val items = ready.ifEmpty { topRanked(preview.filter { it.kind == kind }) }
             if (items.size < MIN_RAIL_CARDS) return null
             return HomeSection(
                 eyebrow = getString(R.string.home_eyebrow_top),
@@ -2470,27 +2499,75 @@ class MainActivity : AppCompatActivity() {
      * ou leur catégorie, retirés au hasard toutes les 15 minutes.
      */
     private inner class GenreRail(
-        private val railId: String,
+        val railId: String,
         private val label: String,
         private val keywords: List<String>
     ) {
-        fun section(pool: List<VodItem>): HomeSection? {
-            val films = frenchFilms(pool.filter { it.kind == VodItem.KIND_MOVIE })
+        /** Les 20 films du genre, tirés au hasard pour le quart d'heure courant. */
+        fun items(pool: List<VodItem>): List<VodItem> {
+            val slot = System.currentTimeMillis() / RAIL_SLOT_MS
+            return frenchFilms(pool.filter { it.kind == VodItem.KIND_MOVIE })
                 .filter { item ->
                     val text = "${item.name.orEmpty()} ${item.category.orEmpty()}".lowercase()
                     keywords.any { text.contains(it) }
                 }
                 .distinctBy { it.name.orEmpty().trim().lowercase() }
+                .shuffled(java.util.Random(slot))
+                .take(20)
+        }
+
+        /** [ready] vient du cache complet ; sinon on cherche dans l'aperçu. */
+        fun section(preview: List<VodItem>, ready: List<VodItem> = emptyList()): HomeSection? {
+            val films = ready.ifEmpty { items(preview) }
             if (films.size < MIN_RAIL_CARDS) return null
-            val slot = System.currentTimeMillis() / RAIL_SLOT_MS
             return HomeSection(
                 eyebrow = getString(R.string.home_eyebrow_movies),
                 title = "$label · 20 films",
-                cards = films.shuffled(java.util.Random(slot)).take(20).map { vodCard(it) },
+                cards = films.map { vodCard(it) },
                 actionLabel = getString(R.string.home_see_all),
                 onAction = { openVod(VodItem.KIND_MOVIE) },
                 id = railId
             )
+        }
+    }
+
+    /** Résultat du calcul des rails lourds, prêt à être publié. */
+    private class HeavyRails(
+        val topMovies: List<VodItem>,
+        val topSeries: List<VodItem>,
+        val genres: Map<String, List<VodItem>>
+    )
+
+    /**
+     * Calcule les rails « Top 100 » et par genre sur le catalogue en cache, hors
+     * du fil principal. L'accueil garde l'aperçu en attendant, puis il est
+     * republié une seule fois quand le calcul est prêt. Un nouveau calcul part
+     * à chaque changement de catalogue ou de quart d'heure.
+     */
+    private fun ensureHeavyRails() {
+        val movies = cachedMovies
+        val series = cachedSeries
+        if (movies.isEmpty() && series.isEmpty()) return
+        val key = "${repo.store.activePlaylistId}|${System.currentTimeMillis() / RAIL_SLOT_MS}" +
+            "|${movies.size}|${series.size}"
+        if (key == heavyKey || heavyJob?.isActive == true) return
+        heavyJob = lifecycleScope.launch {
+            val computed = withContext(Dispatchers.Default) {
+                val filmPool = frenchFilms(movies)
+                HeavyRails(
+                    topMovies = topRanked(filmPool),
+                    topSeries = topRanked(frenchFilms(series)),
+                    genres = genreRails.associate { it.railId to it.items(filmPool) }
+                )
+            }
+            if (isFinishing || isDestroyed) return@launch
+            heavyTop[VodItem.KIND_MOVIE] = computed.topMovies
+            heavyTop[VodItem.KIND_SERIES] = computed.topSeries
+            heavyGenres.clear()
+            heavyGenres.putAll(computed.genres)
+            heavyKey = key
+            // Republication unique : la clé est déjà à jour, pas de relance.
+            publishHome(homeMovies, homeSeries)
         }
     }
 
