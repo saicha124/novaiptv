@@ -2177,14 +2177,16 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun updatePreloadUi(exo: ExoPlayer) {
         val plan = reservePlan()
-        val target = plan.startSec
+        // Attente de départ d'un film : la barre suit les 40 s réellement
+        // attendues, sinon elle annonçait « prêt » bien avant la lecture.
+        val target = if (startLeadHold) (VOD_START_LEAD_MS / 1000L).toInt() else plan.startSec
         if (target <= 0) return
         if (binding.buffering.visibility != View.VISIBLE) return
         val ahead = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         binding.preloadBar.progress = (ahead * 100 / target).coerceIn(0, 100)
         binding.preloadText.text = if (ahead >= target) {
-            "Réserve prête : ${ahead} s d'avance (objectif ${plan.appliedSec} s)"
+            "Réserve prête : ${ahead} s d'avance (objectif $target s)"
         } else {
             "Préchargement ${ahead} / ${target} s"
         }
