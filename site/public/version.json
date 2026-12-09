@@ -1,8 +1,8 @@
 {
-  "versionCode": 254,
-  "versionName": "2.13.156",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.156.apk",
-  "changelog": "2.13.156 : correction du préchargement des films/séries (démarrage après l'attente, masquage de la barre), image figée = premier plan décodé pour le direct et les films (repli logo), extraction plus robuste.",
-  "sha256": "d32270145aadc45da7eb48e3130314ad31f268f505ee2d85850ac5af12f70b27",
-  "size": 7304866
+  "versionCode": 255,
+  "versionName": "2.13.157",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.157.apk",
+  "changelog": "2.13.157 : capture de la première image réellement décodée (PixelCopy) pour l'image figée du direct et des films ; suppression de l'extraction MediaMetadataRetriever sur le tampon local ; films démarrent après la libération de l'attente (masquage de la barre trompeuse).",
+  "sha256": "bc20e4e8233cf77f0a1d4225e64dc3b3c67e2072688aba38d3c96db2c1187836",
+  "size": 7304537
 }

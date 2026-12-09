@@ -253,6 +253,8 @@ class PlayerActivity : AppCompatActivity() {
     private var playStartedAt = 0L
     private var lastStreamLog = 0L
     private var firstFrameLogged = false
+    /** Dernière image réellement décodée, capturée à la première image rendue. */
+    private var capturedFirstFrame: Bitmap? = null
     /** Ouverture de l'écran de lecture : départ de la mesure lancement → première image. */
     private var playerOpenedAt = 0L
     /** Croissance de la réserve : un échantillon toutes les 2 s les 30 premières
@@ -1035,6 +1037,9 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onRenderedFirstFrame() {
                 applyVideoFrameRate()
+                // Capture de la première image réellement décodée, pour l'utiliser
+                // comme image figée lors des prochains préchargements.
+                captureRenderedFrame()
                 // Fin du préchargement du direct : on cache l'image figée.
                 dvrBufferingStart = 0L
                 binding.bufferingImage.visibility = View.GONE
@@ -1879,17 +1884,11 @@ class PlayerActivity : AppCompatActivity() {
                 // Image figée pendant le préchargement : logo immédiat, puis
                 // premier plan décodé du flux (capture) si possible.
                 binding.bufferingImage.visibility = View.VISIBLE
-                binding.bufferingImage.setImageResource(R.drawable.bg_logo)
-                lifecycleScope.launch {
-                    // Laisser le tampon local accumuler quelques données.
-                    kotlinx.coroutines.delay(2000L)
-                    val src = dvrLocalUrl.ifBlank { url }
-                    val bmp = withTimeoutOrNull(8000L) {
-                        withContext(Dispatchers.IO) { extractFirstFrame(src) }
-                    }
-                    if (bmp != null && !isFinishing && !isDestroyed) {
-                        binding.bufferingImage.setImageBitmap(bmp)
-                    }
+                // Image figée : image déjà capturée si disponible, sinon logo.
+                if (capturedFirstFrame != null) {
+                    binding.bufferingImage.setImageBitmap(capturedFirstFrame)
+                } else {
+                    binding.bufferingImage.setImageResource(R.drawable.bg_logo)
                 }
                 TimingLog.log("dvr: lecture via tampon local · retard 40s")
             } else {
@@ -1961,7 +1960,11 @@ class PlayerActivity : AppCompatActivity() {
                 binding.buffering.visibility = View.VISIBLE
                 // Image figée pendant l'attente de départ (premier plan du flux).
                 binding.bufferingImage.visibility = View.VISIBLE
-                binding.bufferingImage.setImageResource(R.drawable.bg_logo)
+                if (capturedFirstFrame != null) {
+                    binding.bufferingImage.setImageBitmap(capturedFirstFrame)
+                } else {
+                    binding.bufferingImage.setImageResource(R.drawable.bg_logo)
+                }
                 lifecycleScope.launch {
                     val bmp = withTimeoutOrNull(8000L) {
                         withContext(Dispatchers.IO) { extractFirstFrame(url) }
@@ -2316,10 +2319,17 @@ class PlayerActivity : AppCompatActivity() {
             binding.preloadText.text = "Préchargement du direct : $remaining s restants"
             return
         }
-        // Après la fin de l'attente de départ, on cache la barre si le film
-        // est prêt, pour ne pas laisser un « Préchargement » fantôme.
-        if (!startLeadHold && exo.playbackState == Player.STATE_READY) {
-            binding.buffering.visibility = View.GONE
+        // Après la fin de l'attente de départ, on cache la barre et l'image
+        // figée si le film est prêt, pour ne pas laisser un préchargement fantôme.
+        if (!startLeadHold) {
+            if (exo.playbackState == Player.STATE_READY) {
+                binding.buffering.visibility = View.GONE
+                binding.bufferingImage.visibility = View.GONE
+                binding.preloadBar.visibility = View.GONE
+                return
+            }
+            // Pendant le buffering après la libération, on garde le cercle mais
+            // on cache la barre trompeuse et l'image figée.
             binding.bufferingImage.visibility = View.GONE
             binding.preloadBar.visibility = View.GONE
             return
@@ -3147,6 +3157,32 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
+     * Capture la première image réellement décodée par le lecteur (surface) pour
+     * l'utiliser comme image figée lors des prochains préchargements.
+     */
+    private fun captureRenderedFrame() {
+        val view = binding.playerView.videoSurfaceView ?: return
+        if (view.width <= 0 || view.height <= 0) return
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        if (view is android.view.TextureView) {
+            val b = view.bitmap
+            if (b != null) {
+                capturedFirstFrame = b
+            }
+            return
+        }
+        if (view is android.view.SurfaceView && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                android.view.PixelCopy.request(view, bmp, { result ->
+                    if (result == android.view.PixelCopy.SUCCESS) {
+                        capturedFirstFrame = bmp
+                    }
+                }, handler)
+            }
+        }
+    }
+
+    /**
      * Extrait le premier plan décodé d'un flux vidéo pour l'afficher comme
      * image figée pendant le préchargement. Renvoie null en cas d'échec.
      */
@@ -3174,10 +3210,6 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun startLead(exo: ExoPlayer) {
         if (!startLeadHold) return
-        if (exo.playbackState == Player.STATE_IDLE) {
-            startLeadHold = false
-            return
-        }
         val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
         val waited = System.currentTimeMillis() - startLeadSince
         if (ahead < VOD_START_LEAD_MS && waited < VOD_START_LEAD_MAX_WAIT_MS) {
@@ -3187,10 +3219,9 @@ class PlayerActivity : AppCompatActivity() {
         startLeadHold = false
         exo.playWhenReady = true
         runCatching { exo.play() }
-        if (exo.playbackState == Player.STATE_READY) {
-            binding.buffering.visibility = View.GONE
-            binding.bufferingImage.visibility = View.GONE
-        }
+        binding.buffering.visibility = View.GONE
+        binding.bufferingImage.visibility = View.GONE
+        binding.preloadBar.visibility = View.GONE
         TimingLog.log(
             "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
                 (if (ahead < VOD_START_LEAD_MS) " · avance incomplète, réseau lent" else "") +
