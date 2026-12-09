@@ -160,8 +160,12 @@ class PlayerActivity : AppCompatActivity() {
         private const val POSITION_SAVE_MS = 15_000L
         /** Retard maximal repris après une coupure du direct (garde le tampon). */
         private const val LIVE_RETARD_MAX_MS = 90_000L
-        /** Marge de fenêtre exigée avant de revenir en arrière dans le direct. */
-        private const val LIVE_RETARD_MARGIN_MS = 6_000L
+        /** Retard gardé dès le départ du direct, pour ne pas subir de coupure. */
+        private const val LIVE_START_RETARD_MS = 40_000L
+        /** Avance chargée au tout début d'un film/série avant la première image. */
+        private const val VOD_START_LEAD_MS = 40_000L
+        /** Attente maximale pour cette avance (départ trop lent sinon). */
+        private const val VOD_START_LEAD_MAX_WAIT_MS = 15_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
     }
@@ -413,6 +417,13 @@ class PlayerActivity : AppCompatActivity() {
     private var liveCutAt = 0L
     /** Retard (ms) à appliquer au prochain démarrage du direct, puis remis à zéro. */
     private var liveResumeDelayMs = 0L
+    /** Direct : un retour en arrière est à faire sur la prochaine image prête. */
+    private var liveRetardPending = false
+    /** Direct : le retard obtenu est à mesurer sur la prochaine image prête. */
+    private var retardMeasurePending = false
+    /** Film/série : attente de l'avance de départ avant la première image. */
+    private var startLeadHold = false
+    private var startLeadSince = 0L
     /** Définition la plus légère déjà choisie pour ce flux (mode soirée). */
     private var lightTrackApplied = false
 
@@ -466,6 +477,7 @@ class PlayerActivity : AppCompatActivity() {
             // Attente de préchargement : barre de réserve, et garde-fou qui met
             // la lecture en pause plutôt que de laisser l'image se figer.
             player?.let { exo ->
+                startLead(exo)
                 updatePreloadUi(exo)
                 bufferSafety(exo)
                 trackBufferGrowth(exo)
@@ -845,8 +857,9 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 // Direct : après une coupure, on revient en arrière au lieu de
                 // sauter au bord du direct (le tampon déjà chargé reste utile).
-                if (state == Player.STATE_READY && !directMode && liveResumeDelayMs > 0L) {
-                    applyLiveRetard()
+                if (state == Player.STATE_READY && !directMode) {
+                    if (liveRetardPending) applyLiveRetard()
+                    else if (retardMeasurePending) measureRetard()
                 }
                 if (state == Player.STATE_ENDED &&
                     nextUrl.isBlank() && nextCmd.isBlank()
@@ -908,6 +921,7 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                startLeadHold = false
                 val status = httpStatus(error)
                 val (errHost, _) = httpInfo(error)
                 TimingLog.log(
@@ -1810,10 +1824,26 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 liveResumeDelayMs = 0L
             }
+            // Direct : à chaque départ, on garde 40 s de retard.
+            liveRetardPending = !directMode
+            retardMeasurePending = false
+            // Film/série : au tout début, on charge 40 s d'avance avant de
+            // montrer l'image. Cette avance absorbe les coupures du serveur.
+            val nearStart = exo.currentPosition < 10_000L
+            startLeadHold = directMode && nearStart && downloaded == null &&
+                liveResumeDelayMs == 0L
+            startLeadSince = if (startLeadHold) System.currentTimeMillis() else 0L
             lightTrackApplied = false
             exo.setMediaItem(item)
             exo.prepare()
-            exo.playWhenReady = true
+            exo.playWhenReady = !startLeadHold
+            if (startLeadHold) {
+                binding.buffering.visibility = View.VISIBLE
+                TimingLog.log(
+                    "lecture: attente de ${VOD_START_LEAD_MS / 1000}s d'avance" +
+                        " avant la première image · «$streamLabel»"
+                )
+            }
         }
     }
 
@@ -2869,59 +2899,91 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * Direct : après une coupure, on revient en arrière de la durée perdue au
-     * lieu de sauter au bord du direct. Le tampon déjà chargé reste utile et
-     * l'image reprend là où elle s'était arrêtée. Un petit badge affiche le
-     * retard. Si la fenêtre du flux est trop courte, on ne touche à rien.
+     * Direct : on garde toujours au moins 40 s de retard, et la durée perdue
+     * quand une coupure a été plus longue. Le tampon déjà chargé reste utile et
+     * l'image repart en arrière au lieu du bord du direct. Un petit badge
+     * affiche le retard. Le lecteur borne le retour au début de la fenêtre du
+     * flux ; la mesure est écrite dans le journal.
      */
     private fun applyLiveRetard() {
         val exo = player ?: return
+        liveRetardPending = false
         val delay = liveResumeDelayMs
         liveResumeDelayMs = 0L
-        if (delay < 2_000L) return
+        // Au moins 40 s de retard, même sans coupure. Une coupure plus longue
+        // garde sa durée.
+        val want = maxOf(delay, LIVE_START_RETARD_MS)
         if (!exo.isCurrentMediaItemSeekable) {
             TimingLog.log(
-                "lecture: direct non déplaçable · retard de ${delay / 1000}s non appliqué"
+                "lecture: direct non déplaçable · retard de ${want / 1000}s non appliqué" +
+                    " · «$streamLabel»"
             )
             return
         }
-        // Distance entre la position courante et le bord du direct : elle
-        // mesure la fenêtre réellement disponible en arrière.
+        // Retour en arrière de la durée voulue. Le lecteur borne lui-même la
+        // position au début de la fenêtre gardée par le flux.
+        val target = (exo.currentPosition - want).coerceAtLeast(0L)
+        if (target >= exo.currentPosition - 1_000L) {
+            TimingLog.log(
+                "lecture: direct au tout début · retard de ${want / 1000}s non appliqué" +
+                    " · «$streamLabel»"
+            )
+            return
+        }
+        retardMeasurePending = true
+        exo.seekTo(target)
+        TimingLog.log(
+            "lecture: retour en arrière de ${want / 1000}s dans le direct" +
+                (if (delay > 0L) " (coupure de ${delay / 1000}s)" else " (retard de départ)") +
+                " · «$streamLabel»"
+        )
+    }
+
+    /**
+     * Lit le retard réellement obtenu après le retour en arrière : la fenêtre
+     * du flux peut être plus courte que la durée demandée.
+     */
+    private fun measureRetard() {
+        val exo = player ?: return
+        retardMeasurePending = false
         val offset = exo.currentLiveOffset
         if (offset == C.TIME_UNSET || offset <= 0L) {
             TimingLog.log(
-                "lecture: direct sans fenêtre en arrière" +
-                    " · retard de ${delay / 1000}s non appliqué · «$streamLabel»"
-            )
-            return
-        }
-        // Retard applicable : la durée perdue, ou toute la fenêtre disponible
-        // quand la coupure a été plus longue qu'elle.
-        val availableMs = offset - LIVE_RETARD_MARGIN_MS
-        if (availableMs < 2_000L) {
-            TimingLog.log(
-                "lecture: fenêtre trop courte (${offset / 1000}s)" +
-                    " · retard de ${delay / 1000}s non appliqué · «$streamLabel»"
-            )
-            return
-        }
-        val applied = minOf(delay, availableMs)
-        // Bord du direct moins le retard appliqué.
-        val target = (exo.currentPosition + offset - applied).coerceAtLeast(0L)
-        exo.seekTo(target)
-        showRetardBadge(applied)
-        if (applied < delay) {
-            TimingLog.log(
-                "lecture: coupure (${delay / 1000}s) plus longue que la fenêtre" +
-                    " (${offset / 1000}s) · retard maximal ${applied / 1000}s appliqué" +
+                "lecture: retard non mesurable (flux sans fenêtre en arrière)" +
                     " · «$streamLabel»"
             )
-        } else {
-            TimingLog.log(
-                "lecture: reprise du direct en retard de ${applied / 1000}s" +
-                    " · fenêtre=${offset / 1000}s · «$streamLabel»"
-            )
+            return
         }
+        showRetardBadge(offset)
+        TimingLog.log(
+            "lecture: direct en retard de ${offset / 1000}s (fenêtre gardée)" +
+                " · «$streamLabel»"
+        )
+    }
+
+    /**
+     * Film/série : attend une avance de 40 s au tout début, au plus 15 s,
+     * avant de montrer la première image. L'avance absorbe les coupures.
+     */
+    private fun startLead(exo: ExoPlayer) {
+        if (!startLeadHold) return
+        if (exo.playbackState == Player.STATE_IDLE) {
+            startLeadHold = false
+            return
+        }
+        val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        val waited = System.currentTimeMillis() - startLeadSince
+        if (ahead < VOD_START_LEAD_MS && waited < VOD_START_LEAD_MAX_WAIT_MS) {
+            binding.buffering.visibility = View.VISIBLE
+            return
+        }
+        startLeadHold = false
+        exo.playWhenReady = true
+        TimingLog.log(
+            "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
+                (if (ahead < VOD_START_LEAD_MS) " · avance incomplète, réseau lent" else "") +
+                " · «$streamLabel»"
+        )
     }
 
     /** Petit badge « Retard : N s » quand la lecture repart en arrière. */
