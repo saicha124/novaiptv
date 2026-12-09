@@ -774,6 +774,45 @@
 
                 </LinearLayout>
 
+                <!-- En-tête de la liste : date du jour et nombre de chaînes,
+                     comme sur la capture du guide. -->
+                <LinearLayout
+                    android:id="@+id/listHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/surface"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingLeft="18dp"
+                    android:paddingTop="7dp"
+                    android:paddingRight="22dp"
+                    android:paddingBottom="7dp">
+
+                    <TextView
+                        android:id="@+id/listHeaderDate"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/accent"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/listHeaderCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="10dp"
+                        android:background="@drawable/bg_chip"
+                        android:paddingLeft="9dp"
+                        android:paddingTop="2dp"
+                        android:paddingRight="9dp"
+                        android:paddingBottom="2dp"
+                        android:textColor="@color/textDim"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/channelList"
                         android:layout_width="match_parent"

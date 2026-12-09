@@ -18,7 +18,9 @@ data class ChannelRow(
     val info: String,
     val favorite: Boolean,
     val title: String = channel.name,
-    val sourceId: String = ""
+    val sourceId: String = "",
+    /** Émission suivante, sur une seconde ligne (vide = ligne masquée). */
+    val next: String = ""
 )
 
 /**
@@ -177,9 +179,12 @@ class ChannelAdapter(
         fun bind(row: ChannelRow) {
             binding.name.text = highlightMatch(row.title, highlightQuery)
             binding.program.text = row.info
+            binding.next.text = row.next
+            binding.next.visibility = if (row.next.isBlank()) View.GONE else View.VISIBLE
             binding.favIcon.visibility = if (row.favorite) View.VISIBLE else View.GONE
             binding.name.textSize = if (bigText) 18f else 16f
             binding.program.textSize = if (bigText) 14f else 13f
+            binding.next.textSize = if (bigText) 13f else 12f
             binding.logo.visibility = if (showLogos) View.VISIBLE else View.GONE
             if (showLogos) loadLogo(binding.logo, row.channel)
             bindActions(binding.root, row)

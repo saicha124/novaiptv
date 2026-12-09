@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
-import com.novatv.player.data.Charts
 import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
@@ -58,7 +57,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : AppCompatActivity() {
 
@@ -71,25 +69,27 @@ class MainActivity : AppCompatActivity() {
         const val RAIL_RETRY_MS = 60 * 1000L
         /** Une rangée d'accueil montre au moins trois vignettes, sinon elle disparaît. */
         const val MIN_RAIL_CARDS = 3
-        /** Un rail « Top » déjà rempli n'est recalculé qu'après ce délai. */
-        const val TOP_REFRESH_MS = 5 * 60 * 1000L
-        /** Nouvel essai du classement du site après un échec réseau. */
-        const val TOP_CHART_RETRY_MS = 10 * 60 * 1000L
-        /** Attente maximale du classement du site : au-delà, le classement local reste affiché. */
-        const val TOP_CHART_TIMEOUT_MS = 20 * 1000L
         /** Nombre de titres du « Top 100 du moment ». */
         const val TOP_LIMIT = 100
         /** Rails de l'accueil, dans l'ordre d'affichage, pour la personnalisation. */
         val HOME_RAILS = listOf(
             "resume" to "Reprendre la lecture",
-            "live" to "En direct",
-            "recent_movies" to "Films récents",
-            "movie_category" to "Films par catégorie",
-            "top_movies" to "Top film du moment",
-            "recent_series" to "Séries récentes",
-            "series_category" to "Séries par catégorie",
-            "top_series" to "Top séries du moment",
-            "evening" to "Ce soir à la télé"
+            "live" to "En ce moment à la TV (chaînes françaises)",
+            "recent_movies" to "Nouveautés Films",
+            "top_movies" to "🔥 Top 100 Films du moment",
+            "movie_category" to "🎲 Films Aléatoires par Catégorie (20 films · 15 min)",
+            "genre_action" to "🎲 Action (20 films aléatoires · dynamique)",
+            "genre_comedy" to "🎲 Comédie (20 films aléatoires · dynamique)",
+            "genre_thriller" to "🎲 Thriller (20 films aléatoires · dynamique)",
+            "recent_series" to "Nouveautés Séries",
+            "top_series" to "🔥 Top 100 Séries du moment",
+            "series_category" to "🎲 Séries Aléatoires par Catégorie (20 séries · 15 min)",
+            "evening" to "Ce soir à la TV (Prime-Time 21h)",
+            "sport" to "⚽ Chaînes Sport en direct"
+        )
+        /** Un nom de chaîne ou de bouquet de sport. */
+        val SPORT_MARK = Regex(
+            "(?i)(sport|foot|tennis|rugby|basket|formule|\\bf1\\b|nba|ufc|handball|athl|catch)"
         )
         /** Catégorie du portail qui porte déjà un classement : Top 100, Top Films… */
         val TOP_CATEGORY = Regex("(?i)(?<!\\p{L})(top|best|hit|populaire|populaires)(?!\\p{L})")
@@ -187,6 +187,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topMovieRail: TopRail
     private lateinit var topSeriesRail: TopRail
 
+    /** Rails de genre (Action, Comédie, Thriller). */
+    private var genreRails: List<GenreRail> = emptyList()
+
     /** Rangée de l'accueil qui porte le focus, pour ne faire défiler que sur changement. */
     private var focusedHomeRow = -1
 
@@ -248,8 +251,6 @@ class MainActivity : AppCompatActivity() {
             }
             movieRail.maybeRotate()
             seriesRail.maybeRotate()
-            topMovieRail.ensure()
-            topSeriesRail.ensure()
             maybeRefreshEvening()
             preview.refresh()
             handler.postDelayed(this, 60_000L)
@@ -293,6 +294,15 @@ class MainActivity : AppCompatActivity() {
         seriesRail = CategoryRail(VodItem.KIND_SERIES)
         topMovieRail = TopRail(VodItem.KIND_MOVIE)
         topSeriesRail = TopRail(VodItem.KIND_SERIES)
+        genreRails = listOf(
+            GenreRail("genre_action", "Action", listOf("action", "guerre", "aventure")),
+            GenreRail("genre_comedy", "Comédie", listOf("comédie", "comedie", "comedy", "humour")),
+            GenreRail(
+                "genre_thriller",
+                "Thriller",
+                listOf("thriller", "policier", "horreur", "épouvante", "suspense")
+            )
+        )
 
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -928,8 +938,6 @@ class MainActivity : AppCompatActivity() {
         if (repo.loaded) {
             movieRail.ensure()
             seriesRail.ensure()
-            topMovieRail.ensure()
-            topSeriesRail.ensure()
         }
         // Rendu immédiat de ce que l'on connaît déjà, puis complément réseau.
         lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
@@ -975,8 +983,6 @@ class MainActivity : AppCompatActivity() {
         // dessus pour s'afficher tout de suite, sans attendre le cache disque.
         homeMovies = movies
         homeSeries = series
-        topMovieRail.ensure()
-        topSeriesRail.ensure()
         val sections = ArrayList<HomeSection>()
         // Rails et bandeau ne proposent que des films en français.
         val films = frenchFilms(movies)
@@ -1048,7 +1054,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
         movieRail.section()?.let { sections.add(it) }
-        topMovieRail.section()?.let { sections.add(it) }
+        topMovieRail.section(films)?.let { sections.add(it) }
+        genreRails.forEach { rail -> rail.section(films)?.let { sections.add(it) } }
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
@@ -1064,7 +1071,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         seriesRail.section()?.let { sections.add(it) }
-        topSeriesRail.section()?.let { sections.add(it) }
+        topSeriesRail.section(frenchFilms(series))?.let { sections.add(it) }
         val tEvening = System.currentTimeMillis()
         val evening = eveningHomeCards()
         TimingLog.log("publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
@@ -1077,6 +1084,20 @@ class MainActivity : AppCompatActivity() {
                     actionLabel = getString(R.string.home_all_channels),
                     onAction = { openAllChannels() },
                     id = "evening"
+                )
+            )
+        }
+        // Chaînes de sport en direct, dernière rangée de l'accueil.
+        val sport = sportHomeChannels()
+        if (sport.isNotEmpty()) {
+            sections.add(
+                HomeSection(
+                    eyebrow = "Sport",
+                    title = "Chaînes Sport en direct",
+                    cards = sport.map { channelCard(it) },
+                    actionLabel = getString(R.string.home_all_channels),
+                    onAction = { openAllChannels() },
+                    id = "sport"
                 )
             )
         }
@@ -1130,6 +1151,15 @@ class MainActivity : AppCompatActivity() {
             ?.value
             ?.toIntOrNull()
             ?: 0
+
+    /** Chaînes de sport visibles, pour le rail « Chaînes Sport en direct ». */
+    private fun sportHomeChannels(): List<Channel> =
+        frenchChannels(repo.visibleChannels())
+            .filter { channel ->
+                SPORT_MARK.containsMatchIn("${channel.group} ${channel.name}")
+            }
+            .distinctBy { it.id }
+            .take(MAX_RAIL_CARDS)
 
     /**
      * Rails « récents » des films et des séries : l'année en cours d'abord, puis
@@ -1535,8 +1565,6 @@ class MainActivity : AppCompatActivity() {
         featuredPlot = ""
         movieRail.invalidate()
         seriesRail.invalidate()
-        topMovieRail.invalidate()
-        topSeriesRail.invalidate()
         eveningKey = ""
         eveningEntries = emptyList()
         eveningEndsAt = Long.MAX_VALUE
@@ -2133,13 +2161,26 @@ class MainActivity : AppCompatActivity() {
                 val tRows = System.currentTimeMillis()
                 val rows = list.map { channel ->
                     val (now, next) = repo.nowNext(channel)
+                    val locked = repo.isLocked(channel)
                     val info = when {
-                        repo.isLocked(channel) -> "🔒 Chaîne verrouillée"
-                        now != null -> "${formatTime(now.start)} - ${formatTime(now.stop)}  ${now.title}"
-                        next != null -> "À venir ${formatTime(next.start)}  ${next.title}"
+                        locked -> "🔒 Chaîne verrouillée"
+                        now != null -> "EN COURS · ${formatTime(now.start)} - " +
+                            "${formatTime(now.stop)}  ${now.title}"
+                        next != null -> "À VENIR · ${formatTime(next.start)}  ${next.title}"
                         else -> noProgramLabel
                     }
-                    ChannelRow(channel, info, repo.isFavorite(channel.id), repo.displayName(channel))
+                    val nextInfo = if (now != null && next != null) {
+                        "À SUIVRE · ${formatTime(next.start)} - ${formatTime(next.stop)}  ${next.title}"
+                    } else {
+                        ""
+                    }
+                    ChannelRow(
+                        channel,
+                        info,
+                        repo.isFavorite(channel.id),
+                        repo.displayName(channel),
+                        next = nextInfo
+                    )
                 }
                 val tRowsDone = System.currentTimeMillis()
                 // Le diff sur une grosse playlist prend plusieurs secondes : il
@@ -2158,10 +2199,9 @@ class MainActivity : AppCompatActivity() {
                     "diff=${prepared.diffMs} ms · application=$applyMs ms"
             )
             trace?.mark("liste des chaînes mise à jour (${rows.size})")
-            binding.liveEyebrow.text = when {
-                searchActive -> "● Recherche · ${countLabel(rows.size)}"
-                else -> "● En direct · ${countLabel(rows.size)}"
-            }
+            binding.liveEyebrow.text = if (searchActive) "● Recherche" else "● En direct"
+            binding.listHeaderDate.text = listHeaderDate()
+            binding.listHeaderCount.text = "${rows.size} ch."
             if (!homeTab) preview.ensure(list.firstOrNull())
             if (homeTab) return@launch
             if (rows.isEmpty()) {
@@ -2184,6 +2224,14 @@ class MainActivity : AppCompatActivity() {
             }
             reportFirstFrame(trace, rows.size)
         }
+    }
+
+    /** En-tête de la liste des chaînes : « Lun. 7 déc. · 06:28 ». */
+    private fun listHeaderDate(): String {
+        val day = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.FRENCH)
+            .format(java.util.Date())
+        val label = day.replaceFirstChar { it.uppercase(java.util.Locale.FRENCH) }
+        return "$label · ${formatClock(System.currentTimeMillis())}"
     }
 
     /** Rangées préparées hors fil principal, avec le temps de chaque étape. */
@@ -2220,9 +2268,6 @@ class MainActivity : AppCompatActivity() {
         observer.addOnPreDrawListener(listener)
         handler.postDelayed(fallback, 2_000L)
     }
-
-    private fun countLabel(count: Int): String =
-        if (count > 1) "$count chaînes" else "$count chaîne"
 
     /** « Sport FR (8) » → « Sport FR » : le compte est déjà dans l'en-tête. */
     private fun groupName(title: String): String =
@@ -2395,119 +2440,57 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Rail « Top 100 du moment » d'un type de catalogue. Il lit le catalogue
-     * déjà en cache (aucune requête réseau supplémentaire), se recharge au
-     * changement de source et reste vide si le catalogue l'est encore.
+     * Rail « Top 100 du moment » d'un type de catalogue. Le classement se fait
+     * sur place, à partir de l'aperçu déjà en mémoire : aucune requête réseau,
+     * aucun état à tenir, et la rangée est prête au premier rendu.
      */
     private inner class TopRail(private val kind: String) {
 
         private val railId = if (kind == VodItem.KIND_SERIES) "top_series" else "top_movies"
-        private var items: List<VodItem> = emptyList()
-        private var loading = false
-        private var lastScanAt = 0L
-        private var lastChartAttemptAt = 0L
-        private var chartJob: Job? = null
-        private var generation = 0
 
-        fun invalidate() {
-            generation++
-            items = emptyList()
-            loading = false
-            lastScanAt = 0L
-            lastChartAttemptAt = 0L
-            chartJob?.cancel()
-            chartJob = null
-        }
-
-        fun section(): HomeSection? {
-            if (items.isEmpty()) return null
+        fun section(pool: List<VodItem>): HomeSection? {
+            val items = topRanked(pool.filter { it.kind == kind })
+            if (items.size < MIN_RAIL_CARDS) return null
             return HomeSection(
                 eyebrow = getString(R.string.home_eyebrow_top),
                 title = getString(
                     if (kind == VodItem.KIND_SERIES) R.string.home_top_series
                     else R.string.home_top_movies
                 ),
-                cards = items.take(TOP_LIMIT).map { vodCard(it) },
+                cards = items.map { vodCard(it) },
                 actionLabel = getString(R.string.home_see_all),
                 onAction = { openVod(kind) },
                 id = railId
             )
         }
+    }
 
-        /**
-         * Le rail s'affiche d'abord avec le catalogue déjà en mémoire (aperçu de
-         * l'accueil), puis avec le catalogue en cache disque. Le classement du
-         * site de référence est appliqué ensuite, sans jamais bloquer l'affichage :
-         * une requête lente ou hors ligne laisse le classement local en place.
-         */
-        fun ensure(force: Boolean = false) {
-            if (loading) return
-            val now = System.currentTimeMillis()
-            if (!force && items.isNotEmpty() && now - lastScanAt < TOP_REFRESH_MS) return
-            loading = true
-            lastScanAt = now
-            val gen = generation
-            val preview = (if (kind == VodItem.KIND_SERIES) homeSeries else homeMovies)
-                .filter { it.kind == kind }
-            // Classement immédiat, sur le fil principal : aucune attente réseau.
-            val immediate = topRanked(preview)
-            if (immediate.isNotEmpty()) {
-                items = immediate
-                publishRail()
-            }
-            lifecycleScope.launch {
-                try {
-                    var pool = preview
-                    if (pool.isEmpty()) {
-                        pool = withContext(Dispatchers.IO) {
-                            repo.cachedVod(kind).filter { it.kind == kind }
-                        }
-                    }
-                    if (gen != generation) return@launch
-                    if (pool.isNotEmpty()) {
-                        val ranked = topRanked(pool)
-                        if (ranked.isNotEmpty() && ranked != items) {
-                            items = ranked
-                            publishRail()
-                        }
-                        ensureWebChart(pool, gen)
-                    }
-                } finally {
-                    loading = false
+    /**
+     * Rail d'un genre : 20 films du catalogue qui portent ce genre dans leur nom
+     * ou leur catégorie, retirés au hasard toutes les 15 minutes.
+     */
+    private inner class GenreRail(
+        private val railId: String,
+        private val label: String,
+        private val keywords: List<String>
+    ) {
+        fun section(pool: List<VodItem>): HomeSection? {
+            val films = frenchFilms(pool.filter { it.kind == VodItem.KIND_MOVIE })
+                .filter { item ->
+                    val text = "${item.name.orEmpty()} ${item.category.orEmpty()}".lowercase()
+                    keywords.any { text.contains(it) }
                 }
-            }
-        }
-
-        /** Republication de l'accueil après un changement de contenu du rail. */
-        private fun publishRail() {
-            if (isFinishing || isDestroyed) return
-            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
-        }
-
-        /**
-         * Classement du site de référence, hors du chemin d'affichage. Il n'est
-         * demandé qu'une fois par période, et seulement si un catalogue est connu.
-         */
-        private fun ensureWebChart(pool: List<VodItem>, gen: Int) {
-            if (chartJob?.isActive == true) return
-            val now = System.currentTimeMillis()
-            if (now - lastChartAttemptAt < TOP_CHART_RETRY_MS) return
-            lastChartAttemptAt = now
-            chartJob = lifecycleScope.launch {
-                val chart = runCatching {
-                    withTimeoutOrNull(TOP_CHART_TIMEOUT_MS) { repo.topChart(kind) }
-                }.getOrNull().orEmpty()
-                if (chart.isEmpty() || gen != generation || isFinishing || isDestroyed) return@launch
-                val fromWeb = Charts.ranked(frenchFilms(pool), chart)
-                if (fromWeb.isEmpty()) return@launch
-                val known = fromWeb.mapTo(HashSet()) { it.id }
-                val merged =
-                    (fromWeb + topRanked(pool).filter { it.id !in known }).take(TOP_LIMIT)
-                if (merged.isNotEmpty() && merged != items) {
-                    items = merged
-                    publishRail()
-                }
-            }
+                .distinctBy { it.name.orEmpty().trim().lowercase() }
+            if (films.size < MIN_RAIL_CARDS) return null
+            val slot = System.currentTimeMillis() / RAIL_SLOT_MS
+            return HomeSection(
+                eyebrow = getString(R.string.home_eyebrow_movies),
+                title = "$label · 20 films",
+                cards = films.shuffled(java.util.Random(slot)).take(20).map { vodCard(it) },
+                actionLabel = getString(R.string.home_see_all),
+                onAction = { openVod(VodItem.KIND_MOVIE) },
+                id = railId
+            )
         }
     }
 

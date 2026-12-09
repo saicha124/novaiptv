@@ -1,8 +1,8 @@
 {
-  "versionCode": 235,
-  "versionName": "2.13.137",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.137.apk",
-  "changelog": "2.13.137 : rails « Top film du moment » et « Top séries du moment » affichés immédiatement depuis le catalogue en mémoire, complétés ensuite par le classement du site sans bloquer l'accueil.",
-  "sha256": "e474b5a5931f0d7f9d7f7eca7ca392a1bfbf49682dd12f2f0d6938b645424d41",
-  "size": 7279375
+  "versionCode": 236,
+  "versionName": "2.13.138",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.138.apk",
+  "changelog": "2.13.138 : rail Top calculé une seule fois sur le catalogue en mémoire, nouveaux rails Sport et genres (Action, Comédie, Thriller), onglet TV avec date, nombre de chaînes et lignes « EN COURS / À SUIVRE ».",
+  "sha256": "6ca69fe1cde1281e6ef9837f7b79dd51ba46df0921fbab2950fea8272170f92f",
+  "size": 7279547
 }
