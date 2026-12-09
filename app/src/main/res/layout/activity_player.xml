@@ -16,6 +16,14 @@
         app:show_buffering="never"
         app:use_controller="false" />
 
+    <!-- Image figée pendant le préchargement du direct (40 s). -->
+    <ImageView
+        android:id="@+id/bufferingImage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
     <!-- Attente de préchargement : le cercle et la barre de réserve. -->
     <LinearLayout
         android:id="@+id/buffering"

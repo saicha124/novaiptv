@@ -283,6 +283,8 @@ class PlayerActivity : AppCompatActivity() {
     private var dvrSourceUrl = ""
     /** URL locale du tampon DVR (http://127.0.0.1:port/). */
     private var dvrLocalUrl = ""
+    /** Instant du début du préchargement du direct via le tampon DVR (40 s). */
+    private var dvrBufferingStart = 0L
     /** URL du flux qui a échoué en DVR : on ne retente pas le proxy pour elle. */
     private var dvrFailedUrl = ""
 
@@ -979,6 +981,8 @@ class PlayerActivity : AppCompatActivity() {
                     dvrFailedUrl = src
                     dvrSourceUrl = ""
                     dvrLocalUrl = ""
+                    dvrBufferingStart = 0L
+                    binding.bufferingImage.visibility = View.GONE
                     if (src.isNotBlank()) {
                         handler.post { playUrl(src) }
                         return
@@ -1028,6 +1032,9 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onRenderedFirstFrame() {
                 applyVideoFrameRate()
+                // Fin du préchargement du direct : on cache l'image figée.
+                dvrBufferingStart = 0L
+                binding.bufferingImage.visibility = View.GONE
                 if (!firstFrameLogged && playStartedAt > 0L) {
                     firstFrameLogged = true
                     startLeadDone = true
@@ -1833,6 +1840,8 @@ class PlayerActivity : AppCompatActivity() {
         LiveDvr.stop()
         dvrSourceUrl = ""
         dvrLocalUrl = ""
+        dvrBufferingStart = 0L
+        binding.bufferingImage.visibility = View.GONE
         // Session de lecture pour le moteur (spec §3.A).
         val mt = if (directMode) {
             if (cacheablePlayback) MediaType.VOD else MediaType.LIVE
@@ -1863,6 +1872,13 @@ class PlayerActivity : AppCompatActivity() {
                 playbackUrl = local
                 dvrSourceUrl = url
                 dvrLocalUrl = local
+                dvrBufferingStart = System.currentTimeMillis()
+                // Image figée pendant le préchargement du direct (logo de la chaîne).
+                binding.bufferingImage.visibility = View.VISIBLE
+                binding.bufferingImage.load(current?.logo?.takeIf { it.isNotBlank() }) {
+                    placeholder(R.drawable.bg_logo)
+                    error(R.drawable.bg_logo)
+                }
                 TimingLog.log("dvr: lecture via tampon local · retard 40s")
             } else {
                 dvrFailedUrl = url
@@ -2264,9 +2280,19 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun updatePreloadUi(exo: ExoPlayer) {
         val plan = reservePlan()
-        // Remplissage du tampon DVR local (40 s) : pas de barre trompeuse, le
-        // spinner suffit pendant l'attente de la première image.
-        if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) return
+        // Remplissage du tampon DVR local (40 s) : on affiche le compte à
+        // rebours restant, sans barre trompeuse. L'image figée reste visible.
+        if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) {
+            val elapsed = if (dvrBufferingStart > 0L) {
+                (System.currentTimeMillis() - dvrBufferingStart) / 1000L
+            } else 0L
+            val remaining = (40L - elapsed).coerceAtLeast(0L)
+            binding.buffering.visibility = View.VISIBLE
+            binding.bufferingImage.visibility = View.VISIBLE
+            binding.preloadBar.visibility = View.GONE
+            binding.preloadText.text = "Préchargement du direct : $remaining s restants"
+            return
+        }
         // Attente de départ d'un film : la barre suit les 40 s réellement
         // attendues, sinon elle annonçait « prêt » bien avant la lecture.
         val target = if (startLeadHold) (VOD_START_LEAD_MS / 1000L).toInt() else plan.startSec

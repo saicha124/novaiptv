@@ -1,8 +1,8 @@
 {
-  "versionCode": 251,
-  "versionName": "2.13.153",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.153.apk",
-  "changelog": "2.13.153 : retard de 40 s réellement appliqué sur le live (attente ~40 s de flux + calcul du retard en temps), alignement TS conservé.",
-  "sha256": "19ae229b053f15ffe43f5101281f9eeeb44957966f06d22a06841e6820af0d39",
-  "size": 7303112
+  "versionCode": 252,
+  "versionName": "2.13.154",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.154.apk",
+  "changelog": "2.13.154 : pendant le préchargement du direct (40 s), compte à rebours affiché et image figée (logo) au lieu d'écran noir.",
+  "sha256": "aa5df50ecf9be064271b77a2a47f3026b2054dfcea5b5a36da28698342943b53",
+  "size": 7303659
 }
