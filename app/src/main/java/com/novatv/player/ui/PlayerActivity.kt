@@ -820,8 +820,12 @@ class PlayerActivity : AppCompatActivity() {
                         " · pos=${(player?.currentPosition ?: 0L) / 1000}s" +
                         " · ${streamConfigLabel()}"
                 )
+                // Pendant l'attente de départ, le lecteur est « prêt » mais
+                // l'image est retenue : la barre de préchargement doit rester.
                 binding.buffering.visibility =
-                    if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                    if (state == Player.STATE_BUFFERING ||
+                        (startLeadHold && state == Player.STATE_READY)
+                    ) View.VISIBLE else View.GONE
                 if (state == Player.STATE_READY) {
                     authAttempts = 0
                     handler.removeCallbacks(evalRunnable)
@@ -2194,6 +2198,8 @@ class PlayerActivity : AppCompatActivity() {
         val target = if (startLeadHold) (VOD_START_LEAD_MS / 1000L).toInt() else plan.startSec
         if (target <= 0) return
         if (binding.buffering.visibility != View.VISIBLE) return
+        // Jamais de barre « Préchargement » sur une image qui joue.
+        if (!startLeadHold && exo.playbackState != Player.STATE_BUFFERING) return
         val ahead = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         binding.preloadBar.progress = (ahead * 100 / target).coerceIn(0, 100)
@@ -2300,8 +2306,12 @@ class PlayerActivity : AppCompatActivity() {
             else -> 0.90f
         }
         exo.playbackParameters = PlaybackParameters(slowSpeed, 1.0f)
-        binding.buffering.visibility = View.VISIBLE
-        binding.preloadText.text = "Reconstitution de la réserve…"
+        // L'image continue : un simple badge, pas la barre de préchargement,
+        // sinon elle reste affichée par-dessus le film.
+        binding.zapBadge.text = "Réserve basse · ${formatSpeed(slowSpeed)}"
+        binding.zapBadge.visibility = View.VISIBLE
+        handler.removeCallbacks(hideZapRunnable)
+        handler.postDelayed(hideZapRunnable, 4000L)
         TimingLog.log(
             "lecture: avance basse (${ahead / 1000}s) · ralentissement à ${formatSpeed(slowSpeed)}" +
                 " pour reconstituer · vitesse précédente=${formatSpeed(refillSpeed)} · «$streamLabel»"
@@ -3001,6 +3011,9 @@ class PlayerActivity : AppCompatActivity() {
         }
         startLeadHold = false
         exo.playWhenReady = true
+        if (exo.playbackState == Player.STATE_READY) {
+            binding.buffering.visibility = View.GONE
+        }
         TimingLog.log(
             "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
                 (if (ahead < VOD_START_LEAD_MS) " · avance incomplète, réseau lent" else "") +

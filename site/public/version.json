@@ -1,8 +1,8 @@
 {
-  "versionCode": 246,
-  "versionName": "2.13.148",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.148.apk",
-  "changelog": "2.13.148 : l'attente de 40 s d'avance au début d'un film ou d'un épisode se fait au premier démarrage du titre seulement. Après une coupure, la relance ne refait plus cette attente.",
-  "sha256": "0bfeacfbc7cdce1e8e61e95eded9b8d4a6274153101aeb42344ed21dde5cf606",
-  "size": 7285519
+  "versionCode": 247,
+  "versionName": "2.13.149",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.149.apk",
+  "changelog": "2.13.149 : la barre de préchargement ne reste plus affichée sur un film qui joue. Pendant l'attente de départ, elle reste visible et va jusqu'à 40 s. Une réserve basse affiche seulement un petit badge.",
+  "sha256": "55fad791f3a7c65d0df54e278d1ac310ee7b0bb75db62d34701d00ca59d8b039",
+  "size": 7285629
 }
