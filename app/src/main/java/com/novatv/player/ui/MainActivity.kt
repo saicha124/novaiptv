@@ -58,6 +58,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : AppCompatActivity() {
 
@@ -70,8 +71,12 @@ class MainActivity : AppCompatActivity() {
         const val RAIL_RETRY_MS = 60 * 1000L
         /** Une rangée d'accueil montre au moins trois vignettes, sinon elle disparaît. */
         const val MIN_RAIL_CARDS = 3
-        /** Nouvel essai du « Top du moment » quand le cache était encore vide. */
-        const val TOP_RETRY_MS = 10 * 1000L
+        /** Un rail « Top » déjà rempli n'est recalculé qu'après ce délai. */
+        const val TOP_REFRESH_MS = 5 * 60 * 1000L
+        /** Nouvel essai du classement du site après un échec réseau. */
+        const val TOP_CHART_RETRY_MS = 10 * 60 * 1000L
+        /** Attente maximale du classement du site : au-delà, le classement local reste affiché. */
+        const val TOP_CHART_TIMEOUT_MS = 20 * 1000L
         /** Nombre de titres du « Top 100 du moment ». */
         const val TOP_LIMIT = 100
         /** Rails de l'accueil, dans l'ordre d'affichage, pour la personnalisation. */
@@ -966,12 +971,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun publishHome(movies: List<VodItem>, series: List<VodItem>) {
-        // Un rail « Top » resté vide (cache en cours d'écriture) se retente ici :
-        // publishHome suit chaque chargement de catalogue.
-        topMovieRail.ensure()
-        topSeriesRail.ensure()
+        // L'aperçu est mémorisé avant les rails : le classement « Top » s'appuie
+        // dessus pour s'afficher tout de suite, sans attendre le cache disque.
         homeMovies = movies
         homeSeries = series
+        topMovieRail.ensure()
+        topSeriesRail.ensure()
         val sections = ArrayList<HomeSection>()
         // Rails et bandeau ne proposent que des films en français.
         val films = frenchFilms(movies)
@@ -2399,14 +2404,19 @@ class MainActivity : AppCompatActivity() {
         private val railId = if (kind == VodItem.KIND_SERIES) "top_series" else "top_movies"
         private var items: List<VodItem> = emptyList()
         private var loading = false
-        private var lastFailure = 0L
+        private var lastScanAt = 0L
+        private var lastChartAttemptAt = 0L
+        private var chartJob: Job? = null
         private var generation = 0
 
         fun invalidate() {
             generation++
             items = emptyList()
             loading = false
-            lastFailure = 0L
+            lastScanAt = 0L
+            lastChartAttemptAt = 0L
+            chartJob?.cancel()
+            chartJob = null
         }
 
         fun section(): HomeSection? {
@@ -2424,83 +2434,78 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        fun ensure(reset: Boolean = false) {
-            android.util.Log.d("TopRail", "$railId ensure reset=$reset items=${items.size} loading=$loading")
-            if (loading) {
-                android.util.Log.d("TopRail", "$railId skip: already loading")
-                return
-            }
-            if (!reset && items.isNotEmpty()) {
-                android.util.Log.d("TopRail", "$railId skip: already has ${items.size} items")
-                return
-            }
-            // Repli immédiat et synchrone sur l'aperçu déjà en mémoire, pour
-            // que le rail s'affiche tout de suite pendant le chargement complet.
-            val preview = if (kind == VodItem.KIND_SERIES) homeSeries else homeMovies
-            val previewPool = preview.filter { it.kind == kind }
-            if (previewPool.isNotEmpty() && items.isEmpty()) {
-                val local = topRanked(frenchFilms(previewPool))
-                android.util.Log.d("TopRail", "$railId sync fallback: pool=${previewPool.size} ranked=${local.size}")
-                if (local.isNotEmpty()) items = local
-            }
+        /**
+         * Le rail s'affiche d'abord avec le catalogue déjà en mémoire (aperçu de
+         * l'accueil), puis avec le catalogue en cache disque. Le classement du
+         * site de référence est appliqué ensuite, sans jamais bloquer l'affichage :
+         * une requête lente ou hors ligne laisse le classement local en place.
+         */
+        fun ensure(force: Boolean = false) {
+            if (loading) return
+            val now = System.currentTimeMillis()
+            if (!force && items.isNotEmpty() && now - lastScanAt < TOP_REFRESH_MS) return
             loading = true
+            lastScanAt = now
             val gen = generation
+            val preview = (if (kind == VodItem.KIND_SERIES) homeSeries else homeMovies)
+                .filter { it.kind == kind }
+            // Classement immédiat, sur le fil principal : aucune attente réseau.
+            val immediate = topRanked(preview)
+            if (immediate.isNotEmpty()) {
+                items = immediate
+                publishRail()
+            }
             lifecycleScope.launch {
                 try {
-                    var pool = withContext(Dispatchers.IO) {
-                        repo.cachedVod(kind).filter { it.kind == kind }
-                    }
-                    android.util.Log.d("TopRail", "$railId cachedVod pool=${pool.size}")
+                    var pool = preview
                     if (pool.isEmpty()) {
-                        pool = previewPool
-                        android.util.Log.d("TopRail", "$railId use preview pool=${pool.size}")
-                    }
-                    if (pool.isEmpty()) {
-                        pool = runCatching { repo.loadVod(kind) }
-                            .getOrDefault(emptyList())
-                            .filter { it.kind == kind }
-                        android.util.Log.d("TopRail", "$railId loadVod pool=${pool.size}")
-                    }
-                    if (gen != generation) {
-                        android.util.Log.d("TopRail", "$railId stale generation, abort")
-                        return@launch
-                    }
-                    val chart = runCatching { repo.topChart(kind) }.getOrDefault(emptyList())
-                    android.util.Log.d("TopRail", "$railId chart size=${chart.size}")
-                    val fromWeb = Charts.ranked(frenchFilms(pool), chart)
-                    // Garantir au moins 20 titres : on complète le classement web
-                    // avec le repli local (note puis année) pour remplir le rail.
-                    val localFallback = topRanked(pool)
-                    val combined = if (fromWeb.isNotEmpty()) {
-                        val webIds = fromWeb.map { it.id }.toHashSet()
-                        (fromWeb + localFallback.filter { it.id !in webIds })
-                            .distinctBy { it.id }
-                    } else {
-                        localFallback
-                    }
-                    val ranked = combined.take(TOP_LIMIT)
-                    android.util.Log.d("TopRail", "$railId ranked=${ranked.size} fromWeb=${fromWeb.size} local=${localFallback.size}")
-                    if (gen != generation) {
-                        android.util.Log.d("TopRail", "$railId stale generation, abort")
-                        return@launch
-                    }
-                    if (ranked.isNotEmpty()) items = ranked
-                    else lastFailure = System.currentTimeMillis()
-                } catch (t: Throwable) {
-                    android.util.Log.e("TopRail", "$railId exception: ${t}", t)
-                    lastFailure = System.currentTimeMillis()
-                } finally {
-                    loading = false
-                    if (!isFinishing && !isDestroyed) {
-                        publishHome(homeMovies, homeSeries)
-                        // Réessai automatique tant que le rail reste vide, pour
-                        // qu'il apparaisse dès que le catalogue est disponible.
-                        if (items.isEmpty()) {
-                            handler.postDelayed({
-                                if (!isFinishing && !isDestroyed) ensure()
-                            }, 5000L)
+                        pool = withContext(Dispatchers.IO) {
+                            repo.cachedVod(kind).filter { it.kind == kind }
                         }
                     }
+                    if (gen != generation) return@launch
+                    if (pool.isNotEmpty()) {
+                        val ranked = topRanked(pool)
+                        if (ranked.isNotEmpty() && ranked != items) {
+                            items = ranked
+                            publishRail()
+                        }
+                        ensureWebChart(pool, gen)
+                    }
+                } finally {
+                    loading = false
+                }
+            }
+        }
+
+        /** Republication de l'accueil après un changement de contenu du rail. */
+        private fun publishRail() {
+            if (isFinishing || isDestroyed) return
+            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
+        }
+
+        /**
+         * Classement du site de référence, hors du chemin d'affichage. Il n'est
+         * demandé qu'une fois par période, et seulement si un catalogue est connu.
+         */
+        private fun ensureWebChart(pool: List<VodItem>, gen: Int) {
+            if (chartJob?.isActive == true) return
+            val now = System.currentTimeMillis()
+            if (now - lastChartAttemptAt < TOP_CHART_RETRY_MS) return
+            lastChartAttemptAt = now
+            chartJob = lifecycleScope.launch {
+                val chart = runCatching {
+                    withTimeoutOrNull(TOP_CHART_TIMEOUT_MS) { repo.topChart(kind) }
+                }.getOrNull().orEmpty()
+                if (chart.isEmpty() || gen != generation || isFinishing || isDestroyed) return@launch
+                val fromWeb = Charts.ranked(frenchFilms(pool), chart)
+                if (fromWeb.isEmpty()) return@launch
+                val known = fromWeb.mapTo(HashSet()) { it.id }
+                val merged =
+                    (fromWeb + topRanked(pool).filter { it.id !in known }).take(TOP_LIMIT)
+                if (merged.isNotEmpty() && merged != items) {
+                    items = merged
+                    publishRail()
                 }
             }
         }

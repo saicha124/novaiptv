@@ -79,6 +79,12 @@
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
 
+  <h2>Nouveautés 2.13.137</h2>
+  <ul>
+    <li><strong>Les rails « Top film du moment » et « Top séries du moment » s'affichent tout de suite.</strong> Le classement local (note puis année) est calculé sur le catalogue déjà en mémoire et affiché immédiatement, puis complété par le classement du site quand il arrive. Le rail ne dépend plus d'un téléchargement complet du catalogue ni de l'accès au site : une requête lente ou une coupure réseau laisse le classement local en place.</li>
+    <li><strong>Plus de blocage de l'accueil.</strong> La lecture du rail « Top » ne lance plus de chargement complet du catalogue au premier plan et ne se relance plus en boucle quand le catalogue est vide ; le contenu déjà connu reste affiché.</li>
+  </ul>
+
   <h2>Nouveautés 2.13.136</h2>
   <ul>
     <li><strong>Module Découvertes.</strong> Nouvel écran accessible depuis le menu : classements TMDB (films/séries populaires, tendances, les mieux notés), complétés par Trakt et TVmaze. Chaque titre est rapproché du catalogue IPTV via la correspondance existante ; le bouton « Regarder » n'apparaît que si la correspondance est valide (jamais d'URL inventée).</li>

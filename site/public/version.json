@@ -1,8 +1,8 @@
 {
-  "versionCode": 234,
-  "versionName": "2.13.136",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.136.apk",
-  "changelog": "2.13.136 : module Découvertes (TMDB/Trakt/TVmaze) rapproché au catalogue IPTV + moteur playback de récupération/adaptation (réseau, débit, tampon Live/VOD, hystérèse, reprise).",
-  "sha256": "97515a5ffd169e6c00e7751d4bb38d6b85a16b08dccd43d816a6b8ed0b79c54d",
-  "size": 7279486
+  "versionCode": 235,
+  "versionName": "2.13.137",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.137.apk",
+  "changelog": "2.13.137 : rails « Top film du moment » et « Top séries du moment » affichés immédiatement depuis le catalogue en mémoire, complétés ensuite par le classement du site sans bloquer l'accueil.",
+  "sha256": "e474b5a5931f0d7f9d7f7eca7ca392a1bfbf49682dd12f2f0d6938b645424d41",
+  "size": 7279375
 }
