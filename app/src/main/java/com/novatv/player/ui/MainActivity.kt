@@ -185,6 +185,8 @@ class MainActivity : AppCompatActivity() {
     /** Rails lourds (Top 100, genres) calculés sur le cache, hors du fil principal. */
     private val heavyTop = HashMap<String, List<VodItem>>()
     private val heavyGenres = HashMap<String, List<VodItem>>()
+    /** Rangées de genre que le repli sur les catégories du portail a remplies. */
+    private val portalFilled = HashSet<String>()
     private var heavyKey = ""
     private var heavyJob: Job? = null
 
@@ -1092,9 +1094,16 @@ class MainActivity : AppCompatActivity() {
         }
         movieRail.section()?.let { sections.add(it) }
         topMovieRail.section(films, heavyTop[VodItem.KIND_MOVIE].orEmpty())?.let { sections.add(it) }
+        val genreLog = ArrayList<String>()
         genreRails.forEach { rail ->
-            rail.section(films, heavyGenres[rail.railId].orEmpty())?.let { sections.add(it) }
+            val ready = heavyGenres[rail.railId].orEmpty()
+            rail.section(films, ready)?.let { sections.add(it) }
+            genreLog.add(
+                "${rail.label}=${rail.shownCount(films, ready)}" +
+                    if (rail.railId in portalFilled) "(portail)" else ""
+            )
         }
+        if (genreLog.isNotEmpty()) TimingLog.log("rails genre: ${genreLog.joinToString(" · ")}")
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
@@ -1604,6 +1613,7 @@ class MainActivity : AppCompatActivity() {
         cachedSeries = emptyList()
         heavyTop.clear()
         heavyGenres.clear()
+        portalFilled.clear()
         heavyKey = ""
         heavyJob?.cancel()
         heavyJob = null
@@ -2523,7 +2533,7 @@ class MainActivity : AppCompatActivity() {
      */
     private inner class GenreRail(
         val railId: String,
-        private val label: String,
+        val label: String,
         private val keywords: List<String>
     ) {
         /** Vrai si un titre ou un nom de catégorie du portail parle de ce genre. */
@@ -2544,6 +2554,12 @@ class MainActivity : AppCompatActivity() {
         /** Films du genre trouvés dans le pool donné (aperçu ou cache complet). */
         fun items(pool: List<VodItem>): List<VodItem> =
             pick(pool.filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") })
+
+        /** Nombre de films que la rangée affichera (0 si elle reste masquée). */
+        fun shownCount(preview: List<VodItem>, ready: List<VodItem>): Int {
+            val films = ready.ifEmpty { items(preview) }
+            return if (films.size < MIN_RAIL_CARDS) 0 else films.size
+        }
 
         /** [ready] vient du cache complet ; sinon on cherche dans l'aperçu. */
         fun section(preview: List<VodItem>, ready: List<VodItem> = emptyList()): HomeSection? {
@@ -2594,6 +2610,7 @@ class MainActivity : AppCompatActivity() {
             heavyTop[VodItem.KIND_SERIES] = computed.topSeries
             heavyGenres.clear()
             heavyGenres.putAll(computed.genres)
+            portalFilled.clear()
             heavyKey = key
             // Première republication : le cache local est déjà affichable.
             publishHome(homeMovies, homeSeries)
@@ -2643,6 +2660,13 @@ class MainActivity : AppCompatActivity() {
         }
         if (filled.isEmpty() || portalStopped(sourceId)) return
         heavyGenres.putAll(filled)
+        portalFilled.addAll(filled.keys)
+        TimingLog.log(
+            "rails genre: repli portail · " + filled.entries.joinToString(" · ") { entry ->
+                "${genreRails.firstOrNull { it.railId == entry.key }?.label ?: entry.key}" +
+                    "=${entry.value.size}"
+            }
+        )
         publishHome(homeMovies, homeSeries)
     }
 
