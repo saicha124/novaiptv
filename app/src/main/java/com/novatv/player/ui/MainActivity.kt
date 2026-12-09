@@ -54,6 +54,7 @@ import com.novatv.player.util.formatTime
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,6 +84,9 @@ class MainActivity : AppCompatActivity() {
             "genre_action" to "🎲 Action (20 films aléatoires · dynamique)",
             "genre_comedy" to "🎲 Comédie (20 films aléatoires · dynamique)",
             "genre_thriller" to "🎲 Thriller (20 films aléatoires · dynamique)",
+            "genre_animation" to "🎲 Animation (20 films aléatoires · dynamique)",
+            "genre_scifi" to "🎲 Science-fiction (20 films aléatoires · dynamique)",
+            "genre_drama" to "🎲 Drame (20 films aléatoires · dynamique)",
             "recent_series" to "Nouveautés Séries",
             "top_series" to "🔥 Top 100 Séries du moment",
             "series_category" to "🎲 Séries Aléatoires par Catégorie (20 séries · 15 min)",
@@ -199,7 +203,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topMovieRail: TopRail
     private lateinit var topSeriesRail: TopRail
 
-    /** Rails de genre (Action, Comédie, Thriller). */
+    /** Rails de genre (Action, Comédie, Thriller, Animation, Science-fiction, Drame). */
     private var genreRails: List<GenreRail> = emptyList()
 
     /** Rangée de l'accueil qui porte le focus, pour ne faire défiler que sur changement. */
@@ -313,6 +317,21 @@ class MainActivity : AppCompatActivity() {
                 "genre_thriller",
                 "Thriller",
                 listOf("thriller", "policier", "horreur", "épouvante", "suspense")
+            ),
+            GenreRail(
+                "genre_animation",
+                "Animation",
+                listOf("animation", "animé", "anime", "dessin anime", "dessin animé")
+            ),
+            GenreRail(
+                "genre_scifi",
+                "Science-fiction",
+                listOf("science-fiction", "science fiction", "sci-fi", "scifi", "fantastique")
+            ),
+            GenreRail(
+                "genre_drama",
+                "Drame",
+                listOf("drame", "drama", "dramatique")
             )
         )
 
@@ -2589,35 +2608,49 @@ class MainActivity : AppCompatActivity() {
      * Complète les rails de genre avec les catégories du portail (Stalker).
      * Le portail nomme souvent ses catégories comme le genre (« Action »,
      * « Comédie », « Thriller ») alors que les titres, eux, ne portent ni le
-     * genre dans leur nom ni dans leur catégorie enregistrée. On charge un petit
-     * nombre de ces catégories, on garde les films, et on republie une fois.
+     * genre dans leur nom ni dans leur catégorie enregistrée. On charge au plus
+     * une catégorie par genre, on garde les films, et on republie une fois.
      */
     private suspend fun fillGenresFromPortal(local: Map<String, List<VodItem>>) {
         val sparse = genreRails.filter { (local[it.railId]?.size ?: 0) < GENRE_FILL }
         if (sparse.isEmpty()) return
+        val sourceId = repo.store.activePlaylistId
         val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
-            .getOrDefault(emptyList())
+            .getOrElse { error ->
+                if (error is java.util.concurrent.CancellationException) throw error
+                emptyList()
+            }
             .filter { it.id != "*" && it.name.isNotBlank() }
         if (categories.isEmpty()) return
         val filled = HashMap<String, List<VodItem>>()
-        sparse.forEach { rail ->
-            val matched = categories.filter { rail.matches(it.name) }
-            if (matched.isEmpty()) return@forEach
+        for (rail in sparse) {
+            // Changement de source ou coroutine annulée : on arrête tout de suite.
+            if (portalStopped(sourceId)) return
+            // Une seule catégorie par genre : pas de téléchargement en chaîne.
+            val category = categories.firstOrNull { rail.matches(it.name) } ?: continue
+            val items = runCatching { repo.moviesOfCategory(category) }
+                .getOrElse { error ->
+                    if (error is java.util.concurrent.CancellationException) throw error
+                    emptyList()
+                }
+            // Les films lus après un changement de source ne sont pas gardés.
+            if (portalStopped(sourceId)) return
             val pool = ArrayList<VodItem>()
             local[rail.railId]?.let { pool.addAll(it) }
-            for (category in matched.take(2)) {
-                if (isFinishing || isDestroyed) return
-                val items = runCatching { repo.moviesOfCategory(category) }
-                    .getOrDefault(emptyList())
-                pool.addAll(items.filter { rail.matches("${it.name.orEmpty()} ${it.category.orEmpty()}") })
-                if (pool.distinctBy { it.id }.size >= GENRE_FILL) break
-            }
+            pool.addAll(items.filter { rail.matches("${it.name.orEmpty()} ${it.category.orEmpty()}") })
             val picked = rail.pick(pool)
             if (picked.size > (local[rail.railId]?.size ?: 0)) filled[rail.railId] = picked
         }
-        if (filled.isEmpty() || isFinishing || isDestroyed) return
+        if (filled.isEmpty() || portalStopped(sourceId)) return
         heavyGenres.putAll(filled)
         publishHome(homeMovies, homeSeries)
+    }
+
+    /** Vrai si le repli sur le portail doit s'arrêter : source changée ou annulé. */
+    private suspend fun portalStopped(sourceId: String): Boolean {
+        if (isFinishing || isDestroyed) return true
+        if (repo.store.activePlaylistId != sourceId) return true
+        return !currentCoroutineContext().isActive
     }
 
     // ---------- Rail « par catégorie » commun aux films et aux séries ----------

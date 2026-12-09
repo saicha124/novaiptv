@@ -1,8 +1,8 @@
 {
-  "versionCode": 238,
-  "versionName": "2.13.140",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.140.apk",
-  "changelog": "2.13.140 : les rails Action, Comédie et Thriller se complètent avec les catégories du portail quand le nom ou la catégorie des titres ne donne pas le genre.",
-  "sha256": "88339fa104b5b09a73820399711bd491d55b7f40df83a3e06ffb8b7bd2cdcd9f",
-  "size": 7283186
+  "versionCode": 239,
+  "versionName": "2.13.141",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.141.apk",
+  "changelog": "2.13.141 : le repli sur les catégories du portail charge une seule catégorie par genre, s'arrête net si la source change, et ajoute les rangées Animation, Science-fiction et Drame.",
+  "sha256": "a74b013c9c252d51d9fb2fefa53c9b5da169e093807be1ede1b7a70ff5f78101",
+  "size": 7283396
 }
