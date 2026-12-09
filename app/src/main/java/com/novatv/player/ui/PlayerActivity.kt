@@ -27,6 +27,8 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.view.WindowManager
 import android.widget.SeekBar
 import android.widget.Toast
@@ -89,6 +91,7 @@ import com.novatv.player.playback.VodController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URL
 import java.util.Locale
 import kotlin.math.abs
@@ -1873,11 +1876,20 @@ class PlayerActivity : AppCompatActivity() {
                 dvrSourceUrl = url
                 dvrLocalUrl = local
                 dvrBufferingStart = System.currentTimeMillis()
-                // Image figée pendant le préchargement du direct (logo de la chaîne).
+                // Image figée pendant le préchargement : on tente d'abord le
+                // premier plan décodé du flux (capture), sinon le logo de la chaîne.
                 binding.bufferingImage.visibility = View.VISIBLE
                 binding.bufferingImage.load(current?.logo?.takeIf { it.isNotBlank() }) {
                     placeholder(R.drawable.bg_logo)
                     error(R.drawable.bg_logo)
+                }
+                lifecycleScope.launch {
+                    val bmp = withTimeoutOrNull(8000L) {
+                        withContext(Dispatchers.IO) { extractFirstFrame(url) }
+                    }
+                    if (bmp != null && !isFinishing && !isDestroyed) {
+                        binding.bufferingImage.setImageBitmap(bmp)
+                    }
                 }
                 TimingLog.log("dvr: lecture via tampon local · retard 40s")
             } else {
@@ -1947,6 +1959,20 @@ class PlayerActivity : AppCompatActivity() {
             exo.playWhenReady = !startLeadHold
             if (startLeadHold) {
                 binding.buffering.visibility = View.VISIBLE
+                // Image figée pendant l'attente de départ (premier plan du flux).
+                binding.bufferingImage.visibility = View.VISIBLE
+                binding.bufferingImage.load(current?.logo?.takeIf { it.isNotBlank() }) {
+                    placeholder(R.drawable.bg_logo)
+                    error(R.drawable.bg_logo)
+                }
+                lifecycleScope.launch {
+                    val bmp = withTimeoutOrNull(8000L) {
+                        withContext(Dispatchers.IO) { extractFirstFrame(url) }
+                    }
+                    if (bmp != null && !isFinishing && !isDestroyed) {
+                        binding.bufferingImage.setImageBitmap(bmp)
+                    }
+                }
                 TimingLog.log(
                     "lecture: attente de ${VOD_START_LEAD_MS / 1000}s d'avance" +
                         " avant la première image · «$streamLabel»"
@@ -2298,6 +2324,18 @@ class PlayerActivity : AppCompatActivity() {
         val target = if (startLeadHold) (VOD_START_LEAD_MS / 1000L).toInt() else plan.startSec
         if (target <= 0) return
         if (binding.buffering.visibility != View.VISIBLE) return
+        // Pendant l'attente de départ d'un film/série : compte à rebours, comme
+        // pour le direct, au lieu d'une barre trompeuse.
+        if (startLeadHold) {
+            binding.bufferingImage.visibility = View.VISIBLE
+            val elapsed = if (startLeadSince > 0L) {
+                (System.currentTimeMillis() - startLeadSince) / 1000L
+            } else 0L
+            val remaining = ((VOD_START_LEAD_MAX_WAIT_MS / 1000L) - elapsed).coerceAtLeast(0L)
+            binding.preloadBar.visibility = View.GONE
+            binding.preloadText.text = "Préchargement : $remaining s restants"
+            return
+        }
         // Jamais de barre « Préchargement » sur une image qui joue.
         if (!startLeadHold && exo.playbackState != Player.STATE_BUFFERING) return
         val ahead = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L)
@@ -3101,6 +3139,23 @@ class PlayerActivity : AppCompatActivity() {
             "lecture: direct en retard de ${offset / 1000}s (fenêtre gardée)" +
                 " · «$streamLabel»"
         )
+    }
+
+    /**
+     * Extrait le premier plan décodé d'un flux vidéo pour l'afficher comme
+     * image figée pendant le préchargement. Renvoie null en cas d'échec.
+     */
+    private fun extractFirstFrame(url: String): Bitmap? {
+        if (url.isBlank()) return null
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(url, emptyMap())
+            retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } catch (e: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     /**

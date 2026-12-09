@@ -1,8 +1,8 @@
 {
-  "versionCode": 252,
-  "versionName": "2.13.154",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.154.apk",
-  "changelog": "2.13.154 : pendant le préchargement du direct (40 s), compte à rebours affiché et image figée (logo) au lieu d'écran noir.",
-  "sha256": "aa5df50ecf9be064271b77a2a47f3026b2054dfcea5b5a36da28698342943b53",
-  "size": 7303659
+  "versionCode": 253,
+  "versionName": "2.13.155",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.155.apk",
+  "changelog": "2.13.155 : même préchargement (compte à rebours + image figée) pour les films et séries ; image figée = premier plan décodé du flux au lieu du logo.",
+  "sha256": "662a5aaa7a96db2260119e1b7ec8e7c8ae4da70ee6b2bbd3a255c99615c60c5d",
+  "size": 7304688
 }
