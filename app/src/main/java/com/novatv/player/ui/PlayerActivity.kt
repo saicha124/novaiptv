@@ -1613,7 +1613,7 @@ class PlayerActivity : AppCompatActivity() {
             pendingSeek,
             if (vodId.isNotBlank()) repo.store.vodPosition(vodId) else 0L
         )
-        if (resumeAt <= 60_000L) {
+        if (resumeAt <= 20_000L) {
             pendingSeek = resumeAt.coerceAtLeast(0L)
             startWithProbe(url, pendingSeek)
             return
@@ -1957,7 +1957,9 @@ class PlayerActivity : AppCompatActivity() {
             retardMeasurePending = false
             // Film/série : au tout début, on charge 40 s d'avance avant de
             // montrer l'image. Cette avance absorbe les coupures du serveur.
-            val nearStart = exo.currentPosition < 10_000L
+            // Une reprise depuis une position sauvegardée ne déclenche pas ce
+            // préchargement : le film repart directement à cette position.
+            val nearStart = pendingSeek < 10_000L && exo.currentPosition < 10_000L
             startLeadHold = startRetard && directMode && nearStart && !startLeadDone &&
                 downloaded == null && liveResumeDelayMs == 0L
             TimingLog.log(
@@ -3077,7 +3079,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun saveVodPosition() {
         if (!directMode || vodId.isBlank()) return
         val exo = player ?: return
-        val position = exo.currentPosition
+        val position = if (exo.currentPosition > 0L) exo.currentPosition else lastGoodPosition
         val duration = exo.duration
         if (duration > 0L) repo.store.setVodDuration(vodId, duration)
         when {

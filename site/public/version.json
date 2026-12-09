@@ -1,8 +1,8 @@
 {
-  "versionCode": 257,
-  "versionName": "2.13.159",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.159.apk",
-  "changelog": "2.13.159 : attente de préchargement des films portée à 40 s ; le chien de garde ne relance plus pendant l'attente ; compte à rebours 40 s.",
-  "sha256": "1f33ab043cbba0d7fc84451c74bc1c70b1e61ea7728bbfc240ca355c98d6a0dc",
-  "size": 7305088
+  "versionCode": 258,
+  "versionName": "2.13.160",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.160.apk",
+  "changelog": "2.13.160 : la question « Reprendre ou recommencer » réapparaît pour tout film avec une position sauvegardée ; un film repris ne subit plus le préchargement de 40 s ; la position est préservée même pendant le préchargement.",
+  "sha256": "964d0037f3461b118bc39d37534aa50bb65f70603941c6ad6ffcaf909087ef71",
+  "size": 7305169
 }
