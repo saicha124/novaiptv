@@ -1,8 +1,8 @@
 {
-  "versionCode": 245,
-  "versionName": "2.13.147",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.147.apk",
-  "changelog": "2.13.147 : la barre de préchargement d'un film suit les 40 s attendues au lieu de 30 s, donc elle ne dit plus « réserve prête » trop tôt. Le réglage « Retard de 40 s au départ » est enregistré dans les préférences et restauré après redémarrage ou sauvegarde.",
-  "sha256": "352165118ceaa522a3d842c79335dd14044ade25dbae8d10ee2a0b84a51996c4",
-  "size": 7285993
+  "versionCode": 246,
+  "versionName": "2.13.148",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.148.apk",
+  "changelog": "2.13.148 : l'attente de 40 s d'avance au début d'un film ou d'un épisode se fait au premier démarrage du titre seulement. Après une coupure, la relance ne refait plus cette attente.",
+  "sha256": "0bfeacfbc7cdce1e8e61e95eded9b8d4a6274153101aeb42344ed21dde5cf606",
+  "size": 7285519
 }

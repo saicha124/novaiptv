@@ -424,6 +424,11 @@ class PlayerActivity : AppCompatActivity() {
     /** Film/série : attente de l'avance de départ avant la première image. */
     private var startLeadHold = false
     private var startLeadSince = 0L
+    /**
+     * L'attente de départ a déjà eu lieu pour ce titre : une reconnexion ne la
+     * refait pas, sinon chaque tentative ajoute jusqu'à 15 s d'attente.
+     */
+    private var startLeadDone = false
     /** Définition la plus légère déjà choisie pour ce flux (mode soirée). */
     private var lightTrackApplied = false
 
@@ -913,6 +918,8 @@ class PlayerActivity : AppCompatActivity() {
                                 repo.store.setLastEpisode(seriesId, followId)
                             }
                         }
+                        // Nouveau titre : l'attente de départ de 40 s s'applique.
+                        startLeadDone = false
                         playUrl(fresh.ifBlank { follow })
                         Toast.makeText(this@PlayerActivity, "Épisode suivant", Toast.LENGTH_SHORT)
                             .show()
@@ -922,6 +929,8 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onPlayerError(error: PlaybackException) {
                 startLeadHold = false
+                // La relance du même titre ne refait pas l'attente de départ.
+                startLeadDone = true
                 val status = httpStatus(error)
                 val (errHost, _) = httpInfo(error)
                 TimingLog.log(
@@ -968,6 +977,7 @@ class PlayerActivity : AppCompatActivity() {
                 applyVideoFrameRate()
                 if (!firstFrameLogged && playStartedAt > 0L) {
                     firstFrameLogged = true
+                    startLeadDone = true
                     val now = System.currentTimeMillis()
                     val video = player?.videoFormat
                     val fromLaunch = TimingLog.sinceLaunch()
@@ -1470,6 +1480,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun enterDirectMode(title: String) {
+        // Premier démarrage du titre : l'attente de départ de 40 s s'applique.
+        startLeadDone = false
         current = null
         binding.channelName.text = title.ifBlank { getString(R.string.play) }
         binding.channelMeta.text = ""
@@ -1832,7 +1844,7 @@ class PlayerActivity : AppCompatActivity() {
             // Film/série : au tout début, on charge 40 s d'avance avant de
             // montrer l'image. Cette avance absorbe les coupures du serveur.
             val nearStart = exo.currentPosition < 10_000L
-            startLeadHold = startRetard && directMode && nearStart &&
+            startLeadHold = startRetard && directMode && nearStart && !startLeadDone &&
                 downloaded == null && liveResumeDelayMs == 0L
             TimingLog.log(
                 "lecture: retard de 40 s au départ " +
