@@ -1890,6 +1890,18 @@ class PlayerActivity : AppCompatActivity() {
                 } else {
                     binding.bufferingImage.setImageResource(R.drawable.bg_logo)
                 }
+                // Extraction d'appoint depuis l'URL live originale (best-effort),
+                // pour afficher une vraie image au lieu du logo si possible.
+                lifecycleScope.launch {
+                    val bmp = withTimeoutOrNull(12000L) {
+                        withContext(Dispatchers.IO) { extractFirstFrame(url) }
+                    }
+                    if (bmp != null && !isFinishing && !isDestroyed &&
+                        binding.bufferingImage.visibility == View.VISIBLE
+                    ) {
+                        binding.bufferingImage.setImageBitmap(bmp)
+                    }
+                }
                 TimingLog.log("dvr: lecture via tampon local · retard 40s")
             } else {
                 dvrFailedUrl = url
@@ -3217,6 +3229,10 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         startLeadHold = false
+        // Réinitialise l'horloge du chien de garde pour ne pas reconnecter
+        // en plein préchargement après la libération de l'attente.
+        bufferingStart = 0L
+        stallLastMove = System.currentTimeMillis()
         exo.playWhenReady = true
         runCatching { exo.play() }
         binding.buffering.visibility = View.GONE

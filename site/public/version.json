@@ -1,8 +1,8 @@
 {
-  "versionCode": 255,
-  "versionName": "2.13.157",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.157.apk",
-  "changelog": "2.13.157 : capture de la première image réellement décodée (PixelCopy) pour l'image figée du direct et des films ; suppression de l'extraction MediaMetadataRetriever sur le tampon local ; films démarrent après la libération de l'attente (masquage de la barre trompeuse).",
-  "sha256": "bc20e4e8233cf77f0a1d4225e64dc3b3c67e2072688aba38d3c96db2c1187836",
-  "size": 7304537
+  "versionCode": 256,
+  "versionName": "2.13.158",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.158.apk",
+  "changelog": "2.13.158 : réinitialisation de l'horloge du chien de garde à la libération de l'attente (évite la reconnexion en plein préchargement) ; extraction d'appoint depuis l'URL live originale pour afficher une vraie image au lieu du logo.",
+  "sha256": "c350fa16c1ea7a16cd5ca02e45fcb5f2ccedf6fbd50a09d26f3624d539dc8407",
+  "size": 7305031
 }
