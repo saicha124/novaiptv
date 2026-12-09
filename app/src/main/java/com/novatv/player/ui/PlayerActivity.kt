@@ -2895,21 +2895,33 @@ class PlayerActivity : AppCompatActivity() {
             )
             return
         }
-        if (offset < delay + LIVE_RETARD_MARGIN_MS) {
+        // Retard applicable : la durée perdue, ou toute la fenêtre disponible
+        // quand la coupure a été plus longue qu'elle.
+        val availableMs = offset - LIVE_RETARD_MARGIN_MS
+        if (availableMs < 2_000L) {
             TimingLog.log(
                 "lecture: fenêtre trop courte (${offset / 1000}s)" +
                     " · retard de ${delay / 1000}s non appliqué · «$streamLabel»"
             )
             return
         }
-        // Bord du direct moins le retard voulu.
-        val target = (exo.currentPosition + offset - delay).coerceAtLeast(0L)
+        val applied = minOf(delay, availableMs)
+        // Bord du direct moins le retard appliqué.
+        val target = (exo.currentPosition + offset - applied).coerceAtLeast(0L)
         exo.seekTo(target)
-        showRetardBadge(delay)
-        TimingLog.log(
-            "lecture: reprise du direct en retard de ${delay / 1000}s" +
-                " · fenêtre=${offset / 1000}s · «$streamLabel»"
-        )
+        showRetardBadge(applied)
+        if (applied < delay) {
+            TimingLog.log(
+                "lecture: coupure (${delay / 1000}s) plus longue que la fenêtre" +
+                    " (${offset / 1000}s) · retard maximal ${applied / 1000}s appliqué" +
+                    " · «$streamLabel»"
+            )
+        } else {
+            TimingLog.log(
+                "lecture: reprise du direct en retard de ${applied / 1000}s" +
+                    " · fenêtre=${offset / 1000}s · «$streamLabel»"
+            )
+        }
     }
 
     /** Petit badge « Retard : N s » quand la lecture repart en arrière. */

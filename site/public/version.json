@@ -1,8 +1,8 @@
 {
-  "versionCode": 241,
-  "versionName": "2.13.143",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.143.apk",
-  "changelog": "2.13.143 : après une coupure, le direct reprend au même endroit au lieu de sauter au bord du direct, avec un badge « Retard ». Ralentissement à 0,80× quand l'avance passe sous 10 s. Le soir, la définition la plus légère est choisie quand le flux en propose plusieurs.",
-  "sha256": "77ca852767b304c60de62d3f220a6317615957038c5a797b669edced796a7fbd",
-  "size": 7284914
+  "versionCode": 242,
+  "versionName": "2.13.144",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.144.apk",
+  "changelog": "2.13.144 : si la coupure du direct dure plus longtemps que la fenêtre du flux, le retard maximal disponible est quand même appliqué, avec le badge « Retard » et une ligne dans le journal.",
+  "sha256": "69806f1d85c3d14286cb09d8eccbb7c456b1430ab42fa34bda3b44887506e342",
+  "size": 7284934
 }
