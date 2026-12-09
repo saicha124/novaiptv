@@ -66,6 +66,7 @@ import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
 import com.novatv.player.util.AudioRenderersFactory
 import com.novatv.player.util.DecoderSelector
+import com.novatv.player.util.LiveDvr
 import com.novatv.player.util.MediaHttp
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.Parental
@@ -148,7 +149,7 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_NEXT_NUMBER = "next_number"
         private const val OVERLAY_TIMEOUT = 7000L
         /** Sans nouvelle image pendant ce délai, le flux est considéré figé. */
-        private const val STALL_MS = 12_000L
+        private const val STALL_MS = 15_000L
         private const val WATCH_MS = 5_000L
         /** Avance minimale avant de mettre la lecture en pause pour recharger. */
         private const val REFILL_FLOOR_MS = 4_000L
@@ -222,6 +223,8 @@ class PlayerActivity : AppCompatActivity() {
     private var stallLastPosition = 0L
     private var stallLastMove = 0L
     private var stallHold = false
+    private var trackSelector: DefaultTrackSelector? = null
+    private var freezeCount = 0
     /** Instant où le buffering a commencé, pour relancer si ça dure trop. */
     private var bufferingStart = 0L
 
@@ -276,6 +279,12 @@ class PlayerActivity : AppCompatActivity() {
     /** Lien de l'épisode suivant résolu juste avant la fin, pour enchaîner sans attente. */
     private var nextPrepared = false
 
+    /** URL source actuellement bufferisée par le DVR local. */
+    private var dvrSourceUrl = ""
+    /** URL locale du tampon DVR (http://127.0.0.1:port/). */
+    private var dvrLocalUrl = ""
+    /** URL du flux qui a échoué en DVR : on ne retente pas le proxy pour elle. */
+    private var dvrFailedUrl = ""
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -309,9 +318,13 @@ class PlayerActivity : AppCompatActivity() {
                 if (bufferingStart == 0L) bufferingStart = nowBuf
                 stallLastMove = nowBuf
                 stallLastPosition = exo.currentPosition
+                // Le tampon DVR local remplit ses 40 s avant de servir la première
+                // image : pendant ce remplissage le buffering est normal, on ne
+                // doit pas relancer (sinon le remplissage ne finit jamais).
+                val dvrFilling = dvrLocalUrl.isNotBlank() && !firstFrameLogged
                 // Si le buffering dure trop longtemps (lien mort, 401 en boucle),
                 // on relance avec un lien frais au lieu de laisser le cercle tourner.
-                if (nowBuf - bufferingStart >= 20_000L && !stallHold) {
+                if (!dvrFilling && nowBuf - bufferingStart >= 30_000L && !stallHold) {
                     stallHold = true
                     bufferingStart = 0L
                     TimingLog.log(
@@ -326,6 +339,14 @@ class PlayerActivity : AppCompatActivity() {
             bufferingStart = 0L
             val pos = exo.currentPosition
             val now = System.currentTimeMillis()
+            // Pendant le remplissage du tampon DVR (40 s), on ne déclenche
+            // jamais de relance, même si la position reste à zéro.
+            if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) {
+                stallLastPosition = pos
+                stallLastMove = now
+                handler.postDelayed(this, WATCH_MS)
+                return
+            }
             if (pos != stallLastPosition) {
                 stallLastPosition = pos
                 stallLastMove = now
@@ -340,6 +361,18 @@ class PlayerActivity : AppCompatActivity() {
                 if (directMode) pendingSeek = reconnectPosition() else pendingSeek = 0L
                 stallHold = true
                 stallLastMove = now
+                freezeCount++
+                if (freezeCount >= 2) {
+                    trackSelector?.setParameters(
+                        trackSelector!!.buildUponParameters()
+                            .setMaxVideoBitrate(2_000_000)
+                            .setMaxVideoSize(1280, 720)
+                            .build()
+                    )
+                    TimingLog.log(
+                        "lecture: gel répété ($freezeCount) · bascule 720p/2 Mbit/s · «$streamLabel»"
+                    )
+                }
                 TimingLog.log(
                     "lecture: image figée depuis ${STALL_MS / 1000}s · «$streamLabel»" +
                         " · pos=${exo.currentPosition / 1000}s · ${streamConfigLabel()}"
@@ -388,6 +421,8 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Une lecture saine d'une minute remet les compteurs de relances à zéro. */
     private val reconnectHealthy = Runnable {
+        dvrFailedUrl = ""
+        freezeCount = 0
         reconnectAttempts = 0
         sameUrlRetries = 0
         failoverAttempts = 0
@@ -661,6 +696,7 @@ class PlayerActivity : AppCompatActivity() {
         pipReceiver = null
         saveVodPosition()
         commitWatchTime()
+        LiveDvr.stop()
         handler.removeCallbacks(evalRunnable); player?.release()
         player = null
         super.onDestroy()
@@ -740,6 +776,7 @@ class PlayerActivity : AppCompatActivity() {
             .setTargetBufferBytes(maxBytes.toInt())
             .build()
         val tracks = DefaultTrackSelector(this)
+        trackSelector = tracks
         val (maxWidth, maxHeight) = when (repo.store.videoQuality) {
             Store.QUALITY_1080P -> 1920 to 1080
             Store.QUALITY_720P -> 1280 to 720
@@ -935,6 +972,18 @@ class PlayerActivity : AppCompatActivity() {
                 startLeadHold = false
                 // La relance du même titre ne refait pas l'attente de départ.
                 startLeadDone = true
+                // Échec du tampon DVR local : on repasse en lecture directe.
+                if (dvrLocalUrl.isNotBlank()) {
+                    val src = dvrSourceUrl
+                    LiveDvr.stop()
+                    dvrFailedUrl = src
+                    dvrSourceUrl = ""
+                    dvrLocalUrl = ""
+                    if (src.isNotBlank()) {
+                        handler.post { playUrl(src) }
+                        return
+                    }
+                }
                 val status = httpStatus(error)
                 val (errHost, _) = httpInfo(error)
                 TimingLog.log(
@@ -1779,6 +1828,11 @@ class PlayerActivity : AppCompatActivity() {
         // (seuils Live/VOD du guide technique) et bufferSafety() pour la réserve.
         var playbackUrl = url
         currentUrl = url
+        // On change de lecture : on arrête tout tampon DVR en cours pour éviter
+        // un proxy orphelin qui continue de télécharger l'ancien flux.
+        LiveDvr.stop()
+        dvrSourceUrl = ""
+        dvrLocalUrl = ""
         // Session de lecture pour le moteur (spec §3.A).
         val mt = if (directMode) {
             if (cacheablePlayback) MediaType.VOD else MediaType.LIVE
@@ -1799,6 +1853,21 @@ class PlayerActivity : AppCompatActivity() {
         }
         vodId = resolvedVodId
         val downloaded = found?.request?.toMediaItem()
+        // Direct non-HLS : tampon local pour un vrai retard de 40 s même sans
+        // fenêtre DVR. Repli sur la lecture directe si le tampon ne démarre pas.
+        if (!directMode && downloaded == null && !LiveDvr.isHls(url) &&
+            repo.store.startRetard && url != dvrFailedUrl
+        ) {
+            val local = LiveDvr.start(this, url, 40)
+            if (local.isNotBlank()) {
+                playbackUrl = local
+                dvrSourceUrl = url
+                dvrLocalUrl = local
+                TimingLog.log("dvr: lecture via tampon local · retard 40s")
+            } else {
+                dvrFailedUrl = url
+            }
+        }
         val item = downloaded ?: if (OfflineDownloads.isDownloadedAny(this, vodId)) {
             // Téléchargement annoncé complet mais requête introuvable : on évite
             // de retomber sur une URL de portail potentiellement expirée.
@@ -2168,7 +2237,9 @@ class PlayerActivity : AppCompatActivity() {
         val bufferSec = bufferSeconds()
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
         val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
-        val wantedSec = if (evening) maxOf(bufferSec, 90) else bufferSec
+        var wantedSec = if (evening) maxOf(bufferSec, 90) else bufferSec
+        // Le retard accepté de 40 s demande au moins 40 s de réserve en direct.
+        if (!directMode && repo.store.startRetard) wantedSec = maxOf(wantedSec, 40)
         // Budget mémoire : 60 % du tas en mode normal (permet d'approcher les
         // 120 s demandés sur une box à 224 Mo), 25 % en mode mémoire limitée.
         val rawHeapBudget = if (lowEnd) (Runtime.getRuntime().maxMemory() / 4)
@@ -2193,6 +2264,9 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun updatePreloadUi(exo: ExoPlayer) {
         val plan = reservePlan()
+        // Remplissage du tampon DVR local (40 s) : pas de barre trompeuse, le
+        // spinner suffit pendant l'attente de la première image.
+        if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) return
         // Attente de départ d'un film : la barre suit les 40 s réellement
         // attendues, sinon elle annonçait « prêt » bien avant la lecture.
         val target = if (startLeadHold) (VOD_START_LEAD_MS / 1000L).toInt() else plan.startSec
@@ -2946,8 +3020,18 @@ class PlayerActivity : AppCompatActivity() {
         val want = maxOf(delay, if (repo.store.startRetard) LIVE_START_RETARD_MS else 0L)
         if (want < 2_000L) return
         if (!exo.isCurrentMediaItemSeekable) {
+            // Pas de fenêtre : on ralentit pour accumuler une petite marge locale.
+            if (repo.store.startRetard) {
+                val prev = exo.playbackParameters.speed
+                exo.playbackParameters = PlaybackParameters(0.90f)
+                handler.postDelayed(
+                    { exo.playbackParameters = PlaybackParameters(prev) },
+                    LIVE_START_RETARD_MS
+                )
+            }
             TimingLog.log(
                 "lecture: direct non déplaçable · retard de ${want / 1000}s non appliqué" +
+                    " · ralentissement temporaire" +
                     " · «$streamLabel»"
             )
             return

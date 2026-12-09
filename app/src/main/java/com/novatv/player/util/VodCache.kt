@@ -39,7 +39,7 @@ object VodCache {
      * programme en différé peut être rembobiné. Volontairement petit pour ne
      * pas user la mémoire flash des box et ne pas évincer les films.
      */
-    const val LIVE_MAX_BYTES = 256L * 1024L * 1024L
+    const val LIVE_MAX_BYTES = 128L * 1024L * 1024L
 
     @Volatile
     private var cache: SimpleCache? = null

@@ -1,8 +1,8 @@
 {
-  "versionCode": 247,
-  "versionName": "2.13.149",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.149.apk",
-  "changelog": "2.13.149 : la barre de préchargement ne reste plus affichée sur un film qui joue. Pendant l'attente de départ, elle reste visible et va jusqu'à 40 s. Une réserve basse affiche seulement un petit badge.",
-  "sha256": "55fad791f3a7c65d0df54e278d1ac310ee7b0bb75db62d34701d00ca59d8b039",
-  "size": 7285629
+  "versionCode": 248,
+  "versionName": "2.13.150",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.150.apk",
+  "changelog": "2.13.150 : simplification du tampon local DVR (cycle de vie du serveur partagé corrigé) et garde anti-relance pendant le remplissage de 40 s.",
+  "sha256": "b3f1ee35dcdea915a8a4bc48895241ec94c3fb1d489536e3287692dea3e7f0e5",
+  "size": 7303032
 }
