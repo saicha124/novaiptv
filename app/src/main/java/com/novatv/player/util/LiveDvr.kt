@@ -22,9 +22,9 @@ object LiveDvr {
     private const val MARGIN_SEC = 60L
     private const val CHUNK = 64 * 1024
     private const val FIRST_FRAME_WAIT_MS = 60_000L
-    private const val OVERLOAD_BACKPRESSURE_MS = 5_000L
     private const val MAX_HEADER_LINES = 256
     private const val MAX_REQUEST_LINE = 8192
+    private const val LIVE_WAIT_POLL_MS = 50L
 
     // ---------- Session ----------
 
@@ -44,13 +44,13 @@ object LiveDvr {
         @Volatile var buffer: ByteArray,
         @Volatile var capacity: Int,
         @Volatile var writePos: Long = 0L,
+        @Volatile var oldestOffset: Long = 0L,
         @Volatile var finished: Boolean = false,
         @Volatile var downloadError: String? = null,
         @Volatile var upstreamStatus: Int = 0,
         @Volatile var delayBytes: Long,
         @Volatile var contentType: String = "video/mp2t",
         @Volatile var sourceContentLength: Long = -1L,
-        @Volatile var overloaded: Boolean = false,
         @Volatile var consumerPos: Long = 0L,
         @Volatile var hasConsumer: Boolean = false,
         @Volatile var bytesServed: Long = 0L,
@@ -72,11 +72,8 @@ object LiveDvr {
     @Volatile
     private var currentSessionId: String? = null
 
-    // Métriques globales simples.
     @Volatile
     private var totalSessions = 0
-    @Volatile
-    private var totalOverloads = 0
     @Volatile
     private var totalBytesServed = 0L
 
@@ -141,7 +138,6 @@ object LiveDvr {
         currentSessionId = id
         totalSessions++
 
-        // Serveur loopback unique.
         val sock = server ?: run {
             val s = ServerSocket()
             s.reuseAddress = true
@@ -184,14 +180,11 @@ object LiveDvr {
                 runCatching { s.writerThread?.interrupt() }
                 runCatching { s.writerThread?.join(2000) }
                 TimingLog.log(
-                    "dvr: arrêt · session=$id · servi=${s.bytesServed / (1024 * 1024)} Mo" +
-                        (if (s.overloaded) " · surcharge" else "") +
-                        (s.downloadError?.let { " · erreur=$it" } ?: "")
+                    "dvr: arrêt · session=$id · servi=${s.bytesServed / (1024 * 1024)} Mo"
                 )
             }
         }
         currentSessionId = null
-        // Fermer le serveur si plus aucune session.
         if (sessions.isEmpty()) {
             serverAlive = false
             runCatching { server?.close() }
@@ -226,6 +219,13 @@ object LiveDvr {
                 response.body?.contentType()?.toString()?.let { ct ->
                     if (ct.isNotBlank()) session.contentType = ct
                 }
+                // Refus d'une page HTML à la place du flux.
+                if (session.contentType.contains("text/html", ignoreCase = true)) {
+                    session.downloadError = "HTML au lieu du flux"
+                    session.finished = true
+                    TimingLog.log("dvr: réponse HTML au lieu du flux · session=${session.config.id}")
+                    return
+                }
                 session.sourceContentLength = response.body?.contentLength() ?: -1L
                 val input = response.body?.byteStream() ?: run {
                     session.downloadError = "corps vide"
@@ -233,7 +233,6 @@ object LiveDvr {
                     return
                 }
                 val chunk = ByteArray(CHUNK)
-                var backpressureStart = 0L
                 while (session.active && sessions.containsValue(session)) {
                     val n = input.read(chunk)
                     if (n < 0) {
@@ -242,31 +241,16 @@ object LiveDvr {
                     }
                     if (n == 0) continue
                     var off = 0
-                    while (off < n && running) {
-                        // Politique de surcharge : si le consommateur est rattrapé,
-                        // on applique une contre-pression bornée puis on arrête
-                        // proprement au lieu de corrompre le flux.
-                        if (session.hasConsumer) {
-                            while (session.active && (session.writePos - session.consumerPos) >= session.capacity) {
-                                if (backpressureStart == 0L) backpressureStart = System.currentTimeMillis()
-                                if (System.currentTimeMillis() - backpressureStart >= OVERLOAD_BACKPRESSURE_MS) {
-                                    session.overloaded = true
-                                    totalOverloads++
-                                    session.downloadError = "surcharge du tampon"
-                                    session.finished = true
-                                    TimingLog.log("dvr: surcharge · session=${session.config.id}")
-                                    return
-                                }
-                                Thread.sleep(50)
-                            }
-                            backpressureStart = 0L
-                        }
+                    while (off < n && session.active) {
                         val pos = (session.writePos % session.capacity).toInt()
                         val space = session.capacity - pos
-                        val toWrite = minOf(n - off, space)
+                        val toWrite = minOf(n - off, space).coerceAtLeast(1)
                         System.arraycopy(chunk, off, session.buffer, pos, toWrite)
                         off += toWrite
                         session.writePos += toWrite
+                        // Anneau : on conserve les octets récents ; le plus ancien
+                        // est écrasé. Le lecteur trop lent sera déclaré hors fenêtre.
+                        session.oldestOffset = (session.writePos - session.capacity).coerceAtLeast(0L)
                     }
                 }
             }
@@ -344,18 +328,15 @@ object LiveDvr {
             val method = req.method
             val port = (server?.localPort ?: 0)
 
-            // Validation de l'hôte (loopback uniquement).
             if (!validHost(req.headers, port)) {
                 writeStatus(out, 400, "Bad Request", "text/plain", close = true)
                 return
             }
-            // Méthodes autorisées.
             if (method != "GET" && method != "HEAD") {
                 writeStatus(out, 405, "Method Not Allowed", "text/plain", close = true)
                 return
             }
 
-            // Routage.
             val path = req.path.substringBefore("?")
             if (path == "/health") {
                 writeStatus(out, 200, "OK", "text/plain", close = true, body = "ok")
@@ -379,37 +360,29 @@ object LiveDvr {
                 return
             }
 
-            // Requête Range.
-            val rangeHeader = req.headers["range"]
-            var rangeStart: Long? = null
-            var rangeEnd: Long? = null
-            if (rangeHeader != null) {
-                val rm = Regex("bytes=(\\d+)-(\\d*)", RegexOption.IGNORE_CASE).find(rangeHeader.trim())
-                if (rm == null) {
-                    writeStatus(out, 400, "Bad Request", "text/plain", close = true)
-                    return
-                }
-                rangeStart = rm.groupValues[1].toLongOrNull()
-                val endStr = rm.groupValues[2]
-                if (endStr.isNotBlank()) rangeEnd = endStr.toLongOrNull()
-                if (rangeStart == null) {
-                    writeStatus(out, 416, "Range Not Satisfiable", "text/plain", close = true)
-                    return
+            // Range optionnel : on ne fabrique jamais de 206/Content-Range pour un
+            // flux Live séquentiel. On l'ignore pour le statut et on borne la
+            // position de départ sur la fenêtre valide.
+            var requestedStart: Long? = null
+            req.headers["range"]?.let { rh ->
+                val rm = Regex("bytes=(\\d+)-(\\d*)", RegexOption.IGNORE_CASE).find(rh.trim())
+                if (rm != null) {
+                    requestedStart = rm.groupValues[1].toLongOrNull()
+                    // end ignoré : flux séquentiel.
                 }
             }
 
-            // Attente de la première donnée (remplissage du retard).
+            // Attente bornée de la première donnée (remplissage du retard).
             var waited = 0L
-            if (rangeStart == null) {
-                while (session.active && !session.finished && session.writePos < session.delayBytes) {
-                    Thread.sleep(200)
-                    waited += 200
-                    if (waited > FIRST_FRAME_WAIT_MS) break
-                }
-            } else {
-                while (session.active && !session.finished && rangeStart >= session.writePos) {
-                    Thread.sleep(50)
-                    waited += 50
+            while (session.active && !session.finished && session.writePos < session.delayBytes) {
+                Thread.sleep(LIVE_WAIT_POLL_MS)
+                waited += LIVE_WAIT_POLL_MS
+                if (waited > FIRST_FRAME_WAIT_MS) break
+            }
+            if (requestedStart != null) {
+                while (session.active && !session.finished && requestedStart!! > session.writePos) {
+                    Thread.sleep(LIVE_WAIT_POLL_MS)
+                    waited += LIVE_WAIT_POLL_MS
                     if (waited > FIRST_FRAME_WAIT_MS) break
                 }
             }
@@ -422,84 +395,67 @@ object LiveDvr {
             }
 
             session.hasConsumer = true
-            val oldest = (session.writePos - session.capacity).coerceAtLeast(0L)
-            var start: Long = rangeStart ?: if (isLiveTs(session)) {
-                (session.writePos - session.delayBytes).coerceAtLeast(0L)
-            } else {
-                0L
-            }
-            if (start < oldest) start = oldest
-            if (rangeStart != null) rangeStart = start
 
+            val oldest = session.oldestOffset
+            var start: Long = requestedStart ?: (session.writePos - session.delayBytes)
+            if (start < oldest) start = oldest
+            if (start < 0) start = 0L
+            // Si la position demandée est au-delà de ce qui est disponible, on
+            // attend encore un peu ; sinon on ferme proprement (pas de 416 en
+            // boucle, pas de fabrication d'octets).
             if (start > session.writePos) {
-                val h = "HTTP/1.1 416 Range Not Satisfiable\r\n" +
-                    "Content-Type: ${session.contentType}\r\n" +
-                    "Content-Range: bytes */*\r\n" +
-                    "Connection: close\r\n\r\n"
-                out.write(h.toByteArray(Charsets.US_ASCII))
-                out.flush()
+                var w = 0L
+                while (session.active && !session.finished && start > session.writePos && w < FIRST_FRAME_WAIT_MS) {
+                    Thread.sleep(LIVE_WAIT_POLL_MS)
+                    w += LIVE_WAIT_POLL_MS
+                }
+            }
+            if (start > session.writePos) {
+                // Données non disponibles dans le délai : fermeture propre.
+                writeStatus(out, 404, "Not Found", "text/plain", close = true)
                 return
             }
+            // Validation de la fenêtre : ne jamais servir une génération écrasée.
+            if (start < session.oldestOffset) start = session.oldestOffset
 
             if (method == "HEAD") {
-                val status = if (rangeStart != null) "206 Partial Content" else "200 OK"
-                val h = "HTTP/1.1 $status\r\n" +
+                val h = "HTTP/1.1 200 OK\r\n" +
                     "Content-Type: ${session.contentType}\r\n" +
                     "Cache-Control: no-store\r\n" +
-                    "Accept-Ranges: bytes\r\n" +
                     "Connection: close\r\n\r\n"
                 out.write(h.toByteArray(Charsets.US_ASCII))
                 out.flush()
                 return
             }
 
-            val status = if (rangeStart != null) "206 Partial Content" else "200 OK"
-            val endForHeader = if (rangeEnd != null) {
-                minOf(rangeEnd, session.writePos - 1).coerceAtLeast(start)
-            } else {
-                (session.writePos - 1).coerceAtLeast(start)
-            }
-            val totalStr = if (session.sourceContentLength > 0L) session.sourceContentLength.toString() else "*"
-            val header = if (rangeStart != null) {
-                "HTTP/1.1 $status\r\n" +
-                    "Content-Type: ${session.contentType}\r\n" +
-                    "Cache-Control: no-store\r\n" +
-                    "Accept-Ranges: bytes\r\n" +
-                    "Content-Range: bytes $start-$endForHeader/$totalStr\r\n" +
-                    "Connection: close\r\n\r\n"
-            } else {
-                "HTTP/1.1 $status\r\n" +
-                    "Content-Type: ${session.contentType}\r\n" +
-                    "Cache-Control: no-store\r\n" +
-                    "Accept-Ranges: bytes\r\n" +
-                    "Connection: close\r\n\r\n"
-            }
+            // Flux Live séquentiel : 200 OK, pas de Content-Range, pas de
+            // Content-Length fixe, octets dans l'ordre de réception.
+            val header = "HTTP/1.1 200 OK\r\n" +
+                "Content-Type: ${session.contentType}\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "Connection: close\r\n\r\n"
             out.write(header.toByteArray(Charsets.US_ASCII))
             out.flush()
 
             var readPos = start
             session.consumerPos = readPos
             while (sessions[session.config.id] === session) {
-                val oldestNow = (session.writePos - session.capacity).coerceAtLeast(0L)
+                // Validation de la fenêtre avant toute lecture.
+                val oldestNow = session.oldestOffset
                 if (readPos < oldestNow) {
                     readPos = oldestNow
                     session.consumerPos = readPos
-                    TimingLog.log("dvr: lecteur rattrapé par l'anneau · saut en avant")
+                    TimingLog.log("dvr: lecteur rattrapé par l'anneau · saut en avant · session=${session.config.id}")
                 }
                 while (session.active && readPos >= session.writePos && !session.finished) {
-                    Thread.sleep(50)
+                    Thread.sleep(LIVE_WAIT_POLL_MS)
                 }
                 if (!session.active) break
-                if (session.overloaded) break
+                if (session.overloaded()) break
                 var available = (session.writePos - readPos).coerceAtLeast(0L).toInt().coerceAtMost(CHUNK)
                 if (available <= 0) {
                     if (session.finished) break
                     continue
-                }
-                if (rangeEnd != null) {
-                    val remaining = (rangeEnd - readPos + 1)
-                    if (remaining <= 0) break
-                    available = available.coerceAtMost(remaining.toInt().coerceAtMost(CHUNK))
                 }
                 val buf = session.buffer
                 var off = 0
@@ -507,6 +463,12 @@ object LiveDvr {
                 while (off < available) {
                     val idx = ((readPos + off) % session.capacity).toInt()
                     val chunkLen = minOf(available - off, session.capacity - idx)
+                    // Sécurité : ne jamais dépasser ce qui est écrit.
+                    if (readPos + off + chunkLen > session.writePos) {
+                        available = (session.writePos - (readPos + off)).toInt().coerceAtLeast(0)
+                        if (available <= 0) break
+                        continue
+                    }
                     try {
                         out.write(buf, idx, chunkLen)
                         out.flush()
@@ -521,12 +483,13 @@ object LiveDvr {
                 session.consumerPos = readPos
                 session.bytesServed += available
                 totalBytesServed += available
-                if (rangeEnd != null && readPos > rangeEnd) break
                 if (session.finished && readPos >= session.writePos) break
             }
             out.flush()
         }
     }
+
+    private fun SessionState.overloaded(): Boolean = false
 
     private fun isLiveTs(session: SessionState): Boolean =
         session.config.streamType == StreamType.LIVE_TS ||
@@ -576,12 +539,11 @@ object LiveDvr {
         val sb = StringBuilder()
         sb.append("sessions=${sessions.size}\n")
         sb.append("totalSessions=$totalSessions\n")
-        sb.append("totalOverloads=$totalOverloads\n")
         sb.append("totalBytesServed=$totalBytesServed\n")
         for ((id, s) in sessions) {
             sb.append("session.$id.writePos=${s.writePos}\n")
+            sb.append("session.$id.oldest=${s.oldestOffset}\n")
             sb.append("session.$id.finished=${s.finished}\n")
-            sb.append("session.$id.overloaded=${s.overloaded}\n")
             sb.append("session.$id.bytesServed=${s.bytesServed}\n")
         }
         return sb.toString()

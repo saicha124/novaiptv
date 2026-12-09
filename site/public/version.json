@@ -1,8 +1,8 @@
 {
-  "versionCode": 248,
-  "versionName": "2.13.150",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.150.apk",
-  "changelog": "2.13.150 : simplification du tampon local DVR (cycle de vie du serveur partagé corrigé) et garde anti-relance pendant le remplissage de 40 s.",
-  "sha256": "b3f1ee35dcdea915a8a4bc48895241ec94c3fb1d489536e3287692dea3e7f0e5",
-  "size": 7303032
+  "versionCode": 249,
+  "versionName": "2.13.151",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.151.apk",
+  "changelog": "2.13.151 : tampon local robuste selon spec (200 OK séquentiel, anneau offsets absolus, pas de 416 en attente, refus HTML), proxy réactivé pour direct non-HLS, repli direct en cas d'échec.",
+  "sha256": "8865ecac69c9b4732de15f84fe6713daec6e51a1d82c4dc48172d688d6dd8f0c",
+  "size": 7302967
 }
