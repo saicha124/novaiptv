@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.151</h1>
-     <p class="lead">versionCode 249, minSdk 21, cible Android 14. 2.13.151 : tampon local robuste (pas de 416 en attente), proxy réactivé pour le direct non-HLS.</p>
+    <h1>NovaTV 2.13.152</h1>
+     <p class="lead">versionCode 250, minSdk 21, cible Android 14. 2.13.152 : alignement TS du tampon local pour les flux live.</p>
 
-         <a class="dl" href="/NovaTV-2.13.151.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.151.apk</span><span>7 302 967 octets</span></div>
+         <a class="dl" href="/NovaTV-2.13.152.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.152.apk</span><span>7 303 163 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,15 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.151.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.152.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.152</h2>
+  <ul>
+    <li><strong>Flux live reconnus.</strong> Alignement du tampon local sur un octet de synchro TS pour que les flux live soient lus au lieu de lever <code>UnrecognizedInputFormatException</code>.</li>
+    <li><strong>Démarrage plus rapide.</strong> Les en-têtes 200 OK sont envoyés sans attendre le remplissage complet du retard.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.151</h2>
   <ul>

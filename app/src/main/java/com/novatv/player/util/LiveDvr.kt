@@ -319,6 +319,25 @@ object LiveDvr {
             h == "127.0.0.1" || h == "localhost"
     }
 
+    private fun alignTsStart(session: SessionState, start: Long, oldest: Long): Long {
+        val buf = session.buffer
+        val cap = session.capacity
+        if (cap <= 0) return start
+        // Cherche en arrière le dernier octet de synchro 0x47 sur au plus 187 octets.
+        for (i in 0..187) {
+            val pos = start - i
+            if (pos < oldest) break
+            if (buf[(pos % cap).toInt()] == 0x47.toByte()) return pos
+        }
+        // À défaut, cherche en avant.
+        for (i in 1..187) {
+            val pos = start + i
+            if (pos >= session.writePos) break
+            if (buf[(pos % cap).toInt()] == 0x47.toByte()) return pos
+        }
+        return start
+    }
+
     private fun serveClient(client: Socket) {
         client.use { c ->
             c.soTimeout = 15_000
@@ -371,21 +390,9 @@ object LiveDvr {
                     // end ignoré : flux séquentiel.
                 }
             }
-
-            // Attente bornée de la première donnée (remplissage du retard).
-            var waited = 0L
-            while (session.active && !session.finished && session.writePos < session.delayBytes) {
-                Thread.sleep(LIVE_WAIT_POLL_MS)
-                waited += LIVE_WAIT_POLL_MS
-                if (waited > FIRST_FRAME_WAIT_MS) break
-            }
-            if (requestedStart != null) {
-                while (session.active && !session.finished && requestedStart!! > session.writePos) {
-                    Thread.sleep(LIVE_WAIT_POLL_MS)
-                    waited += LIVE_WAIT_POLL_MS
-                    if (waited > FIRST_FRAME_WAIT_MS) break
-                }
-            }
+            // Pour un flux Live, une demande à partir de l'octet 0 est traitée
+            // comme un démarrage initial (le tampon est déjà en avance).
+            val initialPlay = requestedStart == null || requestedStart == 0L
 
             // Erreur amont déjà connue : propagation du statut.
             if (session.finished && session.writePos == 0L && session.downloadError != null) {
@@ -397,9 +404,15 @@ object LiveDvr {
             session.hasConsumer = true
 
             val oldest = session.oldestOffset
-            var start: Long = requestedStart ?: (session.writePos - session.delayBytes)
+            var start: Long = if (initialPlay) (session.writePos - session.delayBytes) else (requestedStart ?: 0L)
             if (start < oldest) start = oldest
             if (start < 0) start = 0L
+            // Alignement TS : on ramène le départ sur un octet de synchro 0x47
+            // pour que l'extracteur TS d'ExoPlayer reconnaisse le conteneur,
+            // uniquement pour le démarrage initial.
+            if (initialPlay && isLiveTs(session)) {
+                start = alignTsStart(session, start, oldest)
+            }
             // Si la position demandée est au-delà de ce qui est disponible, on
             // attend encore un peu ; sinon on ferme proprement (pas de 416 en
             // boucle, pas de fabrication d'octets).
@@ -443,7 +456,19 @@ object LiveDvr {
                 // Validation de la fenêtre avant toute lecture.
                 val oldestNow = session.oldestOffset
                 if (readPos < oldestNow) {
-                    readPos = oldestNow
+                    // Alignement TS sur le saut.
+                    var aligned = oldestNow
+                    if (isLiveTs(session)) {
+                        for (i in 0..187) {
+                            val pos = oldestNow + i
+                            if (pos >= session.writePos) break
+                            if (session.buffer[(pos % session.capacity).toInt()] == 0x47.toByte()) {
+                                aligned = pos
+                                break
+                            }
+                        }
+                    }
+                    readPos = aligned
                     session.consumerPos = readPos
                     TimingLog.log("dvr: lecteur rattrapé par l'anneau · saut en avant · session=${session.config.id}")
                 }
