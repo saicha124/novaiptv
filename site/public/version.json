@@ -1,8 +1,8 @@
 {
-  "versionCode": 240,
-  "versionName": "2.13.142",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.142.apk",
-  "changelog": "2.13.142 : le journal TimingLog écrit, à chaque publication, le nombre de films de chaque rangée de genre et si le repli sur les catégories du portail a servi.",
-  "sha256": "4feceacd83eef31012e6afb4c021cef67318ee591ad9d3dae4c9331fed04d5c7",
-  "size": 7284083
+  "versionCode": 241,
+  "versionName": "2.13.143",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.143.apk",
+  "changelog": "2.13.143 : après une coupure, le direct reprend au même endroit au lieu de sauter au bord du direct, avec un badge « Retard ». Ralentissement à 0,80× quand l'avance passe sous 10 s. Le soir, la définition la plus légère est choisie quand le flux en propose plusieurs.",
+  "sha256": "77ca852767b304c60de62d3f220a6317615957038c5a797b669edced796a7fbd",
+  "size": 7284914
 }

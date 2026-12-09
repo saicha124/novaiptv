@@ -60,11 +60,11 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-    <h1>NovaTV 2.13.142</h1>
-     <p class="lead">versionCode 240, minSdk 21, cible Android 14. 2.13.142 : journal des rangées de genre (nombre de films et repli portail).</p>
+    <h1>NovaTV 2.13.143</h1>
+     <p class="lead">versionCode 241, minSdk 21, cible Android 14. 2.13.143 : reprise du direct au même endroit après une coupure, avec un badge « Retard ».</p>
 
-         <a class="dl" href="/NovaTV-2.13.142.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.142.apk</span><span>7 284 083 octets</span></div>
+         <a class="dl" href="/NovaTV-2.13.143.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.143.apk</span><span>7 284 914 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -75,9 +75,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.142.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.143.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.143</h2>
+  <ul>
+    <li><strong>Reprise du direct au même endroit.</strong> Après une coupure, la lecture ne saute plus au bord du direct. Elle repart à la position perdue, donc le tampon déjà chargé reste utile. Un petit badge affiche <code>Retard : N s</code>.</li>
+    <li><strong>Fenêtre trop courte protégée.</strong> Si le flux ne garde pas assez de direct en arrière, le retard n'est pas appliqué. La lecture repart normalement et le journal l'écrit.</li>
+    <li><strong>0,80× quand l'avance est très basse.</strong> Sous 10 s d'avance, la lecture ralentit à 0,80× au lieu de 0,90× pour reconstruire la réserve plus vite.</li>
+    <li><strong>Définition la plus légère le soir.</strong> Entre 18 h et minuit, si le flux propose plusieurs définitions, la plus légère est choisie. Un flux unique n'est jamais touché.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.142</h2>
   <ul>

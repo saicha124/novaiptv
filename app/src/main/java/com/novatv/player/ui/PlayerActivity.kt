@@ -158,6 +158,10 @@ class PlayerActivity : AppCompatActivity() {
         private const val START_RESERVE_SEC = 30
         /** Sauvegarde de position VOD toutes les 15 s. */
         private const val POSITION_SAVE_MS = 15_000L
+        /** Retard maximal repris après une coupure du direct (garde le tampon). */
+        private const val LIVE_RETARD_MAX_MS = 90_000L
+        /** Marge de fenêtre exigée avant de revenir en arrière dans le direct. */
+        private const val LIVE_RETARD_MARGIN_MS = 6_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
     }
@@ -326,8 +330,8 @@ class PlayerActivity : AppCompatActivity() {
                 return
             }
             if (now - stallLastMove >= STALL_MS && !stallHold) {
-                // Reprise à la position uniquement pour les films et séries :
-                // en direct, un seek décalerait le flux et figerait la lecture.
+                // Film/série : on reprend à la position connue. Direct : le
+                // retard est noté par markLiveCut() et repris au redémarrage.
                 saveVodPosition()
                 if (directMode) pendingSeek = reconnectPosition() else pendingSeek = 0L
                 stallHold = true
@@ -343,6 +347,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private val reconnectNow = Runnable {
+        markLiveCut()
         // Reprise à la position uniquement pour les films/séries : une coupure
         // ou un lien de portail expiré ne doit pas renvoyer le film au début.
         if (directMode) {
@@ -404,6 +409,12 @@ class PlayerActivity : AppCompatActivity() {
     private var pendingSeek = 0L
     /** Position de lecture saine la plus avancée, pour ne jamais repartir de 0. */
     private var lastGoodPosition = 0L
+    /** Direct : instant de la coupure, pour reprendre au même endroit. */
+    private var liveCutAt = 0L
+    /** Retard (ms) à appliquer au prochain démarrage du direct, puis remis à zéro. */
+    private var liveResumeDelayMs = 0L
+    /** Définition la plus légère déjà choisie pour ce flux (mode soirée). */
+    private var lightTrackApplied = false
 
     /** Bascule automatique de source : 3 essais maximum par lecture. */
     private var failoverAttempts = 0
@@ -832,6 +843,11 @@ class PlayerActivity : AppCompatActivity() {
                     player?.seekTo(target)
                     updateDirectProgress()
                 }
+                // Direct : après une coupure, on revient en arrière au lieu de
+                // sauter au bord du direct (le tampon déjà chargé reste utile).
+                if (state == Player.STATE_READY && !directMode && liveResumeDelayMs > 0L) {
+                    applyLiveRetard()
+                }
                 if (state == Player.STATE_ENDED &&
                     nextUrl.isBlank() && nextCmd.isBlank()
                 ) {
@@ -927,6 +943,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (repo.store.selectSurround) selectSurroundTrack()
                 updateVideoFrameRate()
                 applyPreferredSubtitle()
+                applyEveningLightTrack(tracks)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1010,6 +1027,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun scheduleReconnect(reason: String) {
         // Un titre téléchargé se lit sans réseau : pas de relance portail.
         if (OfflineDownloads.isDownloaded(this, vodId)) return
+        markLiveCut()
         handler.removeCallbacks(reconnectHealthy)
         val store = repo.store
         if (!store.reconnectAuto || currentUrl.isBlank()) return
@@ -1077,6 +1095,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!denied || repo.store.sourceMode != Store.MODE_STALKER) return false
         if (authAttempts >= 3) return false
         authAttempts++
+        markLiveCut()
         val attempt = authAttempts
         val host = runCatching { URL(currentUrl).host }.getOrNull()
         if (directMode) pendingSeek = reconnectPosition()
@@ -1685,6 +1704,7 @@ class PlayerActivity : AppCompatActivity() {
         // 401/403/405 : le portail a déjà ses propres tentatives (lien frais).
         if (status == 401 || status == 403 || status == 405) return false
         failoverAttempts++
+        markLiveCut()
         val host = uriHost(currentUrl)
         val mode = repo.nextMediaMode(host)
         TimingLog.log(
@@ -1781,6 +1801,16 @@ class PlayerActivity : AppCompatActivity() {
                     (if (downloaded != null) " · hors-ligne" else "") +
                     " · ${streamConfigLabel()}"
             )
+            // Direct : on note le retard à reprendre (temps perdu depuis la
+            // coupure) avant de relancer, puis on remet le compteur à zéro.
+            if (!directMode && liveCutAt > 0L) {
+                liveResumeDelayMs = (System.currentTimeMillis() - liveCutAt)
+                    .coerceIn(0L, LIVE_RETARD_MAX_MS)
+                liveCutAt = 0L
+            } else {
+                liveResumeDelayMs = 0L
+            }
+            lightTrackApplied = false
             exo.setMediaItem(item)
             exo.prepare()
             exo.playWhenReady = true
@@ -1798,6 +1828,7 @@ class PlayerActivity : AppCompatActivity() {
         val denied = status == 401 || status == 403 || status == 405
         if (denied || sameUrlRetries >= 2) return false
         sameUrlRetries++
+        markLiveCut()
         binding.errorText.visibility = View.GONE
         binding.buffering.visibility = View.VISIBLE
         handler.removeCallbacks(reconnectNow)
@@ -1936,6 +1967,7 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Recrée le lecteur (nouvelles options) et reprend à la même position. */
     private fun restartPlayer() {
+        markLiveCut()
         pendingSeek = if (directMode) reconnectPosition() else 0L
         handler.removeCallbacks(reconnectNow)
         stallHold = false
@@ -1949,6 +1981,7 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Autre jeu d'en-têtes (et lien frais) pour le même flux. */
     private fun switchSource() {
+        markLiveCut()
         val host = uriHost(currentUrl)
         val mode = repo.nextMediaMode(host)
         TimingLog.log("lecture: source suivante (jeu d'en-têtes $mode) · hôte=$host")
@@ -2209,7 +2242,12 @@ class PlayerActivity : AppCompatActivity() {
         // Au lieu de geler l'image (pause), on ralentit à 0,90× pour
         // reconstruire la réserve tout en continuant à afficher : pas de
         // freeze, pas de micro-coupure, juste un léger ralenti.
-        val slowSpeed = if (repo.store.ecoMode) 1.0f else 0.90f
+        // Avance très basse (< 10 s) : 0,80× pour reconstruire plus vite.
+        val slowSpeed = when {
+            repo.store.ecoMode -> 1.0f
+            ahead < 10_000L -> 0.80f
+            else -> 0.90f
+        }
         exo.playbackParameters = PlaybackParameters(slowSpeed, 1.0f)
         binding.buffering.visibility = View.VISIBLE
         binding.preloadText.text = "Reconstitution de la réserve…"
@@ -2819,6 +2857,99 @@ class PlayerActivity : AppCompatActivity() {
                 repo.store.setVodPosition(vodId, 0L)
             position > 20_000L -> repo.store.setVodPosition(vodId, position)
         }
+    }
+
+    /**
+     * Note l'instant de la coupure du direct. Il sert à reprendre la lecture au
+     * même endroit après la relance, au lieu de sauter au bord du direct.
+     */
+    private fun markLiveCut() {
+        if (directMode) return
+        if (liveCutAt == 0L) liveCutAt = System.currentTimeMillis()
+    }
+
+    /**
+     * Direct : après une coupure, on revient en arrière de la durée perdue au
+     * lieu de sauter au bord du direct. Le tampon déjà chargé reste utile et
+     * l'image reprend là où elle s'était arrêtée. Un petit badge affiche le
+     * retard. Si la fenêtre du flux est trop courte, on ne touche à rien.
+     */
+    private fun applyLiveRetard() {
+        val exo = player ?: return
+        val delay = liveResumeDelayMs
+        liveResumeDelayMs = 0L
+        if (delay < 2_000L) return
+        if (!exo.isCurrentMediaItemSeekable) {
+            TimingLog.log(
+                "lecture: direct non déplaçable · retard de ${delay / 1000}s non appliqué"
+            )
+            return
+        }
+        // Distance entre la position courante et le bord du direct : elle
+        // mesure la fenêtre réellement disponible en arrière.
+        val offset = exo.currentLiveOffset
+        if (offset == C.TIME_UNSET || offset <= 0L) {
+            TimingLog.log(
+                "lecture: direct sans fenêtre en arrière" +
+                    " · retard de ${delay / 1000}s non appliqué · «$streamLabel»"
+            )
+            return
+        }
+        if (offset < delay + LIVE_RETARD_MARGIN_MS) {
+            TimingLog.log(
+                "lecture: fenêtre trop courte (${offset / 1000}s)" +
+                    " · retard de ${delay / 1000}s non appliqué · «$streamLabel»"
+            )
+            return
+        }
+        // Bord du direct moins le retard voulu.
+        val target = (exo.currentPosition + offset - delay).coerceAtLeast(0L)
+        exo.seekTo(target)
+        showRetardBadge(delay)
+        TimingLog.log(
+            "lecture: reprise du direct en retard de ${delay / 1000}s" +
+                " · fenêtre=${offset / 1000}s · «$streamLabel»"
+        )
+    }
+
+    /** Petit badge « Retard : N s » quand la lecture repart en arrière. */
+    private fun showRetardBadge(delayMs: Long) {
+        binding.zapBadge.text = "Retard : ${delayMs / 1000} s"
+        binding.zapBadge.visibility = View.VISIBLE
+        handler.removeCallbacks(hideZapRunnable)
+        handler.postDelayed(hideZapRunnable, 4000L)
+    }
+
+    /**
+     * Mode soirée : quand le flux propose plusieurs définitions, on garde la
+     * plus légère. Un flux unique (souvent 1080p) n'est jamais touché, sinon
+     * il ne resterait plus rien à lire.
+     */
+    private fun applyEveningLightTrack(tracks: androidx.media3.common.Tracks) {
+        if (lightTrackApplied) return
+        if (directMode) return
+        if (repo.store.ecoMode || repo.store.lowEndMode) return
+        if (!(repo.store.eveningMode || isEveningHours())) return
+        if (repo.store.videoQuality != Store.QUALITY_AUTO) return
+        val exo = player ?: return
+        val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO } ?: return
+        if (group.length < 2) return
+        val supported = (0 until group.length).filter { group.isTrackSupported(it) }
+        if (supported.size < 2) return
+        val withBitrate = supported.filter { group.getTrackFormat(it).bitrate > 0 }
+        val pool = if (withBitrate.isNotEmpty()) withBitrate else supported
+        val best = pool.minByOrNull { group.getTrackFormat(it).bitrate } ?: return
+        lightTrackApplied = true
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, best))
+            .build()
+        val format = group.getTrackFormat(best)
+        TimingLog.log(
+            "lecture: soirée · définition la plus légère choisie" +
+                (if (format.width > 0) " (${format.width}×${format.height})" else "") +
+                (if (format.bitrate > 0) " · ${format.bitrate / 1000} kb/s" else "") +
+                " · «$streamLabel»"
+        )
     }
 
     /** Heures chargées : 18 h à minuit (inclus 18, exclus 00). */
