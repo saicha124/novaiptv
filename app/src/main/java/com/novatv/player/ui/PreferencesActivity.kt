@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.offline.Download
 import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.Doh
 import com.novatv.player.util.OfflineDownloads
+import com.novatv.player.util.TimingLog
 import com.novatv.player.util.Updater
 import com.novatv.player.util.VodCache
 import kotlinx.coroutines.Dispatchers
@@ -218,6 +219,21 @@ class PreferencesActivity : AppCompatActivity() {
                 store.autoFrameRate = on
                 toast("Appliqué à la lecture en cours et aux suivantes")
             }
+        }
+        switchRow(
+            "🕒",
+            "Retard de 40 s au départ",
+            "Direct 40 s en arrière, films avec 40 s d'avance",
+            store.startRetard
+        ) { on ->
+            store.startRetard = on
+            TimingLog.log(
+                "réglage: retard de 40 s au départ " + (if (on) "activé" else "coupé")
+            )
+            toast(
+                if (on) "Retard de 40 s actif à la prochaine lecture"
+                else "Départ au bord du direct, sans attente"
+            )
         }
         switchRow("🌙", "Mode soirée (0,90×)", "Absorbe les micro-coupures du direct", store.eveningMode) {
             store.eveningMode = it

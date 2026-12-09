@@ -1173,6 +1173,14 @@ class Store(context: Context) {
         get() = str("livePriority", "stable")
         set(value) = putStr("livePriority", if (value == "low") "low" else "stable")
 
+    /**
+     * Retard de 40 s au départ : le direct démarre 40 s en arrière du bord et un
+     * film charge 40 s d'avance avant la première image. Actif par défaut.
+     */
+    var startRetard: Boolean
+        get() = bool("startRetard", true)
+        set(value) = putBool("startRetard", value)
+
     /** Mode soirée : lecture à 0,90× pour absorber les micro-coupures. */
     var eveningMode: Boolean
         get() = bool("eveningMode", false)

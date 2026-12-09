@@ -1824,14 +1824,21 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 liveResumeDelayMs = 0L
             }
-            // Direct : à chaque départ, on garde 40 s de retard.
-            liveRetardPending = !directMode
+            // Direct : à chaque départ, on garde 40 s de retard (réglage actif).
+            // Un retard de coupure reste appliqué même si le réglage est coupé.
+            val startRetard = repo.store.startRetard
+            liveRetardPending = !directMode && (startRetard || liveResumeDelayMs > 0L)
             retardMeasurePending = false
             // Film/série : au tout début, on charge 40 s d'avance avant de
             // montrer l'image. Cette avance absorbe les coupures du serveur.
             val nearStart = exo.currentPosition < 10_000L
-            startLeadHold = directMode && nearStart && downloaded == null &&
-                liveResumeDelayMs == 0L
+            startLeadHold = startRetard && directMode && nearStart &&
+                downloaded == null && liveResumeDelayMs == 0L
+            TimingLog.log(
+                "lecture: retard de 40 s au départ " +
+                    (if (startRetard) "actif" else "coupé par le réglage") +
+                    " · «$streamLabel»"
+            )
             startLeadSince = if (startLeadHold) System.currentTimeMillis() else 0L
             lightTrackApplied = false
             exo.setMediaItem(item)
@@ -2910,9 +2917,10 @@ class PlayerActivity : AppCompatActivity() {
         liveRetardPending = false
         val delay = liveResumeDelayMs
         liveResumeDelayMs = 0L
-        // Au moins 40 s de retard, même sans coupure. Une coupure plus longue
-        // garde sa durée.
-        val want = maxOf(delay, LIVE_START_RETARD_MS)
+        // Au moins 40 s de retard quand le réglage est actif. Une coupure plus
+        // longue garde sa durée.
+        val want = maxOf(delay, if (repo.store.startRetard) LIVE_START_RETARD_MS else 0L)
+        if (want < 2_000L) return
         if (!exo.isCurrentMediaItemSeekable) {
             TimingLog.log(
                 "lecture: direct non déplaçable · retard de ${want / 1000}s non appliqué" +
