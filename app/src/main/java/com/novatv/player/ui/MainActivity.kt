@@ -71,6 +71,8 @@ class MainActivity : AppCompatActivity() {
         const val MIN_RAIL_CARDS = 3
         /** Nombre de titres du « Top 100 du moment ». */
         const val TOP_LIMIT = 100
+        /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
+        const val GENRE_FILL = 20
         /** Rails de l'accueil, dans l'ordre d'affichage, pour la personnalisation. */
         val HOME_RAILS = listOf(
             "resume" to "Reprendre la lecture",
@@ -2496,25 +2498,33 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Rail d'un genre : 20 films du catalogue qui portent ce genre dans leur nom
-     * ou leur catégorie, retirés au hasard toutes les 15 minutes.
+     * ou leur catégorie, retirés au hasard toutes les 15 minutes. Si le catalogue
+     * en cache ne donne pas assez de titres, les catégories du portail servent de
+     * source de secours (voir [fillGenresFromPortal]).
      */
     private inner class GenreRail(
         val railId: String,
         private val label: String,
         private val keywords: List<String>
     ) {
-        /** Les 20 films du genre, tirés au hasard pour le quart d'heure courant. */
-        fun items(pool: List<VodItem>): List<VodItem> {
+        /** Vrai si un titre ou un nom de catégorie du portail parle de ce genre. */
+        fun matches(text: String): Boolean {
+            val lower = text.lowercase()
+            return keywords.any { lower.contains(it) }
+        }
+
+        /** 20 films mélangés, stables pendant le quart d'heure courant. */
+        fun pick(pool: List<VodItem>): List<VodItem> {
             val slot = System.currentTimeMillis() / RAIL_SLOT_MS
             return frenchFilms(pool.filter { it.kind == VodItem.KIND_MOVIE })
-                .filter { item ->
-                    val text = "${item.name.orEmpty()} ${item.category.orEmpty()}".lowercase()
-                    keywords.any { text.contains(it) }
-                }
                 .distinctBy { it.name.orEmpty().trim().lowercase() }
                 .shuffled(java.util.Random(slot))
                 .take(20)
         }
+
+        /** Films du genre trouvés dans le pool donné (aperçu ou cache complet). */
+        fun items(pool: List<VodItem>): List<VodItem> =
+            pick(pool.filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") })
 
         /** [ready] vient du cache complet ; sinon on cherche dans l'aperçu. */
         fun section(preview: List<VodItem>, ready: List<VodItem> = emptyList()): HomeSection? {
@@ -2566,9 +2576,48 @@ class MainActivity : AppCompatActivity() {
             heavyGenres.clear()
             heavyGenres.putAll(computed.genres)
             heavyKey = key
-            // Republication unique : la clé est déjà à jour, pas de relance.
+            // Première republication : le cache local est déjà affichable.
             publishHome(homeMovies, homeSeries)
+            // Puis, seulement si une rangée de genre reste courte, le portail
+            // complète : ses catégories « Action », « Comédie »… sont chargées
+            // une par une, en arrière-plan, sans bloquer l'accueil.
+            fillGenresFromPortal(computed.genres)
         }
+    }
+
+    /**
+     * Complète les rails de genre avec les catégories du portail (Stalker).
+     * Le portail nomme souvent ses catégories comme le genre (« Action »,
+     * « Comédie », « Thriller ») alors que les titres, eux, ne portent ni le
+     * genre dans leur nom ni dans leur catégorie enregistrée. On charge un petit
+     * nombre de ces catégories, on garde les films, et on republie une fois.
+     */
+    private suspend fun fillGenresFromPortal(local: Map<String, List<VodItem>>) {
+        val sparse = genreRails.filter { (local[it.railId]?.size ?: 0) < GENRE_FILL }
+        if (sparse.isEmpty()) return
+        val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
+            .getOrDefault(emptyList())
+            .filter { it.id != "*" && it.name.isNotBlank() }
+        if (categories.isEmpty()) return
+        val filled = HashMap<String, List<VodItem>>()
+        sparse.forEach { rail ->
+            val matched = categories.filter { rail.matches(it.name) }
+            if (matched.isEmpty()) return@forEach
+            val pool = ArrayList<VodItem>()
+            local[rail.railId]?.let { pool.addAll(it) }
+            for (category in matched.take(2)) {
+                if (isFinishing || isDestroyed) return
+                val items = runCatching { repo.moviesOfCategory(category) }
+                    .getOrDefault(emptyList())
+                pool.addAll(items.filter { rail.matches("${it.name.orEmpty()} ${it.category.orEmpty()}") })
+                if (pool.distinctBy { it.id }.size >= GENRE_FILL) break
+            }
+            val picked = rail.pick(pool)
+            if (picked.size > (local[rail.railId]?.size ?: 0)) filled[rail.railId] = picked
+        }
+        if (filled.isEmpty() || isFinishing || isDestroyed) return
+        heavyGenres.putAll(filled)
+        publishHome(homeMovies, homeSeries)
     }
 
     // ---------- Rail « par catégorie » commun aux films et aux séries ----------
