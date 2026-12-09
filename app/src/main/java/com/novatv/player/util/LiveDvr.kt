@@ -394,6 +394,21 @@ object LiveDvr {
             // comme un démarrage initial (le tampon est déjà en avance).
             val initialPlay = requestedStart == null || requestedStart == 0L
 
+            // Attente bornée : on laisse le tampon se remplir ~40 s (temps réel)
+            // avant de servir, pour que le retard de 40 s s'applique réellement
+            // sur le live, quel que soit le débit. Uniquement au démarrage initial.
+            if (initialPlay) {
+                val targetElapsed = 40_000L
+                var waited = 0L
+                while (session.active && !session.finished &&
+                    (System.currentTimeMillis() - session.config.createdAt) < targetElapsed &&
+                    waited < FIRST_FRAME_WAIT_MS
+                ) {
+                    Thread.sleep(LIVE_WAIT_POLL_MS)
+                    waited += LIVE_WAIT_POLL_MS
+                }
+            }
+
             // Erreur amont déjà connue : propagation du statut.
             if (session.finished && session.writePos == 0L && session.downloadError != null) {
                 val code = if (session.upstreamStatus in 400..599) session.upstreamStatus else 502
@@ -404,7 +419,16 @@ object LiveDvr {
             session.hasConsumer = true
 
             val oldest = session.oldestOffset
-            var start: Long = if (initialPlay) (session.writePos - session.delayBytes) else (requestedStart ?: 0L)
+            var start: Long = if (initialPlay) {
+                val elapsed = (System.currentTimeMillis() - session.config.createdAt).coerceAtLeast(1L)
+                // Retard ~40 s : on conserve 40 s de flux en tampon.
+                val delayBytes = if (elapsed >= 40_000L) {
+                    (session.writePos * 40_000L / elapsed).coerceAtLeast(0L)
+                } else {
+                    session.writePos // pas assez de données : tout le tampon = retard max
+                }
+                session.writePos - delayBytes
+            } else (requestedStart ?: 0L)
             if (start < oldest) start = oldest
             if (start < 0) start = 0L
             // Alignement TS : on ramène le départ sur un octet de synchro 0x47

@@ -1,8 +1,8 @@
 {
-  "versionCode": 250,
-  "versionName": "2.13.152",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.152.apk",
-  "changelog": "2.13.152 : alignement TS du tampon local (octet de synchro 0x47) pour que les flux live soient reconnus par ExoPlayer, envoi immédiat des en-têtes 200 OK, alignement conservé lors des rattrapages par l'anneau.",
-  "sha256": "cc55b04a6e6a0c6faa686346655c2842945d8e48bba2f36bb5e8ee534679eebc",
-  "size": 7303163
+  "versionCode": 251,
+  "versionName": "2.13.153",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.153.apk",
+  "changelog": "2.13.153 : retard de 40 s réellement appliqué sur le live (attente ~40 s de flux + calcul du retard en temps), alignement TS conservé.",
+  "sha256": "19ae229b053f15ffe43f5101281f9eeeb44957966f06d22a06841e6820af0d39",
+  "size": 7303112
 }
