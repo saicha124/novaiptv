@@ -1876,16 +1876,16 @@ class PlayerActivity : AppCompatActivity() {
                 dvrSourceUrl = url
                 dvrLocalUrl = local
                 dvrBufferingStart = System.currentTimeMillis()
-                // Image figée pendant le préchargement : on tente d'abord le
-                // premier plan décodé du flux (capture), sinon le logo de la chaîne.
+                // Image figée pendant le préchargement : logo immédiat, puis
+                // premier plan décodé du flux (capture) si possible.
                 binding.bufferingImage.visibility = View.VISIBLE
-                binding.bufferingImage.load(current?.logo?.takeIf { it.isNotBlank() }) {
-                    placeholder(R.drawable.bg_logo)
-                    error(R.drawable.bg_logo)
-                }
+                binding.bufferingImage.setImageResource(R.drawable.bg_logo)
                 lifecycleScope.launch {
+                    // Laisser le tampon local accumuler quelques données.
+                    kotlinx.coroutines.delay(2000L)
+                    val src = dvrLocalUrl.ifBlank { url }
                     val bmp = withTimeoutOrNull(8000L) {
-                        withContext(Dispatchers.IO) { extractFirstFrame(url) }
+                        withContext(Dispatchers.IO) { extractFirstFrame(src) }
                     }
                     if (bmp != null && !isFinishing && !isDestroyed) {
                         binding.bufferingImage.setImageBitmap(bmp)
@@ -1961,10 +1961,7 @@ class PlayerActivity : AppCompatActivity() {
                 binding.buffering.visibility = View.VISIBLE
                 // Image figée pendant l'attente de départ (premier plan du flux).
                 binding.bufferingImage.visibility = View.VISIBLE
-                binding.bufferingImage.load(current?.logo?.takeIf { it.isNotBlank() }) {
-                    placeholder(R.drawable.bg_logo)
-                    error(R.drawable.bg_logo)
-                }
+                binding.bufferingImage.setImageResource(R.drawable.bg_logo)
                 lifecycleScope.launch {
                     val bmp = withTimeoutOrNull(8000L) {
                         withContext(Dispatchers.IO) { extractFirstFrame(url) }
@@ -2317,6 +2314,14 @@ class PlayerActivity : AppCompatActivity() {
             binding.bufferingImage.visibility = View.VISIBLE
             binding.preloadBar.visibility = View.GONE
             binding.preloadText.text = "Préchargement du direct : $remaining s restants"
+            return
+        }
+        // Après la fin de l'attente de départ, on cache la barre si le film
+        // est prêt, pour ne pas laisser un « Préchargement » fantôme.
+        if (!startLeadHold && exo.playbackState == Player.STATE_READY) {
+            binding.buffering.visibility = View.GONE
+            binding.bufferingImage.visibility = View.GONE
+            binding.preloadBar.visibility = View.GONE
             return
         }
         // Attente de départ d'un film : la barre suit les 40 s réellement
@@ -3150,7 +3155,12 @@ class PlayerActivity : AppCompatActivity() {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(url, emptyMap())
+            // Essai 1 : image clé la plus proche de 0.
             retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                // Essai 2 : image clé à 1 s si la première est vide.
+                ?: retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                // Essai 3 : toute image la plus proche de 0.
+                ?: retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST)
         } catch (e: Exception) {
             null
         } finally {
@@ -3176,8 +3186,10 @@ class PlayerActivity : AppCompatActivity() {
         }
         startLeadHold = false
         exo.playWhenReady = true
+        runCatching { exo.play() }
         if (exo.playbackState == Player.STATE_READY) {
             binding.buffering.visibility = View.GONE
+            binding.bufferingImage.visibility = View.GONE
         }
         TimingLog.log(
             "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
