@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.161</h1>
-     <p class="lead">versionCode 259, minSdk 21, cible Android 14. 2.13.161 : cache des films sur clé USB avec repli interne, reprise automatique espacée après une coupure, position sauvegardée toutes les 8 s.</p>
-         <a class="dl" href="/NovaTV-2.13.161.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.161.apk</span><span>7 305 936 octets</span></div>
+        <h1>NovaTV 2.13.162</h1>
+     <p class="lead">versionCode 260, minSdk 21, cible Android 14. 2.13.162 : le tampon local du direct se reconnecte seul au serveur, ne coupe plus le flux et tient le retard de 40 s même quand le serveur envoie des rafales.</p>
+         <a class="dl" href="/NovaTV-2.13.162.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.162.apk</span><span>7 309 683 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,9 +74,18 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.161.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.162.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.162</h2>
+  <ul>
+    <li><strong>Plus de coupure du direct.</strong> Le tampon local rouvre lui-même la connexion au serveur. Il essaie après 1, 2, 4, 8 s, puis toutes les 20 s. Il ne rend plus la main au lecteur : celui-ci attend et repart seul.</li>
+    <li><strong>Serveur muet détecté.</strong> Si le serveur garde la connexion ouverte sans envoyer d'octet pendant 20 s, le tampon local reconnecte au lieu d'attendre sans fin. C'était la coupure du soir.</li>
+    <li><strong>Retard de 40 s stable.</strong> Le retard est mesuré en secondes. Une rafale du serveur ne réduit plus le retard.</li>
+    <li><strong>Tampon sur disque.</strong> Le tampon vit dans un fichier et non plus en mémoire : plus de ralentissement dû à la mémoire, et plus d'échec d'allocation sur la Mi Box S.</li>
+    <li><strong>Reprise propre après coupure.</strong> Le lecteur repart sur un paquet TS complet, et une relance ne recule plus dans le flux.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.161</h2>
   <ul>

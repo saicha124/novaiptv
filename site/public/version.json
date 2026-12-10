@@ -1,8 +1,8 @@
 {
-  "versionCode": 259,
-  "versionName": "2.13.161",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.161.apk",
-  "changelog": "2.13.161 : cache des films sur clé USB avec repli sur le stockage interne ; reprise automatique toutes les 20 s après une coupure au lieu d'abandonner ; erreur 416 corrigée par effacement de la copie en cache ; position sauvegardée toutes les 8 s.",
-  "sha256": "5b0144ed5232ee24c321ce36e35c9eb4ce6d3669c71d1df0046c9a67b8e3f3b2",
-  "size": 7305936
+  "versionCode": 260,
+  "versionName": "2.13.162",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.162.apk",
+  "changelog": "2.13.162 : le tampon local du direct se reconnecte seul au serveur (1, 2, 4, 8 s puis toutes les 20 s), garde la réponse ouverte pendant la coupure, détecte un serveur muet après 20 s, tient le retard de 40 s même en cas de rafale, et écrit son tampon sur disque au lieu de la mémoire.",
+  "sha256": "8709361477cce0a5fec98bfc58024c5314474fc9ddfb549d6b2888e3a7003229",
+  "size": 7309683
 }

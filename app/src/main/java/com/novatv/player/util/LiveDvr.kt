@@ -5,26 +5,49 @@ import com.novatv.player.App
 
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
+import java.io.File
+import java.io.IOException
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Request
 import kotlin.concurrent.thread
 
+/**
+ * Proxy local du direct.
+ *
+ * Un seul téléchargement amont alimente un anneau sur disque. Le lecteur lit
+ * ce tampon avec un retard constant. Le proxy ne rend jamais la main au
+ * lecteur quand le serveur coupe : il rouvre lui-même la connexion amont et
+ * garde la réponse ouverte. Le lecteur voit donc un simple buffering au lieu
+ * d'une fin de flux ou d'une « Lecture impossible ».
+ */
 @androidx.media3.common.util.UnstableApi
 object LiveDvr {
 
     const val BYTES_PER_SEC = 1_100_000L
-    private const val MARGIN_SEC = 60L
+    private const val MARGIN_SEC = 30L
     private const val CHUNK = 64 * 1024
     private const val FIRST_FRAME_WAIT_MS = 60_000L
+    /** Sans octet reçu pendant ce délai, l'amont est considéré muet. */
+    private const val UPSTREAM_READ_TIMEOUT_S = 20L
     private const val MAX_HEADER_LINES = 256
     private const val MAX_REQUEST_LINE = 8192
-    private const val LIVE_WAIT_POLL_MS = 50L
+    private const val POLL_MS = 250L
+    /** Repères offset -> heure, pour un retard mesuré en secondes. */
+    private const val ANCHOR_COUNT = 2048
+    private const val ANCHOR_STEP_MS = 200L
+    private const val MAX_RECONNECT_DELAY_MS = 20_000L
+    /** Au-delà, sans le moindre octet reçu, on rend l'erreur au lecteur. */
+    private const val MAX_ATTEMPTS_NO_DATA = 5
 
     // ---------- Session ----------
 
@@ -33,7 +56,6 @@ object LiveDvr {
     data class SessionConfig(
         val id: String,
         val upstreamUrl: String,
-        val headers: Map<String, String>,
         val streamType: StreamType,
         val delaySec: Int,
         val createdAt: Long = System.currentTimeMillis()
@@ -41,8 +63,10 @@ object LiveDvr {
 
     private data class SessionState(
         val config: SessionConfig,
-        @Volatile var buffer: ByteArray,
-        @Volatile var capacity: Int,
+        val file: File,
+        val raf: RandomAccessFile,
+        val channel: FileChannel,
+        val capacity: Long,
         @Volatile var writePos: Long = 0L,
         @Volatile var oldestOffset: Long = 0L,
         @Volatile var finished: Boolean = false,
@@ -52,12 +76,24 @@ object LiveDvr {
         @Volatile var contentType: String = "video/mp2t",
         @Volatile var sourceContentLength: Long = -1L,
         @Volatile var consumerPos: Long = 0L,
-        @Volatile var hasConsumer: Boolean = false,
         @Volatile var bytesServed: Long = 0L,
         @Volatile var writerThread: Thread? = null,
         @Volatile var currentCall: Call? = null,
-        @Volatile var active: Boolean = true
-    )
+        @Volatile var active: Boolean = true,
+        @Volatile var reconnects: Int = 0,
+        @Volatile var lastWriteAt: Long = 0L,
+        @Volatile var discontinuityAt: Long = -1L,
+        @Volatile var rateWindowStart: Long = System.currentTimeMillis(),
+        @Volatile var rateWindowBytes: Long = 0L,
+        @Volatile var rateBytesPerSec: Long = 0L
+    ) {
+        val signal = Object()
+        val anchorOffsets = LongArray(ANCHOR_COUNT) { -1L }
+        val anchorTimes = LongArray(ANCHOR_COUNT)
+        @Volatile var anchorIndex = 0
+        @Volatile var anchorFilled = 0
+        @Volatile var lastAnchorAt = 0L
+    }
 
     private val sessions = ConcurrentHashMap<String, SessionState>()
 
@@ -76,6 +112,8 @@ object LiveDvr {
     private var totalSessions = 0
     @Volatile
     private var totalBytesServed = 0L
+    @Volatile
+    private var totalReconnects = 0
 
     val isActive: Boolean get() = running
     val writePosBytes: Long get() = sessions[currentSessionId]?.writePos ?: 0L
@@ -89,51 +127,51 @@ object LiveDvr {
         val repo = (context.applicationContext as? App)?.repo ?: return ""
         val client = repo.mediaClient()
         val delay = delaySec.coerceIn(30, 300)
-        val lowEnd = repo.store.let { it.lowEndMode || it.ecoMode }
-        val divisor = if (lowEnd) 4L else 3L
         val delayBytes = delay * BYTES_PER_SEC
-        val wantedCapacity = (delay + MARGIN_SEC) * BYTES_PER_SEC
-        val heapBudget = (Runtime.getRuntime().maxMemory() / divisor)
-            .coerceAtLeast(delayBytes)
-        val boundedCapacity = minOf(wantedCapacity, heapBudget)
-            .coerceAtLeast(delayBytes)
-        var cap = boundedCapacity
-        var buf: ByteArray? = null
-        var lastCap = -1L
-        while (cap >= delayBytes && cap != lastCap) {
-            lastCap = cap
-            try {
-                buf = ByteArray(cap.toInt())
-                break
-            } catch (e: OutOfMemoryError) {
-                TimingLog.log("dvr: OOM à ${cap / (1024 * 1024)} Mo · réduction")
-                cap = (cap * 3 / 4).coerceAtLeast(delayBytes)
-            }
+        val wanted = (delay + MARGIN_SEC) * BYTES_PER_SEC
+
+        val dir = cacheDir(context)
+        if (dir == null) {
+            TimingLog.log("dvr: aucun dossier de cache disponible")
+            return ""
         }
-        if (buf == null) {
-            try {
-                buf = ByteArray(delayBytes.toInt())
-                cap = delayBytes
-            } catch (e: OutOfMemoryError) {
-                TimingLog.log("dvr: impossible d'allouer le tampon · ${e.message}")
-                return ""
-            }
+        val freeSpace = runCatching { dir.usableSpace }.getOrDefault(0L)
+        // On garde 200 Mo libres : le cache VOD et l'enregistrement partagent
+        // le même volume.
+        val capacity = if (freeSpace > 0L) {
+            minOf(wanted, (freeSpace - 200L * 1024 * 1024).coerceAtLeast(delayBytes))
+        } else wanted
+        if (capacity < delayBytes) {
+            TimingLog.log("dvr: espace insuffisant · ${freeSpace / (1024 * 1024)} Mo libres")
+            return ""
         }
-        val nonNullBuf = buf
 
         val id = UUID.randomUUID().toString()
+        val file = File(dir, "session-$id.ring")
+        val raf: RandomAccessFile
+        try {
+            raf = RandomAccessFile(file, "rw")
+            raf.setLength(capacity)
+        } catch (e: Exception) {
+            TimingLog.log("dvr: impossible de créer le tampon · ${e.message}")
+            runCatching { file.delete() }
+            return ""
+        }
+
         val session = SessionState(
             config = SessionConfig(
                 id = id,
                 upstreamUrl = sourceUrl,
-                headers = emptyMap(),
                 streamType = StreamType.LIVE_TS,
                 delaySec = delay
             ),
-            buffer = nonNullBuf,
-            capacity = cap.toInt(),
+            file = file,
+            raf = raf,
+            channel = raf.channel,
+            capacity = capacity,
             delayBytes = delayBytes
         )
+        addAnchor(session, 0L, session.config.createdAt)
         sessions[id] = session
         currentSessionId = id
         totalSessions++
@@ -144,6 +182,7 @@ object LiveDvr {
             try {
                 s.bind(InetSocketAddress("127.0.0.1", 0))
             } catch (e: Exception) {
+                closeSession(session)
                 sessions.remove(id)
                 currentSessionId = null
                 runCatching { s.close() }
@@ -165,7 +204,8 @@ object LiveDvr {
         }
 
         TimingLog.log(
-            "dvr: démarré · session=$id · retard=${delay}s · tampon=${cap / (1024 * 1024)} Mo · url=http://127.0.0.1:$port/session/$id/media"
+            "dvr: démarré · session=$id · retard=${delay}s · tampon=${capacity / (1024 * 1024)} Mo" +
+                " · disque · url=http://127.0.0.1:$port/session/$id/media"
         )
         return "http://127.0.0.1:$port/session/$id/media"
     }
@@ -176,12 +216,15 @@ object LiveDvr {
             val s = sessions.remove(id)
             if (s != null) {
                 s.active = false
+                fireSignal(s)
                 runCatching { s.currentCall?.cancel() }
                 runCatching { s.writerThread?.interrupt() }
                 runCatching { s.writerThread?.join(2000) }
                 TimingLog.log(
-                    "dvr: arrêt · session=$id · servi=${s.bytesServed / (1024 * 1024)} Mo"
+                    "dvr: arrêt · session=$id · servi=${s.bytesServed / (1024 * 1024)} Mo" +
+                        " · reconnexions=${s.reconnects}"
                 )
+                closeSession(s)
             }
         }
         currentSessionId = null
@@ -202,71 +245,244 @@ object LiveDvr {
         return lower.contains(".m3u8") || lower.contains("m3u8")
     }
 
+    // ---------- Disque ----------
+
+    private fun cacheDir(context: Context): File? {
+        val base = runCatching { context.cacheDir }.getOrNull() ?: return null
+        val dir = File(base, "dvr")
+        if (!dir.exists() && !dir.mkdirs()) return null
+        // Nettoyage des tampons d'une session précédente tuée par le système.
+        runCatching {
+            dir.listFiles()?.forEach { f ->
+                if (!sessions.values.any { it.file.absolutePath == f.absolutePath }) {
+                    f.delete()
+                }
+            }
+        }
+        return dir
+    }
+
+    private fun closeSession(session: SessionState) {
+        runCatching { session.channel.close() }
+        runCatching { session.raf.close() }
+        runCatching { session.file.delete() }
+    }
+
+    private fun addAnchor(session: SessionState, offset: Long, at: Long) {
+        synchronized(session.signal) {
+            val i = session.anchorIndex
+            session.anchorOffsets[i] = offset
+            session.anchorTimes[i] = at
+            session.anchorIndex = (i + 1) % ANCHOR_COUNT
+            if (session.anchorFilled < ANCHOR_COUNT) session.anchorFilled++
+            session.lastAnchorAt = at
+        }
+    }
+
+    /**
+     * Position de l'anneau atteinte à l'instant [t]. -1 si cette date est
+     * encore dans le futur (pas assez de données). C'est cette mesure, en
+     * secondes, qui tient le retard : une rafale du serveur ne le réduit pas.
+     */
+    private fun limitAt(session: SessionState, t: Long): Long {
+        val filled = session.anchorFilled
+        if (filled == 0) return -1L
+        val startIdx = ((session.anchorIndex - filled) % ANCHOR_COUNT + ANCHOR_COUNT) % ANCHOR_COUNT
+        for (k in 0 until filled) {
+            val i = (startIdx + k) % ANCHOR_COUNT
+            if (session.anchorTimes[i] >= t) return session.anchorOffsets[i]
+        }
+        return -1L
+    }
+
+    private fun waitSignal(session: SessionState, ms: Long) {
+        runCatching {
+            synchronized(session.signal) { session.signal.wait(ms) }
+        }
+    }
+
+    private fun fireSignal(session: SessionState) {
+        runCatching {
+            synchronized(session.signal) { session.signal.notifyAll() }
+        }
+    }
+
+    private fun ringWrite(session: SessionState, buf: ByteArray, off: Int, len: Int) {
+        var remaining = len
+        var srcOff = off
+        while (remaining > 0) {
+            val pos = session.writePos % session.capacity
+            val space = (session.capacity - pos).toInt()
+            val n = minOf(remaining, space)
+            val bb = ByteBuffer.wrap(buf, srcOff, n)
+            var written = 0
+            while (bb.hasRemaining()) {
+                val w = session.channel.write(bb, pos + written)
+                if (w <= 0) throw IOException("écriture nulle")
+                written += w
+            }
+            srcOff += n
+            remaining -= n
+            session.writePos += n
+        }
+        session.oldestOffset = (session.writePos - session.capacity).coerceAtLeast(0L)
+    }
+
+    private fun ringRead(session: SessionState, dst: ByteArray, dstOff: Int, len: Int, start: Long): Int {
+        var remaining = len
+        var readPos = start
+        var out = dstOff
+        while (remaining > 0) {
+            val pos = readPos % session.capacity
+            val span = (session.capacity - pos).toInt()
+            val n = minOf(remaining, span)
+            val bb = ByteBuffer.wrap(dst, out, n)
+            var got = 0
+            while (bb.hasRemaining()) {
+                val r = session.channel.read(bb, pos + got)
+                if (r <= 0) break
+                got += r
+            }
+            if (got <= 0) break
+            readPos += got
+            out += got
+            remaining -= got
+            if (got < n) break
+        }
+        return dstOff.let { out - it }
+    }
+
     // ---------- Écriture amont ----------
 
+    /** Erreurs pour lesquelles réessayer ne sert à rien. */
+    private fun definitive(code: Int): Boolean =
+        code in 400..499 && code != 408 && code != 429 && code != 401 && code != 403
+
+    private fun backoffMs(attempt: Int): Long {
+        val ms = when (attempt) {
+            1 -> 1_000L
+            2 -> 2_000L
+            3 -> 4_000L
+            4 -> 8_000L
+            else -> MAX_RECONNECT_DELAY_MS
+        }
+        return ms.coerceAtMost(MAX_RECONNECT_DELAY_MS)
+    }
+
     private fun writerLoop(client: okhttp3.OkHttpClient, session: SessionState) {
-        try {
+        // Délai de lecture : un serveur muet (socket ouverte, aucun octet) doit
+        // être détecté, sinon le proxy attend indéfiniment.
+        val dvrClient = client.newBuilder()
+            .readTimeout(UPSTREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
+            .build()
+        var attempt = 0
+        var everBytes = false
+        var fatal = false
+
+        while (session.active) {
             val request = Request.Builder().url(session.config.upstreamUrl).build()
-            val call = client.newCall(request)
-            session.currentCall = call
-            call.execute().use { response ->
-                session.upstreamStatus = response.code
-                if (!response.isSuccessful) {
-                    session.downloadError = "HTTP ${response.code}"
-                    session.finished = true
-                    return
-                }
-                response.body?.contentType()?.toString()?.let { ct ->
-                    if (ct.isNotBlank()) session.contentType = ct
-                }
-                // Refus d'une page HTML à la place du flux.
-                if (session.contentType.contains("text/html", ignoreCase = true)) {
-                    session.downloadError = "HTML au lieu du flux"
-                    session.finished = true
-                    TimingLog.log("dvr: réponse HTML au lieu du flux · session=${session.config.id}")
-                    return
-                }
-                session.sourceContentLength = response.body?.contentLength() ?: -1L
-                val input = response.body?.byteStream() ?: run {
-                    session.downloadError = "corps vide"
-                    session.finished = true
-                    return
-                }
-                val chunk = ByteArray(CHUNK)
-                while (session.active && sessions.containsValue(session)) {
-                    val n = input.read(chunk)
-                    if (n < 0) {
-                        session.finished = true
-                        break
+            var gotBytes = false
+            try {
+                val call = dvrClient.newCall(request)
+                session.currentCall = call
+                call.execute().use { response ->
+                    session.upstreamStatus = response.code
+                    if (!response.isSuccessful) {
+                        val msg = "HTTP ${response.code}"
+                        if (definitive(response.code)) {
+                            session.downloadError = msg
+                            fatal = true
+                            TimingLog.log("dvr: erreur définitive · $msg · session=${session.config.id}")
+                            return@use
+                        }
+                        throw IOException(msg)
                     }
-                    if (n == 0) continue
-                    var off = 0
-                    while (off < n && session.active) {
-                        val pos = (session.writePos % session.capacity).toInt()
-                        val space = session.capacity - pos
-                        val toWrite = minOf(n - off, space).coerceAtLeast(1)
-                        System.arraycopy(chunk, off, session.buffer, pos, toWrite)
-                        off += toWrite
-                        session.writePos += toWrite
-                        // Anneau : on conserve les octets récents ; le plus ancien
-                        // est écrasé. Le lecteur trop lent sera déclaré hors fenêtre.
-                        session.oldestOffset = (session.writePos - session.capacity).coerceAtLeast(0L)
+                    response.body?.contentType()?.toString()?.let { ct ->
+                        if (ct.isNotBlank()) session.contentType = ct
+                    }
+                    if (session.contentType.contains("text/html", ignoreCase = true)) {
+                        session.downloadError = "HTML au lieu du flux"
+                        fatal = true
+                        TimingLog.log("dvr: réponse HTML au lieu du flux · session=${session.config.id}")
+                        return@use
+                    }
+                    session.sourceContentLength = response.body?.contentLength() ?: -1L
+                    val input = response.body?.byteStream() ?: throw IOException("corps vide")
+                    val chunk = ByteArray(CHUNK)
+                    while (session.active) {
+                        val n = input.read(chunk)
+                        if (n < 0) throw IOException("flux terminé")
+                        if (n == 0) continue
+                        val now = System.currentTimeMillis()
+                        ringWrite(session, chunk, 0, n)
+                        session.lastWriteAt = now
+                        gotBytes = true
+                        everBytes = true
+                        rateSample(session, n, now)
+                        if (now - session.lastAnchorAt >= ANCHOR_STEP_MS) {
+                            addAnchor(session, session.writePos, now)
+                        }
+                        // Le lecteur attend ces octets : on le réveille tout de suite.
+                        fireSignal(session)
                     }
                 }
+            } catch (e: Exception) {
+                if (session.active) {
+                    session.downloadError = e.message ?: e.javaClass.simpleName
+                    TimingLog.log(
+                        "dvr: amont interrompu · ${session.downloadError} · session=${session.config.id}" +
+                            " · écrit=${session.writePos / (1024 * 1024)} Mo"
+                    )
+                }
+            } finally {
+                session.currentCall = null
             }
-        } catch (e: Exception) {
-            if (session.active) {
-                session.downloadError = e.message
-                session.upstreamStatus = 502
+
+            if (!session.active) break
+            if (fatal) break
+            if (!gotBytes && !everBytes && attempt >= MAX_ATTEMPTS_NO_DATA) {
+                // Rien n'est jamais arrivé : on rend l'erreur au lecteur pour
+                // qu'il bascule sur la lecture directe.
+                session.downloadError = "aucune donnée après ${attempt + 1} essais"
+                TimingLog.log("dvr: abandon · ${session.downloadError} · session=${session.config.id}")
+                break
             }
-            session.finished = true
-        } finally {
-            session.currentCall = null
+            if (gotBytes) attempt = 0
+            attempt++
+            session.reconnects++
+            totalReconnects++
+            val waitMs = backoffMs(attempt)
+            session.downloadError = "reconnexion $attempt dans ${waitMs / 1000}s"
+            // Marque la coupure : le lecteur aligne une reprise propre et ne
+            // voit pas un trou d'horodatage au milieu d'un paquet.
+            session.discontinuityAt = session.writePos
             TimingLog.log(
-                "dvr: écriture terminée · session=${session.config.id} · " +
-                    "${session.writePos / (1024 * 1024)} Mo" +
-                    (session.downloadError?.let { " · erreur=$it" } ?: "")
+                "dvr: reconnexion amont · essai $attempt dans ${waitMs / 1000}s" +
+                    " · session=${session.config.id}"
             )
+            var waited = 0L
+            while (session.active && waited < waitMs) {
+                Thread.sleep(100L)
+                waited += 100L
+                if (sessions[session.config.id] !== session) break
+            }
+        }
+        session.finished = true
+        fireSignal(session)
+        TimingLog.log(
+            "dvr: écriture terminée · session=${session.config.id} · " +
+                "${session.writePos / (1024 * 1024)} Mo · reconnexions=${session.reconnects}" +
+                (session.downloadError?.let { " · erreur=$it" } ?: "")
+        )
+    }
+
+    private fun rateSample(session: SessionState, n: Int, now: Long) {
+        session.rateWindowBytes += n
+        val span = now - session.rateWindowStart
+        if (span >= 10_000L) {
+            session.rateBytesPerSec = session.rateWindowBytes * 1000L / span
+            session.rateWindowBytes = 0
+            session.rateWindowStart = now
         }
     }
 
@@ -319,21 +535,30 @@ object LiveDvr {
             h == "127.0.0.1" || h == "localhost"
     }
 
-    private fun alignTsStart(session: SessionState, start: Long, oldest: Long): Long {
-        val buf = session.buffer
-        val cap = session.capacity
-        if (cap <= 0) return start
-        // Cherche en arrière le dernier octet de synchro 0x47 sur au plus 187 octets.
-        for (i in 0..187) {
-            val pos = start - i
-            if (pos < oldest) break
-            if (buf[(pos % cap).toInt()] == 0x47.toByte()) return pos
+    /** Première synchro TS à partir de [start], jamais en arrière. */
+    private fun alignTsForward(session: SessionState, start: Long, oldest: Long): Long {
+        val at = start.coerceAtLeast(oldest)
+        val probe = ByteArray(256)
+        val got = runCatching { ringRead(session, probe, 0, probe.size, at) }.getOrDefault(0)
+        for (i in 0 until got) {
+            if (probe[i] == 0x47.toByte()) return at + i
         }
-        // À défaut, cherche en avant.
-        for (i in 1..187) {
-            val pos = start + i
-            if (pos >= session.writePos) break
-            if (buf[(pos % cap).toInt()] == 0x47.toByte()) return pos
+        return at
+    }
+
+    private fun alignTsStart(session: SessionState, start: Long, oldest: Long): Long {
+        if (session.capacity <= 0) return start
+        val probe = ByteArray(256)
+        val windowStart = (start - 187).coerceAtLeast(oldest)
+        val len = (start + 188 - windowStart).coerceAtMost(probe.size.toLong()).toInt()
+        val got = runCatching { ringRead(session, probe, 0, len, windowStart) }.getOrDefault(0)
+        if (got <= 0) return start
+        // Cherche en arrière le dernier octet de synchro 0x47.
+        for (i in (start - windowStart).toInt() downTo 0) {
+            if (i < got && probe[i] == 0x47.toByte()) return windowStart + i
+        }
+        for (i in (start - windowStart).toInt() + 1 until got) {
+            if (probe[i] == 0x47.toByte()) return windowStart + i
         }
         return start
     }
@@ -362,8 +587,7 @@ object LiveDvr {
                 return
             }
             if (path == "/metrics") {
-                val text = buildMetrics()
-                writeStatus(out, 200, "OK", "text/plain", close = true, body = text)
+                writeStatus(out, 200, "OK", "text/plain", close = true, body = buildMetrics())
                 return
             }
 
@@ -379,33 +603,27 @@ object LiveDvr {
                 return
             }
 
-            // Range optionnel : on ne fabrique jamais de 206/Content-Range pour un
-            // flux Live séquentiel. On l'ignore pour le statut et on borne la
-            // position de départ sur la fenêtre valide.
+            // Range optionnel : flux séquentiel, on ne fabrique jamais de 206.
             var requestedStart: Long? = null
             req.headers["range"]?.let { rh ->
                 val rm = Regex("bytes=(\\d+)-(\\d*)", RegexOption.IGNORE_CASE).find(rh.trim())
-                if (rm != null) {
-                    requestedStart = rm.groupValues[1].toLongOrNull()
-                    // end ignoré : flux séquentiel.
-                }
+                if (rm != null) requestedStart = rm.groupValues[1].toLongOrNull()
             }
-            // Pour un flux Live, une demande à partir de l'octet 0 est traitée
-            // comme un démarrage initial (le tampon est déjà en avance).
-            val initialPlay = requestedStart == null || requestedStart == 0L
+            val firstRequest = session.consumerPos == 0L && session.bytesServed == 0L
+            val initialPlay = firstRequest || requestedStart == null || requestedStart == 0L
 
-            // Attente bornée : on laisse le tampon se remplir ~40 s (temps réel)
-            // avant de servir, pour que le retard de 40 s s'applique réellement
-            // sur le live, quel que soit le débit. Uniquement au démarrage initial.
+            val delayMs = session.config.delaySec * 1000L
+
+            // Attente de départ : jusqu'à ce que le retard demandé soit
+            // réellement dans le tampon (mesuré en secondes, pas en octets).
+            // On sort aussi si l'amont a échoué, pour ne pas attendre à vide.
             if (initialPlay) {
-                val targetElapsed = 40_000L
-                var waited = 0L
+                val deadline = System.currentTimeMillis() + FIRST_FRAME_WAIT_MS
                 while (session.active && !session.finished &&
-                    (System.currentTimeMillis() - session.config.createdAt) < targetElapsed &&
-                    waited < FIRST_FRAME_WAIT_MS
+                    System.currentTimeMillis() < deadline &&
+                    limitAt(session, System.currentTimeMillis() - delayMs) <= 0L
                 ) {
-                    Thread.sleep(LIVE_WAIT_POLL_MS)
-                    waited += LIVE_WAIT_POLL_MS
+                    waitSignal(session, POLL_MS)
                 }
             }
 
@@ -416,44 +634,20 @@ object LiveDvr {
                 return
             }
 
-            session.hasConsumer = true
-
             val oldest = session.oldestOffset
-            var start: Long = if (initialPlay) {
-                val elapsed = (System.currentTimeMillis() - session.config.createdAt).coerceAtLeast(1L)
-                // Retard ~40 s : on conserve 40 s de flux en tampon.
-                val delayBytes = if (elapsed >= 40_000L) {
-                    (session.writePos * 40_000L / elapsed).coerceAtLeast(0L)
-                } else {
-                    session.writePos // pas assez de données : tout le tampon = retard max
-                }
-                session.writePos - delayBytes
-            } else (requestedStart ?: 0L)
+            val now = System.currentTimeMillis()
+            val byTime = limitAt(session, now - delayMs)
+            var start: Long = when {
+                session.finished -> if (byTime > 0) byTime else oldest
+                // Relance sur la même session : on repart au bord courant, à la
+                // même distance du direct. On ne recule jamais.
+                byTime > 0 -> byTime
+                else -> maxOf(oldest, requestedStart ?: 0L)
+            }
             if (start < oldest) start = oldest
             if (start < 0) start = 0L
-            // Alignement TS : on ramène le départ sur un octet de synchro 0x47
-            // pour que l'extracteur TS d'ExoPlayer reconnaisse le conteneur,
-            // uniquement pour le démarrage initial.
-            if (initialPlay && isLiveTs(session)) {
-                start = alignTsStart(session, start, oldest)
-            }
-            // Si la position demandée est au-delà de ce qui est disponible, on
-            // attend encore un peu ; sinon on ferme proprement (pas de 416 en
-            // boucle, pas de fabrication d'octets).
-            if (start > session.writePos) {
-                var w = 0L
-                while (session.active && !session.finished && start > session.writePos && w < FIRST_FRAME_WAIT_MS) {
-                    Thread.sleep(LIVE_WAIT_POLL_MS)
-                    w += LIVE_WAIT_POLL_MS
-                }
-            }
-            if (start > session.writePos) {
-                // Données non disponibles dans le délai : fermeture propre.
-                writeStatus(out, 404, "Not Found", "text/plain", close = true)
-                return
-            }
-            // Validation de la fenêtre : ne jamais servir une génération écrasée.
-            if (start < session.oldestOffset) start = session.oldestOffset
+            if (start > session.writePos) start = session.writePos
+            if (initialPlay) start = alignTsStart(session, start, oldest)
 
             if (method == "HEAD") {
                 val h = "HTTP/1.1 200 OK\r\n" +
@@ -465,8 +659,6 @@ object LiveDvr {
                 return
             }
 
-            // Flux Live séquentiel : 200 OK, pas de Content-Range, pas de
-            // Content-Length fixe, octets dans l'ordre de réception.
             val header = "HTTP/1.1 200 OK\r\n" +
                 "Content-Type: ${session.contentType}\r\n" +
                 "Cache-Control: no-store\r\n" +
@@ -474,77 +666,89 @@ object LiveDvr {
             out.write(header.toByteArray(Charsets.US_ASCII))
             out.flush()
 
+            val rate = if (session.rateBytesPerSec > 0L) session.rateBytesPerSec else BYTES_PER_SEC
+            val measuredDelay = ((session.writePos - start).coerceAtLeast(0L)) / rate
+            TimingLog.log(
+                "dvr: lecteur connecté · départ=${start / (1024 * 1024)} Mo" +
+                    " · retard mesuré=${measuredDelay}s · tas=${session.writePos / (1024 * 1024)} Mo" +
+                    (if (firstRequest) "" else " (reprise)")
+            )
+
+            val buf = ByteArray(CHUNK)
             var readPos = start
             session.consumerPos = readPos
-            while (sessions[session.config.id] === session) {
-                // Validation de la fenêtre avant toute lecture.
+            var aligning = initialPlay
+            var silentPolls = 0
+            while (sessions[session.config.id] === session && session.active) {
+                // Rattrapage : le lecteur est sorti de l'anneau.
                 val oldestNow = session.oldestOffset
                 if (readPos < oldestNow) {
-                    // Alignement TS sur le saut.
-                    var aligned = oldestNow
-                    if (isLiveTs(session)) {
-                        for (i in 0..187) {
-                            val pos = oldestNow + i
-                            if (pos >= session.writePos) break
-                            if (session.buffer[(pos % session.capacity).toInt()] == 0x47.toByte()) {
-                                aligned = pos
-                                break
-                            }
-                        }
-                    }
-                    readPos = aligned
+                    readPos = alignTsStart(session, oldestNow, oldestNow)
                     session.consumerPos = readPos
-                    TimingLog.log("dvr: lecteur rattrapé par l'anneau · saut en avant · session=${session.config.id}")
+                    aligning = false
+                    TimingLog.log(
+                        "dvr: lecteur rattrapé par l'anneau · saut en avant · session=${session.config.id}"
+                    )
                 }
-                while (session.active && readPos >= session.writePos && !session.finished) {
-                    Thread.sleep(LIVE_WAIT_POLL_MS)
+                val disc = session.discontinuityAt
+                if (aligning && disc >= 0L) {
+                    readPos = alignTsForward(session, maxOf(readPos, disc), oldestNow)
+                    session.consumerPos = readPos
+                    aligning = false
+                    TimingLog.log(
+                        "dvr: reprise après discontinuité · offset=${readPos / (1024 * 1024)} Mo"
+                    )
                 }
-                if (!session.active) break
-                if (session.overloaded()) break
-                var available = (session.writePos - readPos).coerceAtLeast(0L).toInt().coerceAtMost(CHUNK)
-                if (available <= 0) {
+
+                val limit = if (session.finished) {
+                    session.writePos
+                } else {
+                    limitAt(session, System.currentTimeMillis() - delayMs)
+                }
+                var available = if (limit > readPos) (limit - readPos) else 0L
+                if (available > CHUNK) available = CHUNK.toLong()
+                if (disc >= 0L && disc > readPos && disc < readPos + available) {
+                    // On s'arrête juste avant la coupure amont, puis on aligne.
+                    available = disc - readPos
+                    aligning = true
+                }
+                if (available <= 0L) {
                     if (session.finished) break
+                    silentPolls++
+                    if (silentPolls == 40) {
+                        TimingLog.log(
+                            "dvr: lecteur en attente · amont=${session.downloadError ?: "muet"}" +
+                                " · ${session.rateBytesPerSec / 1024} Ko/s" +
+                                " · session=${session.config.id}"
+                        )
+                    }
+                    // Aucune fin de flux : on garde la réponse ouverte, le
+                    // lecteur bufferise et repart seul au retour des octets.
+                    waitSignal(session, POLL_MS)
                     continue
                 }
-                val buf = session.buffer
-                var off = 0
-                var writeFailed = false
-                while (off < available) {
-                    val idx = ((readPos + off) % session.capacity).toInt()
-                    val chunkLen = minOf(available - off, session.capacity - idx)
-                    // Sécurité : ne jamais dépasser ce qui est écrit.
-                    if (readPos + off + chunkLen > session.writePos) {
-                        available = (session.writePos - (readPos + off)).toInt().coerceAtLeast(0)
-                        if (available <= 0) break
-                        continue
-                    }
-                    try {
-                        out.write(buf, idx, chunkLen)
-                        out.flush()
-                    } catch (e: Exception) {
-                        writeFailed = true
-                        break
-                    }
-                    off += chunkLen
+                silentPolls = 0
+                val n = runCatching { ringRead(session, buf, 0, available.toInt(), readPos) }
+                    .getOrDefault(0)
+                if (n <= 0) {
+                    if (session.finished) break
+                    waitSignal(session, POLL_MS)
+                    continue
                 }
-                if (writeFailed) break
-                readPos += available
+                try {
+                    out.write(buf, 0, n)
+                    out.flush()
+                } catch (e: Exception) {
+                    break
+                }
+                readPos += n
                 session.consumerPos = readPos
-                session.bytesServed += available
-                totalBytesServed += available
-                if (session.finished && readPos >= session.writePos) break
+                session.bytesServed += n
+                totalBytesServed += n
             }
             out.flush()
         }
     }
-
-    private fun SessionState.overloaded(): Boolean = false
-
-    private fun isLiveTs(session: SessionState): Boolean =
-        session.config.streamType == StreamType.LIVE_TS ||
-            session.contentType.contains("mp2t", ignoreCase = true) ||
-            session.contentType.contains("mpeg", ignoreCase = true) ||
-            session.sourceContentLength <= 0L
 
     private fun writeStatus(
         out: BufferedOutputStream,
@@ -589,11 +793,18 @@ object LiveDvr {
         sb.append("sessions=${sessions.size}\n")
         sb.append("totalSessions=$totalSessions\n")
         sb.append("totalBytesServed=$totalBytesServed\n")
+        sb.append("totalReconnects=$totalReconnects\n")
         for ((id, s) in sessions) {
+            val rate = if (s.rateBytesPerSec > 0L) s.rateBytesPerSec else BYTES_PER_SEC
+            val lagMs = ((s.writePos - s.consumerPos).coerceAtLeast(0L)) * 1000L / rate
             sb.append("session.$id.writePos=${s.writePos}\n")
             sb.append("session.$id.oldest=${s.oldestOffset}\n")
+            sb.append("session.$id.consumerPos=${s.consumerPos}\n")
+            sb.append("session.$id.lagSec=${lagMs / 1000}\n")
+            sb.append("session.$id.rateKBps=${s.rateBytesPerSec / 1024}\n")
+            sb.append("session.$id.reconnects=${s.reconnects}\n")
             sb.append("session.$id.finished=${s.finished}\n")
-            sb.append("session.$id.bytesServed=${s.bytesServed}\n")
+            sb.append("session.$id.upstream=${s.downloadError ?: "ok"}\n")
         }
         return sb.toString()
     }
