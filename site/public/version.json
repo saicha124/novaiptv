@@ -1,8 +1,8 @@
 {
-  "versionCode": 258,
-  "versionName": "2.13.160",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.160.apk",
-  "changelog": "2.13.160 : la question « Reprendre ou recommencer » réapparaît pour tout film avec une position sauvegardée ; un film repris ne subit plus le préchargement de 40 s ; la position est préservée même pendant le préchargement.",
-  "sha256": "964d0037f3461b118bc39d37534aa50bb65f70603941c6ad6ffcaf909087ef71",
-  "size": 7305169
+  "versionCode": 259,
+  "versionName": "2.13.161",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.161.apk",
+  "changelog": "2.13.161 : cache des films sur clé USB avec repli sur le stockage interne ; reprise automatique toutes les 20 s après une coupure au lieu d'abandonner ; erreur 416 corrigée par effacement de la copie en cache ; position sauvegardée toutes les 8 s.",
+  "sha256": "5b0144ed5232ee24c321ce36e35c9eb4ce6d3669c71d1df0046c9a67b8e3f3b2",
+  "size": 7305936
 }

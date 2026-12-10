@@ -18,6 +18,11 @@ import java.io.File
  * retéléchargé, ce qui supprime la plupart des coupures en VOD. Porté à
  * 2 Go, les titres les moins récemment lus étant évincés en premier.
  *
+ * Le cache va d'abord sur une clé USB ou une carte si elle est inscriptible
+ * et dispose d'assez de place ; sinon il reste sur le stockage interne. Le
+ * répertoire choisi est revérifié à chaque ouverture : si la clé est retirée,
+ * le cache est rouvert sur le stockage interne au lieu de planter.
+ *
  * Le direct n'y passe jamais : un flux live n'a pas de fin et remplirait le
  * cache sans jamais resservir.
  *
@@ -41,36 +46,72 @@ object VodCache {
      */
     const val LIVE_MAX_BYTES = 128L * 1024L * 1024L
 
+    /** Place libre exigée sur un volume avant d'y placer le cache (512 Mo). */
+    private const val MIN_FREE_BYTES = 512L * 1024L * 1024L
+
     @Volatile
     private var cache: SimpleCache? = null
 
     @Volatile
     private var liveCache: SimpleCache? = null
 
-    private fun dir(context: Context): File =
-        File(context.applicationContext.filesDir, "vod-cache")
+    /** Répertoire réellement utilisé par le cache VOD ouvert. */
+    @Volatile
+    private var activeDir: File? = null
 
-    fun get(context: Context): SimpleCache {
-        cache?.let { return it }
-        synchronized(this) {
-            cache?.let { return it }
-            val created = SimpleCache(
-                dir(context),
-                LeastRecentlyUsedCacheEvictor(MAX_BYTES),
-                StandaloneDatabaseProvider(context.applicationContext)
-            )
-            cache = created
-            return created
+    private fun internalDir(context: Context, name: String): File =
+        File(context.applicationContext.filesDir, name)
+
+    /**
+     * Premier volume amovible (clé USB, carte) inscriptible et assez libre.
+     * L'entrée 0 de getExternalFilesDirs() est le stockage interne : ignorée.
+     */
+    private fun externalDir(context: Context, name: String): File? {
+        val dirs = runCatching {
+            context.applicationContext.getExternalFilesDirs(null)
+        }.getOrNull() ?: return null
+        for (index in 1 until dirs.size) {
+            val base = dirs[index] ?: continue
+            val volume = base.parentFile ?: continue
+            if (!volume.canWrite()) continue
+            if (volume.usableSpace < MIN_FREE_BYTES) continue
+            return File(base, name)
         }
+        return null
     }
 
-    /** Cache séparé du direct (voir [LIVE_MAX_BYTES]). */
+    /** Cache USB si disponible, sinon stockage interne. */
+    private fun pickDir(context: Context, name: String): File =
+        externalDir(context, name) ?: internalDir(context, name)
+
+    fun get(context: Context): SimpleCache = synchronized(this) {
+        val current = cache
+        // Le volume du cache ouvert peut avoir été retiré : on vérifie encore
+        // qu'il est inscriptible avant de le réutiliser.
+        if (current != null && activeDir?.canWrite() == true) return current
+        if (current != null) {
+            runCatching { current.release() }
+            cache = null
+        }
+        val dir = pickDir(context, "vod-cache")
+        runCatching { if (!dir.exists()) dir.mkdirs() }
+        val created = SimpleCache(
+            dir,
+            LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+            StandaloneDatabaseProvider(context.applicationContext)
+        )
+        activeDir = dir
+        cache = created
+        created
+    }
+
+    /** Cache séparé du direct (voir [LIVE_MAX_BYTES]), toujours en interne. */
     fun live(context: Context): SimpleCache {
         liveCache?.let { return it }
         synchronized(this) {
             liveCache?.let { return it }
             val created = SimpleCache(
-                File(context.applicationContext.filesDir, "live-cache"),
+                internalDir(context, "live-cache"),
                 LeastRecentlyUsedCacheEvictor(LIVE_MAX_BYTES),
                 StandaloneDatabaseProvider(context.applicationContext)
             )
@@ -81,7 +122,7 @@ object VodCache {
 
     /** Taille occupée sur le disque, en octets (0 si le cache n'est pas ouvert). */
     fun size(context: Context): Long {
-        val folder = dir(context)
+        val folder = activeDir ?: pickDir(context, "vod-cache")
         if (!folder.exists()) return 0L
         return folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
@@ -91,11 +132,23 @@ object VodCache {
         synchronized(this) {
             runCatching { cache?.release() }
             cache = null
-            runCatching { dir(context).deleteRecursively() }
+            activeDir = null
+            runCatching { internalDir(context, "vod-cache").deleteRecursively() }
+            runCatching { externalDir(context, "vod-cache")?.deleteRecursively() }
             runCatching { liveCache?.release() }
             liveCache = null
-            runCatching { File(context.applicationContext.filesDir, "live-cache").deleteRecursively() }
+            runCatching { internalDir(context, "live-cache").deleteRecursively() }
         }
+    }
+
+    /**
+     * Efface la copie en cache d'une adresse. Utilisé après une erreur 416 :
+     * la copie locale ne correspond plus au fichier servi, il faut la jeter
+     * pour repartir de l'origine au lieu de renvoyer la même plage.
+     */
+    fun removeResource(context: Context, url: String) {
+        if (url.isBlank()) return
+        runCatching { get(context).removeResource(url) }
     }
 
     /**

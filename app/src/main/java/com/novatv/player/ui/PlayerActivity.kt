@@ -75,6 +75,7 @@ import com.novatv.player.util.Parental
 import com.novatv.player.util.ProviderHealth
 import com.novatv.player.util.SpeedProbe
 import com.novatv.player.util.TimingLog
+import com.novatv.player.util.VodCache
 import com.novatv.player.util.formatClock
 import com.novatv.player.util.formatDuration
 import com.novatv.player.util.formatTime
@@ -161,7 +162,11 @@ class PlayerActivity : AppCompatActivity() {
         /** Attente maximale avant la première image, même avec 120 s choisis. */
         private const val START_RESERVE_SEC = 30
         /** Sauvegarde de position VOD toutes les 15 s. */
-        private const val POSITION_SAVE_MS = 15_000L
+        private const val POSITION_SAVE_MS = 8_000L
+
+        /** Après les relances rapprochées épuisées : tentatives espacées. */
+        private const val SLOW_RETRY_DELAY_MS = 20_000L
+        private const val SLOW_RETRY_MAX = 6
         /** Retard maximal repris après une coupure du direct (garde le tampon). */
         private const val LIVE_RETARD_MAX_MS = 90_000L
         /** Retard gardé dès le départ du direct, pour ne pas subir de coupure. */
@@ -433,6 +438,8 @@ class PlayerActivity : AppCompatActivity() {
         dvrFailedUrl = ""
         freezeCount = 0
         reconnectAttempts = 0
+        slowRetries = 0
+        rangeResetUrl = ""
         sameUrlRetries = 0
         failoverAttempts = 0
         hostFailureCount.clear()
@@ -478,6 +485,10 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Bascule automatique de source : 3 essais maximum par lecture. */
     private var failoverAttempts = 0
+    /** Tentatives espacées faites après l'épuisement des relances rapprochées. */
+    private var slowRetries = 0
+    /** Adresse dont la copie en cache a déjà été jetée après une erreur 416. */
+    private var rangeResetUrl = ""
     /** Le débit a déjà été testé pour ce lancement (évite une mesure en boucle). */
     private var speedProbed = false
     /** Reprise après rallumage de l'écran/HDMI. */
@@ -1007,6 +1018,8 @@ class PlayerActivity : AppCompatActivity() {
                         " · ${streamConfigLabel()}"
                 )
                 lastErrorCategory = playbackEngine.onError(status, error.cause)
+                // 416 : la copie en cache ne correspond plus au fichier servi.
+                if (status == 416 && recoverCacheRange()) return
                 if (retryThroughPortal(status)) return
                 if (quickSameUrlRetry(status)) return
                 if (autoFailover(status)) return
@@ -1140,8 +1153,25 @@ class PlayerActivity : AppCompatActivity() {
         val evening = isEveningHours()
         val limit = if (evening) 0 else store.reconnectAttempts
         if (limit > 0 && reconnectAttempts >= limit) {
-            binding.errorText.text = "$reason\nRelances épuisées ($limit) · changez de chaîne"
-            binding.buffering.visibility = View.GONE
+            // Relances rapprochées épuisées : on passe en attente espacée au lieu
+            // d'abandonner. La lecture reprend seule quand le serveur revient,
+            // puis la relance s'arrête après un nombre borné d'essais.
+            if (slowRetries >= SLOW_RETRY_MAX) {
+                binding.errorText.text = "$reason\nRelances épuisées ($limit) · changez de chaîne"
+                binding.buffering.visibility = View.GONE
+                return
+            }
+            slowRetries++
+            TimingLog.log(
+                "lecture: relances rapprochées épuisées · attente espacée" +
+                    " $slowRetries/$SLOW_RETRY_MAX dans ${SLOW_RETRY_DELAY_MS / 1000} s" +
+                    " · raison=$reason · «$streamLabel»"
+            )
+            binding.errorText.text =
+                "Connexion interrompue\nReconnexion au serveur dans ${SLOW_RETRY_DELAY_MS / 1000} s"
+            binding.buffering.visibility = View.VISIBLE
+            handler.removeCallbacks(reconnectNow)
+            handler.postDelayed(reconnectNow, SLOW_RETRY_DELAY_MS)
             return
         }
         // Moteur de récupération : ne relance pas pour les catégories non récupérables.
@@ -1171,7 +1201,8 @@ class PlayerActivity : AppCompatActivity() {
             "lecture: relance $total dans ${delayMs / 1000} s · raison=$reason" +
                 " · «$streamLabel» · ${streamConfigLabel()}"
         )
-        binding.errorText.text = "$reason\nNouvelle tentative $total dans ${delayMs / 1000} s"
+        binding.errorText.text =
+            "Connexion interrompue\nReconnexion au serveur · tentative $total dans ${delayMs / 1000} s"
         binding.buffering.visibility = View.VISIBLE
         handler.removeCallbacks(reconnectNow)
         handler.postDelayed(reconnectNow, delayMs)
@@ -1998,6 +2029,32 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
+     * Erreur 416 (plage d'octets refusée) : la copie en cache ne correspond
+     * plus au fichier servi. On l'efface et on relance une fois depuis
+     * l'origine, à la même position, au lieu d'abandonner la lecture.
+     */
+    private fun recoverCacheRange(): Boolean {
+        val url = currentUrl
+        if (url.isBlank() || rangeResetUrl == url) return false
+        if (downloadedPlayback || !cacheablePlayback) return false
+        rangeResetUrl = url
+        markLiveCut()
+        val resume = if (directMode) reconnectPosition() else 0L
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { VodCache.removeResource(applicationContext, url) }
+            if (directMode && resume > 0L) pendingSeek = resume
+            TimingLog.log(
+                "lecture: 416 · copie en cache effacée · relance depuis l'origine" +
+                    " · «$streamLabel» · pos=${resume / 1000}s"
+            )
+            binding.errorText.visibility = View.GONE
+            binding.buffering.visibility = View.VISIBLE
+            playUrl(url)
+        }
+        return true
+    }
+
+    /**
      * Reprise immédiate du même lien après une micro-coupure réseau (500 ms)
      * avant d'afficher une erreur et d'entamer les relances espacées : une
      * coupure d'un instant repartait sinon après 2 à 30 s d'écran noir.
@@ -2065,6 +2122,7 @@ class PlayerActivity : AppCompatActivity() {
         val failed = binding.errorText.visibility == View.VISIBLE
         if (!bufferingTooLong && !failed && !stallHold) return
         sameUrlRetries = 0
+        slowRetries = 0
         handler.removeCallbacks(reconnectNow)
         binding.buffering.visibility = View.VISIBLE
         TimingLog.log("lecture: réseau revenu, relance immédiate · «$streamLabel»")

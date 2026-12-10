@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.160</h1>
-     <p class="lead">versionCode 258, minSdk 21, cible Android 14. 2.13.160 : la question « Reprendre ou recommencer » réapparaît pour tout film avec une position sauvegardée.</p>
-         <a class="dl" href="/NovaTV-2.13.160.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.160.apk</span><span>7 305 169 octets</span></div>
+        <h1>NovaTV 2.13.161</h1>
+     <p class="lead">versionCode 259, minSdk 21, cible Android 14. 2.13.161 : cache des films sur clé USB avec repli interne, reprise automatique espacée après une coupure, position sauvegardée toutes les 8 s.</p>
+         <a class="dl" href="/NovaTV-2.13.161.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.161.apk</span><span>7 305 936 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,9 +74,23 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.160.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.161.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.161</h2>
+  <ul>
+    <li><strong>Cache sur clé USB.</strong> Les films déjà vus restent en cache sur la clé USB ou la carte mémoire, avec repli sur le stockage interne. Une clé retirée ne fait plus planter l'application.</li>
+    <li><strong>Reprise automatique plus longue.</strong> Après les relances rapprochées, l'application réessaie toutes les 20 s au lieu d'abandonner. La lecture repart seule quand le serveur revient.</li>
+    <li><strong>Erreur 416 corrigée.</strong> La copie en cache qui ne correspond plus au fichier est effacée, et la lecture relance depuis le serveur à la même position.</li>
+    <li><strong>Position sauvegardée toutes les 8 s.</strong> Une coupure ou une fermeture garde la position exacte.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.160</h2>
+  <ul>
+    <li><strong>Reprendre ou recommencer.</strong> La question revient pour tout film avec une position sauvegardée.</li>
+    <li><strong>Reprise directe.</strong> Un film repris ne subit plus le préchargement de 40 s.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.152</h2>
   <ul>
