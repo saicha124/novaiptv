@@ -1,8 +1,8 @@
 {
-  "versionCode": 261,
-  "versionName": "2.13.163",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.163.apk",
-  "changelog": "2.13.163 : un refus 401 ou 403 du serveur est traité comme définitif dès le premier essai, donc le direct passe tout de suite en lecture directe. Si le tampon local ne donne aucune image en 60 s, la lecture repart sur l'URL directe. Pendant le préchargement, l'écran affiche l'état du serveur (code HTTP, débit, reconnexions) pour voir si la chaîne répond.",
-  "sha256": "61e1358ee3b84674eadc6a9307e376f372ad244bd5ff0294bd3b9981c48c51e1",
-  "size": 7310719
+  "versionCode": 262,
+  "versionName": "2.13.164",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.164.apk",
+  "changelog": "2.13.164 : une chaîne qui a échoué en tampon local (refus 401/403 ou aucune image en 60 s) reste en lecture directe jusqu'à la fermeture du lecteur, donc plus de bascule en boucle. Le préchargement affiche le logo de la chaîne au lieu de l'image grise. Les codes HTTP sont expliqués à l'écran (401 identifiants refusés, 404 chaîne ou film introuvable...).",
+  "sha256": "3180f359fdc2736e8c09b648d98e3a3d69c99cafd8c75588fbf62eb33fa7f48f",
+  "size": 7311364
 }

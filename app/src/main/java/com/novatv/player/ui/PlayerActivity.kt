@@ -30,6 +30,7 @@ import android.view.View
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -297,8 +298,12 @@ class PlayerActivity : AppCompatActivity() {
     private var dvrLocalUrl = ""
     /** Instant du début du préchargement du direct via le tampon DVR (40 s). */
     private var dvrBufferingStart = 0L
-    /** URL du flux qui a échoué en DVR : on ne retente pas le proxy pour elle. */
-    private var dvrFailedUrl = ""
+    /**
+     * Flux qui ont échoué en tampon local (refus 401/403, aucune image en 60 s).
+     * Ils restent en lecture directe jusqu'à la fermeture du lecteur : les
+     * retenter ferait rebasculer le direct en boucle.
+     */
+    private val dvrFailedUrls = HashSet<String>()
 
     /** Sauvegarde périodique de la position VOD. */
     private val savePositionRunnable = object : Runnable {
@@ -348,7 +353,7 @@ class PlayerActivity : AppCompatActivity() {
                                 " · bascule sur la lecture directe · «$streamLabel»"
                         )
                         LiveDvr.stop()
-                        dvrFailedUrl = src
+                        dvrFailedUrls.add(src)
                         dvrSourceUrl = ""
                         dvrLocalUrl = ""
                         dvrBufferingStart = 0L
@@ -459,7 +464,6 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Une lecture saine d'une minute remet les compteurs de relances à zéro. */
     private val reconnectHealthy = Runnable {
-        dvrFailedUrl = ""
         freezeCount = 0
         reconnectAttempts = 0
         slowRetries = 0
@@ -1020,7 +1024,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (dvrLocalUrl.isNotBlank()) {
                     val src = dvrSourceUrl
                     LiveDvr.stop()
-                    dvrFailedUrl = src
+                    if (src.isNotBlank()) dvrFailedUrls.add(src)
                     dvrSourceUrl = ""
                     dvrLocalUrl = ""
                     dvrBufferingStart = 0L
@@ -1052,7 +1056,7 @@ class PlayerActivity : AppCompatActivity() {
                 val reason = buildString {
                     append("Lecture impossible\n")
                     append(error.errorCodeName)
-                    if (status > 0) append(" · HTTP $status")
+                    if (status > 0) append(" · HTTP $status — ${httpMeaning(status)}")
                     if (host.isNotBlank()) append("\nHôte : $host")
                 }
                 binding.errorText.text = reason
@@ -1930,7 +1934,7 @@ class PlayerActivity : AppCompatActivity() {
         // Direct non-HLS : tampon local pour un vrai retard de 40 s même sans
         // fenêtre DVR. Repli sur la lecture directe si le tampon ne démarre pas.
         if (!directMode && downloaded == null && !LiveDvr.isHls(url) &&
-            repo.store.startRetard && url != dvrFailedUrl
+            repo.store.startRetard && url !in dvrFailedUrls
         ) {
             val local = LiveDvr.start(this, url, 40)
             if (local.isNotBlank()) {
@@ -1940,15 +1944,9 @@ class PlayerActivity : AppCompatActivity() {
                 dvrBufferingStart = System.currentTimeMillis()
                 // Image figée pendant le préchargement : logo immédiat, puis
                 // premier plan décodé du flux (capture) si possible.
-                binding.bufferingImage.visibility = View.VISIBLE
-                // Image figée : image déjà capturée si disponible, sinon logo.
-                if (capturedFirstFrame != null) {
-                    binding.bufferingImage.setImageBitmap(capturedFirstFrame)
-                } else {
-                    binding.bufferingImage.setImageResource(R.drawable.bg_logo)
-                }
-                // Extraction d'appoint depuis l'URL live originale (best-effort),
-                // pour afficher une vraie image au lieu du logo si possible.
+                // Image figée : logo de la chaîne, puis premier plan décodé
+                // du flux si la capture aboutit.
+                showPreloadLogo()
                 lifecycleScope.launch {
                     val bmp = withTimeoutOrNull(12000L) {
                         withContext(Dispatchers.IO) { extractFirstFrame(url) }
@@ -1956,12 +1954,12 @@ class PlayerActivity : AppCompatActivity() {
                     if (bmp != null && !isFinishing && !isDestroyed &&
                         binding.bufferingImage.visibility == View.VISIBLE
                     ) {
-                        binding.bufferingImage.setImageBitmap(bmp)
+                        showFrozenFrame(bmp)
                     }
                 }
                 TimingLog.log("dvr: lecture via tampon local · retard 40s")
             } else {
-                dvrFailedUrl = url
+                dvrFailedUrls.add(url)
             }
         }
         val item = downloaded ?: if (OfflineDownloads.isDownloadedAny(this, vodId)) {
@@ -2029,19 +2027,15 @@ class PlayerActivity : AppCompatActivity() {
             exo.playWhenReady = !startLeadHold
             if (startLeadHold) {
                 binding.buffering.visibility = View.VISIBLE
-                // Image figée pendant l'attente de départ (premier plan du flux).
-                binding.bufferingImage.visibility = View.VISIBLE
-                if (capturedFirstFrame != null) {
-                    binding.bufferingImage.setImageBitmap(capturedFirstFrame)
-                } else {
-                    binding.bufferingImage.setImageResource(R.drawable.bg_logo)
-                }
+                // Image figée pendant l'attente de départ (logo, puis premier
+                // plan du flux).
+                showPreloadLogo()
                 lifecycleScope.launch {
                     val bmp = withTimeoutOrNull(8000L) {
                         withContext(Dispatchers.IO) { extractFirstFrame(url) }
                     }
                     if (bmp != null && !isFinishing && !isDestroyed) {
-                        binding.bufferingImage.setImageBitmap(bmp)
+                        showFrozenFrame(bmp)
                     }
                 }
                 TimingLog.log(
@@ -2403,15 +2397,46 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun dvrServerLabel(): String {
         val st = LiveDvr.status() ?: return ""
+        val code = st.upstreamCode
         return when {
-            st.upstreamCode == 401 || st.upstreamCode == 403 ->
-                "Serveur : accès refusé (HTTP ${st.upstreamCode})"
-            st.bytesWritten == 0L && st.error != null -> "Serveur : ${st.error}"
+            code == 401 || code == 403 ->
+                "Serveur : accès refusé (HTTP $code) · ${httpMeaning(code)}"
+            st.bytesWritten == 0L && st.error != null ->
+                "Serveur : ${st.error}" +
+                    (if (code > 0) " · ${httpMeaning(code)}" else "")
             st.rateKBps > 0L ->
-                "Serveur : HTTP ${st.upstreamCode} · ${st.rateKBps} Ko/s" +
+                "Serveur : HTTP $code · ${httpMeaning(code)}" +
+                    " · ${st.rateKBps} Ko/s" +
                     (if (st.reconnects > 0) " · ${st.reconnects} reconnexion(s)" else "")
             else -> "Serveur : réponse en attente"
         }
+    }
+
+    /**
+     * Signification courte d'un code HTTP. Elle dit si le problème vient du
+     * serveur ou du lien, sans obliger à chercher le code ailleurs.
+     */
+    private fun httpMeaning(code: Int): String = when (code) {
+        200 -> "flux correct"
+        204 -> "aucun contenu"
+        206 -> "flux partiel correct"
+        301, 302, 307, 308 -> "lien déplacé"
+        400 -> "requête refusée"
+        401 -> "identifiants refusés"
+        403 -> "accès interdit"
+        404 -> "chaîne ou film introuvable"
+        408 -> "serveur trop lent"
+        410 -> "lien supprimé"
+        416 -> "position demandée refusée"
+        429 -> "trop de demandes"
+        451 -> "blocage légal"
+        500 -> "erreur du serveur"
+        502 -> "passerelle du serveur en panne"
+        503 -> "serveur indisponible"
+        504 -> "serveur trop lent à répondre"
+        in 400..499 -> "lien refusé"
+        in 500..599 -> "panne du serveur"
+        else -> ""
     }
 
     /**
@@ -2459,6 +2484,7 @@ class PlayerActivity : AppCompatActivity() {
         // Pendant l'attente de départ d'un film/série : compte à rebours, comme
         // pour le direct, au lieu d'une barre trompeuse.
         if (startLeadHold) {
+            if (binding.bufferingImage.drawable == null) showPreloadLogo()
             binding.bufferingImage.visibility = View.VISIBLE
             val elapsed = if (startLeadSince > 0L) {
                 (System.currentTimeMillis() - startLeadSince) / 1000L
@@ -3297,6 +3323,35 @@ class PlayerActivity : AppCompatActivity() {
                 }, handler)
             }
         }
+    }
+
+    /**
+     * Logo de la chaîne en cours, affiché pendant le préchargement du direct
+     * à la place de l'image grise.
+     */
+    private fun showPreloadLogo() {
+        val img = binding.bufferingImage
+        img.visibility = View.VISIBLE
+        val logo = current?.logo.orEmpty()
+        if (logo.isBlank()) {
+            img.scaleType = ImageView.ScaleType.CENTER_CROP
+            img.setImageResource(R.drawable.bg_logo)
+            return
+        }
+        // Le logo garde ses proportions au centre, sans être agrandi plein écran.
+        img.scaleType = ImageView.ScaleType.FIT_CENTER
+        img.load(logo) {
+            placeholder(R.drawable.bg_logo)
+            error(R.drawable.bg_logo)
+            crossfade(false)
+        }
+    }
+
+    /** Première image du flux, affichée en plein écran à la place du logo. */
+    private fun showFrozenFrame(bmp: Bitmap) {
+        val img = binding.bufferingImage
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img.setImageBitmap(bmp)
     }
 
     /**
