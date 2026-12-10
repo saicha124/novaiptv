@@ -1,8 +1,8 @@
 {
-  "versionCode": 264,
-  "versionName": "2.13.166",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.166.apk",
-  "changelog": "2.13.166 : les rails Action, Comédie, Thriller, Animation, Science-fiction et Drame ne contiennent que des films de leur genre et en français. Plus aucun film d'un autre genre ne complète la rangée. Quand le catalogue ne donne pas assez de films du genre, les catégories du genre du portail Stalker complètent la rangée, jusqu'à trois catégories. Le titre de la rangée affiche le nombre réel de films.",
-  "sha256": "bebba46ebdb5a63dd1da70b93261e57f4cc67a9fd815682a8f1d9d6b04714512",
-  "size": 7311922
+  "versionCode": 265,
+  "versionName": "2.13.167",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.167.apk",
+  "changelog": "2.13.167 : le retard de 40 s au départ devient un réglage. Dans Préférences > Lecture vidéo, « Retard au départ » propose Aucun, 10 s, 20 s (recommandé), 30 s ou 40 s. Le choix s'applique au direct et aux films et séries. Aucun = direct au bord et film immédiat, sans tampon local. Le direct ne se fige plus quand l'image revient en chargement sans avancer : l'app relance la lecture au lieu de rester bloquée.",
+  "sha256": "ee47d5cc0b10ae7216acbde1af8c8f2ab87c1e903f8bc83d7838c38fdb684c6b",
+  "size": 7311830
 }

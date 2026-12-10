@@ -15,6 +15,8 @@ import java.util.UUID
 
 /** Clé de la répartition des anciennes listes globales entre les IPTV. */
 private const val CONTENT_MIGRATED_KEY = "contentScopedV2"
+private const val START_RETARD_KEY = "startRetardSec"
+private val START_RETARD_CHOICES = setOf(0, 10, 20, 30, 40)
 
 /** Une playlist (service) enregistrée : M3U, Xtream ou portail Stalker. */
 data class PlaylistConfig(
@@ -1174,12 +1176,25 @@ class Store(context: Context) {
         set(value) = putStr("livePriority", if (value == "low") "low" else "stable")
 
     /**
-     * Retard de 40 s au départ : le direct démarre 40 s en arrière du bord et un
-     * film charge 40 s d'avance avant la première image. Actif par défaut.
+     * Retard au départ, en secondes : 0 (aucun), 10, 20, 30 ou 40. Le direct
+     * démarre de ce nombre de secondes en arrière du bord ; un film ou un
+     * épisode charge la même avance avant la première image. 0 = lecture
+     * directe, sans attente. Réglable dans Préférences > Lecture vidéo.
      */
-    var startRetard: Boolean
-        get() = bool("startRetard", true)
-        set(value) = putBool("startRetard", value)
+    var startRetardSec: Int
+        get() {
+            val stored = int(START_RETARD_KEY, -1)
+            if (stored >= 0) return if (stored in START_RETARD_CHOICES) stored else 0
+            // Ancien réglage à interrupteur : vrai = 40 s, faux = aucun.
+            return if (bool("startRetard", true)) 20 else 0
+        }
+        set(value) = putInt(
+            START_RETARD_KEY,
+            if (value in START_RETARD_CHOICES) value else 20
+        )
+
+    /** Vrai si un retard de départ est demandé. */
+    val startRetard: Boolean get() = startRetardSec > 0
 
     /** Mode soirée : lecture à 0,90× pour absorber les micro-coupures. */
     var eveningMode: Boolean

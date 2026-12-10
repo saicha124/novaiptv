@@ -220,20 +220,29 @@ class PreferencesActivity : AppCompatActivity() {
                 toast("Appliqué à la lecture en cours et aux suivantes")
             }
         }
-        switchRow(
+        val retards = intArrayOf(0, 10, 20, 30, 40)
+        valueRow(
             "🕒",
-            "Retard de 40 s au départ",
-            "Direct 40 s en arrière, films avec 40 s d'avance",
-            store.startRetard
-        ) { on ->
-            store.startRetard = on
-            TimingLog.log(
-                "réglage: retard de 40 s au départ " + (if (on) "activé" else "coupé")
-            )
-            toast(
-                if (on) "Retard de 40 s actif à la prochaine lecture"
-                else "Départ au bord du direct, sans attente"
-            )
+            "Retard au départ",
+            retardLabel(store.startRetardSec),
+            "Direct en arrière, films et séries avec la même avance"
+        ) { index ->
+            choose(
+                "Retard au départ",
+                arrayOf(
+                    "Aucun (direct au bord, film immédiat)",
+                    "10 s",
+                    "20 s (recommandé)",
+                    "30 s",
+                    "40 s (plus de marge)"
+                ),
+                retards.indexOf(store.startRetardSec).coerceAtLeast(0)
+            ) { pick ->
+                store.startRetardSec = retards[pick]
+                TimingLog.log("réglage: retard au départ = ${retards[pick]} s")
+                toast("Retard de ${retardLabel(retards[pick])} à la prochaine lecture")
+                render(index)
+            }
         }
         switchRow("🌙", "Mode soirée (0,90×)", "Absorbe les micro-coupures du direct", store.eveningMode) {
             store.eveningMode = it
@@ -570,6 +579,10 @@ class PreferencesActivity : AppCompatActivity() {
     // ---------------------------------------------------------- constructeurs
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** Libellé court du retard de départ. */
+    private fun retardLabel(sec: Int): String =
+        if (sec <= 0) "Aucun (direct au bord)" else "$sec s"
 
     private fun toast(message: String) =
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

@@ -173,12 +173,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val SLOW_RETRY_MAX = 6
         /** Retard maximal repris après une coupure du direct (garde le tampon). */
         private const val LIVE_RETARD_MAX_MS = 90_000L
-        /** Retard gardé dès le départ du direct, pour ne pas subir de coupure. */
-        private const val LIVE_START_RETARD_MS = 40_000L
-        /** Avance chargée au tout début d'un film/série avant la première image. */
-        private const val VOD_START_LEAD_MS = 40_000L
-        /** Attente maximale pour cette avance (départ trop lent sinon). */
-        private const val VOD_START_LEAD_MAX_WAIT_MS = 40_000L
+        /** Retard maximal proposé au départ (réglage : 0, 10, 20, 30 ou 40 s). */
+        private const val START_RETARD_MAX_MS = 40_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
     }
@@ -336,8 +332,13 @@ class PlayerActivity : AppCompatActivity() {
             if (exo.playbackState == Player.STATE_BUFFERING) {
                 val nowBuf = System.currentTimeMillis()
                 if (bufferingStart == 0L) bufferingStart = nowBuf
-                stallLastMove = nowBuf
-                stallLastPosition = exo.currentPosition
+                // L'horloge anti-gel ne repart que si la position avance : un
+                // lecteur qui alterne chargement/lecture sans avancer doit être
+                // relancé, sinon l'image reste figée indéfiniment.
+                if (exo.currentPosition != stallLastPosition) {
+                    stallLastPosition = exo.currentPosition
+                    stallLastMove = nowBuf
+                }
                 // Le tampon DVR local remplit ses 40 s avant de servir la première
                 // image : pendant ce remplissage le buffering est normal, on ne
                 // doit pas relancer (sinon le remplissage ne finit jamais).
@@ -368,7 +369,10 @@ class PlayerActivity : AppCompatActivity() {
                 val preloadHold = startLeadHold
                 // Si le buffering dure trop longtemps (lien mort, 401 en boucle),
                 // on relance avec un lien frais au lieu de laisser le cercle tourner.
-                if (!dvrFilling && !preloadHold && nowBuf - bufferingStart >= 30_000L && !stallHold) {
+                val stuck = firstFrameLogged && nowBuf - stallLastMove >= STALL_MS
+                if (!dvrFilling && !preloadHold && !stallHold &&
+                    (nowBuf - bufferingStart >= 30_000L || stuck)
+                ) {
                     stallHold = true
                     bufferingStart = 0L
                     TimingLog.log(
@@ -922,12 +926,16 @@ class PlayerActivity : AppCompatActivity() {
                     binding.errorText.visibility = View.GONE
                     handler.removeCallbacks(reconnectHealthy)
                     handler.postDelayed(reconnectHealthy, 60_000L)
-                    // Le passage à READY marque la fin du buffering : on réinitialise
-                    // le chien de garde pour qu'un chargement long ne déclenche pas
-                    // une relance intempestive.
-                    stallLastMove = System.currentTimeMillis()
-                    stallLastPosition = player?.currentPosition ?: 0L
-                    stallHold = false
+                    // Le passage à READY marque la fin du buffering. On ne
+                    // réarme l'horloge anti-gel que si l'image avance : un
+                    // aller-retour chargement/lecture sans progression ne doit
+                    // pas repousser la relance à chaque fois.
+                    val readyPos = player?.currentPosition ?: 0L
+                    if (readyPos != stallLastPosition) {
+                        stallLastPosition = readyPos
+                        stallLastMove = System.currentTimeMillis()
+                        stallHold = false
+                    }
                     bufferingStart = 0L
                     if (rebufferSince > 0L) {
                         val pause = System.currentTimeMillis() - rebufferSince
@@ -1935,12 +1943,12 @@ class PlayerActivity : AppCompatActivity() {
         }
         vodId = resolvedVodId
         val downloaded = found?.request?.toMediaItem()
-        // Direct non-HLS : tampon local pour un vrai retard de 40 s même sans
-        // fenêtre DVR. Repli sur la lecture directe si le tampon ne démarre pas.
+        // Direct non-HLS : tampon local pour un vrai retard même sans fenêtre
+        // DVR. Repli sur la lecture directe si le tampon ne démarre pas.
         if (!directMode && downloaded == null && !LiveDvr.isHls(url) &&
-            repo.store.startRetard && url !in dvrFailedUrls
+            repo.store.startRetardSec > 0 && url !in dvrFailedUrls
         ) {
-            val local = LiveDvr.start(this, url, 40)
+            val local = LiveDvr.start(this, url, repo.store.startRetardSec)
             if (local.isNotBlank()) {
                 playbackUrl = local
                 dvrSourceUrl = url
@@ -1961,7 +1969,9 @@ class PlayerActivity : AppCompatActivity() {
                         showFrozenFrame(bmp)
                     }
                 }
-                TimingLog.log("dvr: lecture via tampon local · retard 40s")
+                TimingLog.log(
+                    "dvr: lecture via tampon local · retard ${repo.store.startRetardSec}s"
+                )
             } else {
                 dvrFailedUrls.add(url)
             }
@@ -2007,9 +2017,9 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 liveResumeDelayMs = 0L
             }
-            // Direct : à chaque départ, on garde 40 s de retard (réglage actif).
+            // Direct : à chaque départ, on garde le retard choisi (réglage).
             // Un retard de coupure reste appliqué même si le réglage est coupé.
-            val startRetard = repo.store.startRetard
+            val startRetard = startRetardMs() > 0L
             liveRetardPending = !directMode && (startRetard || liveResumeDelayMs > 0L)
             retardMeasurePending = false
             // Film/série : au tout début, on charge 40 s d'avance avant de
@@ -2020,7 +2030,7 @@ class PlayerActivity : AppCompatActivity() {
             startLeadHold = startRetard && directMode && nearStart && !startLeadDone &&
                 downloaded == null && liveResumeDelayMs == 0L
             TimingLog.log(
-                "lecture: retard de 40 s au départ " +
+                "lecture: retard de ${startRetardMs() / 1000}s au départ " +
                     (if (startRetard) "actif" else "coupé par le réglage") +
                     " · «$streamLabel»"
             )
@@ -2043,7 +2053,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 }
                 TimingLog.log(
-                    "lecture: attente de ${VOD_START_LEAD_MS / 1000}s d'avance" +
+                    "lecture: attente de ${startRetardMs() / 1000}s d'avance" +
                         " avant la première image · «$streamLabel»"
                 )
             }
@@ -2377,7 +2387,9 @@ class PlayerActivity : AppCompatActivity() {
         val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
         var wantedSec = if (evening) maxOf(bufferSec, 90) else bufferSec
         // Le retard accepté de 40 s demande au moins 40 s de réserve en direct.
-        if (!directMode && repo.store.startRetard) wantedSec = maxOf(wantedSec, 40)
+        if (!directMode && repo.store.startRetardSec > 0) {
+            wantedSec = maxOf(wantedSec, repo.store.startRetardSec)
+        }
         // Budget mémoire : 60 % du tas en mode normal (permet d'approcher les
         // 120 s demandés sur une box à 224 Mo), 25 % en mode mémoire limitée.
         val rawHeapBudget = if (lowEnd) (Runtime.getRuntime().maxMemory() / 4)
@@ -2456,7 +2468,7 @@ class PlayerActivity : AppCompatActivity() {
             val elapsed = if (dvrBufferingStart > 0L) {
                 (System.currentTimeMillis() - dvrBufferingStart) / 1000L
             } else 0L
-            val remaining = (40L - elapsed).coerceAtLeast(0L)
+            val remaining = (repo.store.startRetardSec - elapsed).coerceAtLeast(0L)
             binding.buffering.visibility = View.VISIBLE
             binding.bufferingImage.visibility = View.VISIBLE
             binding.preloadBar.visibility = View.GONE
@@ -2490,7 +2502,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         // Attente de départ d'un film : la barre suit les 40 s réellement
         // attendues, sinon elle annonçait « prêt » bien avant la lecture.
-        val target = if (startLeadHold) (VOD_START_LEAD_MS / 1000L).toInt() else plan.startSec
+        val target = if (startLeadHold) (startRetardMs() / 1000L).toInt() else plan.startSec
         if (target <= 0) return
         if (binding.buffering.visibility != View.VISIBLE) return
         // Pendant l'attente de départ d'un film/série : compte à rebours, comme
@@ -2501,7 +2513,7 @@ class PlayerActivity : AppCompatActivity() {
             val elapsed = if (startLeadSince > 0L) {
                 (System.currentTimeMillis() - startLeadSince) / 1000L
             } else 0L
-            val remaining = ((VOD_START_LEAD_MAX_WAIT_MS / 1000L) - elapsed).coerceAtLeast(0L)
+            val remaining = ((startLeadWaitMs() / 1000L) - elapsed).coerceAtLeast(0L)
             binding.preloadBar.visibility = View.GONE
             binding.preloadText.text = "Préchargement : $remaining s restants"
             return
@@ -2575,7 +2587,10 @@ class PlayerActivity : AppCompatActivity() {
                         " · ralentissement continu à 0,90× · «$streamLabel»"
                 )
             }
-            if (!repo.store.ecoMode) {
+            // Le ralentissement continu n'est appliqué qu'aux films/séries.
+            // Sur un direct, il fait reculer la position par rapport au bord
+            // et provoque des rechargements en boucle (image figée).
+            if (directMode && !repo.store.ecoMode) {
                 val cur = exo.playbackParameters.speed
                 if (cur > 0.91f) {
                     exo.playbackParameters = PlaybackParameters(0.90f, 1.0f)
@@ -3251,16 +3266,16 @@ class PlayerActivity : AppCompatActivity() {
         liveResumeDelayMs = 0L
         // Au moins 40 s de retard quand le réglage est actif. Une coupure plus
         // longue garde sa durée.
-        val want = maxOf(delay, if (repo.store.startRetard) LIVE_START_RETARD_MS else 0L)
+        val want = maxOf(delay, startRetardMs())
         if (want < 2_000L) return
         if (!exo.isCurrentMediaItemSeekable) {
             // Pas de fenêtre : on ralentit pour accumuler une petite marge locale.
-            if (repo.store.startRetard) {
+            if (startRetardMs() > 0L) {
                 val prev = exo.playbackParameters.speed
                 exo.playbackParameters = PlaybackParameters(0.90f)
                 handler.postDelayed(
                     { exo.playbackParameters = PlaybackParameters(prev) },
-                    LIVE_START_RETARD_MS
+                    startRetardMs()
                 )
             }
             TimingLog.log(
@@ -3389,15 +3404,21 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Retard de départ choisi dans les réglages, en millisecondes (0 à 40 s). */
+    private fun startRetardMs(): Long = repo.store.startRetardSec * 1000L
+
+    /** Attente maximale pour l'avance de départ d'un film : la même valeur, 40 s au plus. */
+    private fun startLeadWaitMs(): Long = startRetardMs().coerceAtMost(START_RETARD_MAX_MS)
+
     /**
-     * Film/série : attend une avance de 40 s au tout début, au plus 15 s,
-     * avant de montrer la première image. L'avance absorbe les coupures.
+     * Film/série : attend l'avance choisie au tout début, avant de montrer la
+     * première image. L'avance absorbe les coupures.
      */
     private fun startLead(exo: ExoPlayer) {
         if (!startLeadHold) return
         val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
         val waited = System.currentTimeMillis() - startLeadSince
-        if (ahead < VOD_START_LEAD_MS && waited < VOD_START_LEAD_MAX_WAIT_MS) {
+        if (ahead < startRetardMs() && waited < startLeadWaitMs()) {
             binding.buffering.visibility = View.VISIBLE
             return
         }
@@ -3413,7 +3434,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.preloadBar.visibility = View.GONE
         TimingLog.log(
             "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
-                (if (ahead < VOD_START_LEAD_MS) " · avance incomplète, réseau lent" else "") +
+                (if (ahead < startRetardMs()) " · avance incomplète, réseau lent" else "") +
                 " · «$streamLabel»"
         )
     }
