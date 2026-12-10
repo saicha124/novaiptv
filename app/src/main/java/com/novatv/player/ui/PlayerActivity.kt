@@ -1444,6 +1444,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         binding.btnTracks.setOnClickListener { showTracksDialog() }
         binding.btnSource.setOnClickListener { showQualityDialog() }
+        updateRetardLabel()
+        binding.btnRetard.setOnClickListener { showRetardDialog() }
         binding.btnFormat.setOnClickListener { cycleResizeMode() }
         binding.btnReplay.setOnClickListener { showReplayDialog() }
         binding.btnRecord.setOnClickListener { toggleRecording() }
@@ -1548,6 +1550,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.centerFwdLabel.text = "$step s"
         binding.btnRew.text = "◀ $step s"
         binding.btnFwd.text = "$step s ▶"
+        updateRetardLabel()
     }
 
     /** Revenir au direct (quitte le replay en cours). */
@@ -1560,6 +1563,73 @@ class PlayerActivity : AppCompatActivity() {
             playUrl(url)
             updateProgramInfo()
             binding.channelMeta.text = "${channel.group} · ${index + 1}/${list.size}"
+        }
+    }
+
+    /** Libellé court du retard choisi, pour le bouton du lecteur. */
+    private fun retardLabel(sec: Int): String =
+        if (sec <= 0) "aucun" else "$sec s"
+
+    /** Met à jour le bouton « Retard » du lecteur. */
+    private fun updateRetardLabel() {
+        binding.btnRetard.text = "Retard : ${retardLabel(repo.store.startRetardSec)}"
+    }
+
+    /**
+     * Choix du retard pendant la lecture (chaîne, film ou série) : Aucun,
+     * 10, 20, 30 ou 40 s. Le choix est enregistré et appliqué tout de suite.
+     * En direct, la lecture recule ou revient au bord du direct aussitôt.
+     */
+    private fun showRetardDialog() {
+        val values = intArrayOf(0, 10, 20, 30, 40)
+        val labels = arrayOf(
+            "Aucun (bord du direct)",
+            "10 s",
+            "20 s",
+            "30 s",
+            "40 s"
+        )
+        val current = values.indexOf(repo.store.startRetardSec).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Retard au départ")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                dialog.dismiss()
+                applyRetardChoice(values[which])
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun toastRetard(text: String) =
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    /** Enregistre le retard choisi et l'applique à la lecture en cours. */
+    private fun applyRetardChoice(sec: Int) {
+        repo.store.startRetardSec = sec
+        updateRetardLabel()
+        TimingLog.log("réglage: retard au départ = ${sec}s (choix dans le lecteur)")
+        val exo = player
+        if (exo == null) return
+        if (directMode) {
+            // Un film ou une série ne peut pas avancer plus que son tampon :
+            // le choix sert au prochain démarrage du titre.
+            toastRetard("Retard de ${retardLabel(sec)} enregistré pour la prochaine lecture")
+            return
+        }
+        if (!exo.isCurrentMediaItemSeekable) {
+            toastRetard("Retard de ${retardLabel(sec)} enregistré · direct non déplaçable")
+            return
+        }
+        if (sec <= 0) {
+            liveRetardPending = false
+            liveResumeDelayMs = 0L
+            exo.seekToDefaultPosition()
+            toastRetard("Direct au bord, sans retard")
+        } else {
+            val target = (exo.currentPosition - sec * 1000L).coerceAtLeast(0L)
+            exo.seekTo(target)
+            showRetardBadge(sec * 1000L)
+            toastRetard("Retard de $sec s appliqué")
         }
     }
 

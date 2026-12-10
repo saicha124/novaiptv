@@ -1,8 +1,8 @@
 {
-  "versionCode": 265,
-  "versionName": "2.13.167",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.167.apk",
-  "changelog": "2.13.167 : le retard de 40 s au départ devient un réglage. Dans Préférences > Lecture vidéo, « Retard au départ » propose Aucun, 10 s, 20 s (recommandé), 30 s ou 40 s. Le choix s'applique au direct et aux films et séries. Aucun = direct au bord et film immédiat, sans tampon local. Le direct ne se fige plus quand l'image revient en chargement sans avancer : l'app relance la lecture au lieu de rester bloquée.",
-  "sha256": "ee47d5cc0b10ae7216acbde1af8c8f2ab87c1e903f8bc83d7838c38fdb684c6b",
-  "size": 7311830
+  "versionCode": 266,
+  "versionName": "2.13.168",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.168.apk",
+  "changelog": "2.13.168 : pendant la lecture d'une chaîne, d'un film ou d'une série, la barre du lecteur a un bouton « Retard : 20 s ». Il propose Aucun, 10 s, 20 s, 30 s ou 40 s. Le choix s'applique tout de suite : en direct, la lecture recule aussitôt, ou revient au bord du direct avec « Aucun ». Il est enregistré pour les lectures suivantes.",
+  "sha256": "adf7927f8e7d3aff4d40a2a978fcb5d80e5c21e2c8aab44acec737414a24d589",
+  "size": 7312986
 }

@@ -353,6 +353,12 @@
                 android:text="Qualité / source" />
 
             <TextView
+                android:id="@+id/btnRetard"
+                style="@style/TvButton"
+                android:layout_marginLeft="10dp"
+                android:text="Retard : 20 s" />
+
+            <TextView
                 android:id="@+id/btnTracks"
                 style="@style/TvButton"
                 android:layout_marginLeft="10dp"
