@@ -1481,6 +1481,7 @@ class PlayerActivity : AppCompatActivity() {
             hideMenus()
             openDrawer(recents = true)
         }
+        binding.btnQuickRetard.setOnClickListener { showRetardDialog() }
         binding.btnQuickMore.setOnClickListener {
             hideMenus()
             showOverlay()
@@ -1572,7 +1573,9 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Met à jour le bouton « Retard » du lecteur. */
     private fun updateRetardLabel() {
-        binding.btnRetard.text = "Retard : ${retardLabel(repo.store.startRetardSec)}"
+        val text = "Retard : ${retardLabel(repo.store.startRetardSec)}"
+        binding.btnRetard.text = text
+        binding.btnQuickRetard.text = text
     }
 
     /**
@@ -1616,6 +1619,12 @@ class PlayerActivity : AppCompatActivity() {
             toastRetard("Retard de ${retardLabel(sec)} enregistré pour la prochaine lecture")
             return
         }
+        // Direct lu depuis le tampon local : la nouvelle valeur demande un
+        // nouveau tampon, on le relance sur la même chaîne.
+        if (dvrLocalUrl.isNotBlank() && dvrSourceUrl.isNotBlank()) {
+            restartDvrWithRetard(sec)
+            return
+        }
         if (!exo.isCurrentMediaItemSeekable) {
             toastRetard("Retard de ${retardLabel(sec)} enregistré · direct non déplaçable")
             return
@@ -1631,6 +1640,24 @@ class PlayerActivity : AppCompatActivity() {
             showRetardBadge(sec * 1000L)
             toastRetard("Retard de $sec s appliqué")
         }
+    }
+
+    /** Relance le tampon local du direct avec le retard choisi. */
+    private fun restartDvrWithRetard(sec: Int) {
+        val src = dvrSourceUrl
+        TimingLog.log(
+            "dvr: changement de retard depuis le lecteur · ${sec}s · nouvelle session"
+        )
+        // La chaîne a déjà fonctionné avec ce tampon : on la garde éligible.
+        dvrFailedUrls.remove(src)
+        binding.buffering.visibility = View.VISIBLE
+        toastRetard(
+            if (sec <= 0) "Retard supprimé · nouveau tampon"
+            else "Retard de $sec s · nouveau tampon"
+        )
+        // playUrl arrête l'ancien tampon et en ouvre un avec la valeur choisie.
+        // Avec « Aucun », il repart en lecture directe, au bord du direct.
+        playUrl(src)
     }
 
     private fun showQuick() {

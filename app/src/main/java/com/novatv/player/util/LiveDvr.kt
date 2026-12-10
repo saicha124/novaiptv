@@ -149,7 +149,8 @@ object LiveDvr {
         stop()
         val repo = (context.applicationContext as? App)?.repo ?: return ""
         val client = repo.mediaClient()
-        val delay = delaySec.coerceIn(30, 300)
+        // 10 s minimum : le retard choisi dans le lecteur est respecté.
+        val delay = delaySec.coerceIn(10, 300)
         val delayBytes = delay * BYTES_PER_SEC
         val wanted = (delay + MARGIN_SEC) * BYTES_PER_SEC
 
