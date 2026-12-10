@@ -145,6 +145,7 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_NEXT_URL = "next_url"
         const val EXTRA_NEXT_TITLE = "next_title"
         const val EXTRA_VOD_ID = "vod_id"
+        const val EXTRA_POSTER = "vod_poster"
         const val EXTRA_START_MS = "start_ms"
         const val EXTRA_EPISODE_CMD = "episode_cmd"
         const val EXTRA_EPISODE_NUMBER = "episode_number"
@@ -489,6 +490,8 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Titre VOD en cours, pour mémoriser la position de reprise. */
     private var vodId = ""
+    /** Affiche du film ou de la série, montrée pendant le préchargement. */
+    private var vodPoster = ""
     private var pendingSeek = 0L
     /** Position de lecture saine la plus avancée, pour ne jamais repartir de 0. */
     private var lastGoodPosition = 0L
@@ -650,6 +653,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!directUrl.isNullOrBlank()) {
             directMode = true
             vodId = intent.getStringExtra(EXTRA_VOD_ID).orEmpty()
+            vodPoster = intent.getStringExtra(EXTRA_POSTER).orEmpty()
             episodeCmd = intent.getStringExtra(EXTRA_EPISODE_CMD).orEmpty()
             episodeNumber = intent.getIntExtra(EXTRA_EPISODE_NUMBER, 0)
             seriesId = intent.getStringExtra(EXTRA_SERIES_ID).orEmpty()
@@ -2470,9 +2474,17 @@ class PlayerActivity : AppCompatActivity() {
                 binding.preloadBar.visibility = View.GONE
                 return
             }
-            // Pendant le buffering après la libération, on garde le cercle mais
-            // on cache la barre trompeuse et l'image figée.
-            binding.bufferingImage.visibility = View.GONE
+            // Film/série : l'affiche reste pendant le tampon initial, à la
+            // place de l'image grise, jusqu'à la première image du flux.
+            val posterWaiting = directMode && !firstFrameLogged && vodPoster.isNotBlank()
+            if (posterWaiting) {
+                if (binding.bufferingImage.drawable == null) showPreloadLogo()
+                binding.bufferingImage.visibility = View.VISIBLE
+            } else {
+                // Pendant le buffering après la libération, on garde le cercle mais
+                // on cache la barre trompeuse et l'image figée.
+                binding.bufferingImage.visibility = View.GONE
+            }
             binding.preloadBar.visibility = View.GONE
             return
         }
@@ -3332,7 +3344,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun showPreloadLogo() {
         val img = binding.bufferingImage
         img.visibility = View.VISIBLE
-        val logo = current?.logo.orEmpty()
+        // Film ou série : son affiche ; direct : le logo de la chaîne.
+        val logo = if (directMode) vodPoster else current?.logo.orEmpty()
         if (logo.isBlank()) {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             img.setImageResource(R.drawable.bg_logo)

@@ -558,6 +558,7 @@ class VodDetailActivity : AppCompatActivity() {
                         .putExtra(PlayerActivity.EXTRA_TITLE, title)
                         .putExtra(PlayerActivity.EXTRA_VOD_ID, download.request.id)
                         .putExtra(PlayerActivity.EXTRA_SERIES_ID, current.id)
+                        .putExtra(PlayerActivity.EXTRA_POSTER, current.poster.orEmpty())
                         .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(download.request.id))
                 )
                 return
@@ -587,6 +588,7 @@ class VodDetailActivity : AppCompatActivity() {
                     .putExtra(PlayerActivity.EXTRA_URL, url)
                     .putExtra(PlayerActivity.EXTRA_TITLE, current.name)
                     .putExtra(PlayerActivity.EXTRA_VOD_ID, current.id)
+                    .putExtra(PlayerActivity.EXTRA_POSTER, current.poster.orEmpty())
                     // Le cmd du film permet de redemander un lien frais si le CDN
                     // refuse la lecture (401), comme pour un épisode.
                     .putExtra(PlayerActivity.EXTRA_EPISODE_CMD, current.cmd)
@@ -661,6 +663,10 @@ class VodDetailActivity : AppCompatActivity() {
                 .putExtra(PlayerActivity.EXTRA_VOD_ID, episode.id)
                 .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(episode.id))
                 .putExtra(PlayerActivity.EXTRA_EPISODE_CMD, episode.cmd)
+                .putExtra(
+                    PlayerActivity.EXTRA_POSTER,
+                    current.poster.orEmpty().ifBlank { episode.image }
+                )
                 .putExtra(PlayerActivity.EXTRA_EPISODE_NUMBER, episode.number)
                 .putExtra(PlayerActivity.EXTRA_SERIES_ID, current.id)
             // Le lien de l'épisode suivant est résolu par le lecteur au moment de

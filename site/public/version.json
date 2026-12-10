@@ -1,8 +1,8 @@
 {
-  "versionCode": 262,
-  "versionName": "2.13.164",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.164.apk",
-  "changelog": "2.13.164 : une chaîne qui a échoué en tampon local (refus 401/403 ou aucune image en 60 s) reste en lecture directe jusqu'à la fermeture du lecteur, donc plus de bascule en boucle. Le préchargement affiche le logo de la chaîne au lieu de l'image grise. Les codes HTTP sont expliqués à l'écran (401 identifiants refusés, 404 chaîne ou film introuvable...).",
-  "sha256": "3180f359fdc2736e8c09b648d98e3a3d69c99cafd8c75588fbf62eb33fa7f48f",
-  "size": 7311364
+  "versionCode": 263,
+  "versionName": "2.13.165",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.165.apk",
+  "changelog": "2.13.165 : l'affiche du film ou de la série remplace l'image grise pendant le préchargement. Les rails de genre cochés (Action, Comédie, Thriller, Animation, Science-fiction, Drame) restent affichés avec 20 films, complétés par le reste du catalogue et par les catégories du portail. Dans « Personnaliser les rails », les libellés sont « Top film du moment » et « Top séries du moment ».",
+  "sha256": "e70127641d158042348c964bf39b9447b29c2402d7dfd295e02dae187413bfe4",
+  "size": 7311352
 }

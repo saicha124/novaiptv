@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
             "resume" to "Reprendre la lecture",
             "live" to "En ce moment à la TV (chaînes françaises)",
             "recent_movies" to "Nouveautés Films",
-            "top_movies" to "🔥 Top 100 Films du moment",
+            "top_movies" to "🔥 Top film du moment",
             "movie_category" to "🎲 Films Aléatoires par Catégorie (20 films · 15 min)",
             "genre_action" to "🎲 Action (20 films aléatoires · dynamique)",
             "genre_comedy" to "🎲 Comédie (20 films aléatoires · dynamique)",
@@ -88,7 +88,7 @@ class MainActivity : AppCompatActivity() {
             "genre_scifi" to "🎲 Science-fiction (20 films aléatoires · dynamique)",
             "genre_drama" to "🎲 Drame (20 films aléatoires · dynamique)",
             "recent_series" to "Nouveautés Séries",
-            "top_series" to "🔥 Top 100 Séries du moment",
+            "top_series" to "🔥 Top séries du moment",
             "series_category" to "🎲 Séries Aléatoires par Catégorie (20 séries · 15 min)",
             "evening" to "Ce soir à la TV (Prime-Time 21h)",
             "sport" to "⚽ Chaînes Sport en direct"
@@ -189,6 +189,8 @@ class MainActivity : AppCompatActivity() {
     private val portalFilled = HashSet<String>()
     private var heavyKey = ""
     private var heavyJob: Job? = null
+    /** Source et quart d'heure du dernier repli des genres sur le portail. */
+    private var genrePortalKey = ""
 
     /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
     private var featuredFilm: VodItem? = null
@@ -1104,6 +1106,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
         if (genreLog.isNotEmpty()) TimingLog.log("rails genre: ${genreLog.joinToString(" · ")}")
+        // Un genre encore vide : les catégories du portail peuvent le remplir
+        // même quand le catalogue complet n'est pas encore en cache.
+        if (genreRails.any { heavyGenres[it.railId].isNullOrEmpty() }) ensureGenrePortalFill()
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
@@ -1537,15 +1542,16 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val seriesId = OfflineDownloads.seriesOf(this, row.id)
-        OfflineDownloads.downloadedVodItemsAll(this)
+        val vod = OfflineDownloads.downloadedVodItemsAll(this)
             .firstOrNull { it.id == row.id || it.id == seriesId }
-            ?.let { repo.store.addVodRecent(it) }
+        vod?.let { repo.store.addVodRecent(it) }
         startActivity(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_URL, download.request.uri.toString())
                 .putExtra(PlayerActivity.EXTRA_TITLE, row.title)
                 .putExtra(PlayerActivity.EXTRA_VOD_ID, row.id)
                 .putExtra(PlayerActivity.EXTRA_SERIES_ID, seriesId)
+                .putExtra(PlayerActivity.EXTRA_POSTER, vod?.poster.orEmpty())
                 .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(row.id))
         )
     }
@@ -2542,18 +2548,28 @@ class MainActivity : AppCompatActivity() {
             return keywords.any { lower.contains(it) }
         }
 
-        /** 20 films mélangés, stables pendant le quart d'heure courant. */
+        /**
+         * 20 films mélangés, stables pendant le quart d'heure courant : ceux du
+         * genre d'abord, puis les autres films du catalogue pour que la rangée
+         * soit toujours remplie.
+         */
         fun pick(pool: List<VodItem>): List<VodItem> {
             val slot = System.currentTimeMillis() / RAIL_SLOT_MS
-            return frenchFilms(pool.filter { it.kind == VodItem.KIND_MOVIE })
+            val seed = slot xor railId.hashCode().toLong()
+            val films = frenchFilms(pool.filter { it.kind == VodItem.KIND_MOVIE })
                 .distinctBy { it.name.orEmpty().trim().lowercase() }
-                .shuffled(java.util.Random(slot))
-                .take(20)
+            val matched = films.filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") }
+            val matchedIds = matched.mapTo(HashSet()) { it.id }
+            val picked = ArrayList<VodItem>(20)
+            picked.addAll(matched.shuffled(java.util.Random(seed)))
+            picked.addAll(
+                films.filterNot { it.id in matchedIds }.shuffled(java.util.Random(seed + 1))
+            )
+            return picked.take(20)
         }
 
         /** Films du genre trouvés dans le pool donné (aperçu ou cache complet). */
-        fun items(pool: List<VodItem>): List<VodItem> =
-            pick(pool.filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") })
+        fun items(pool: List<VodItem>): List<VodItem> = pick(pool)
 
         /** Nombre de films que la rangée affichera (0 si elle reste masquée). */
         fun shownCount(preview: List<VodItem>, ready: List<VodItem>): Int {
@@ -2619,6 +2635,18 @@ class MainActivity : AppCompatActivity() {
             // une par une, en arrière-plan, sans bloquer l'accueil.
             fillGenresFromPortal(computed.genres)
         }
+    }
+
+    /**
+     * Repli de secours des genres sur le portail, quand le cache local ne donne
+     * aucun film : une seule tentative par source et par quart d'heure.
+     */
+    private fun ensureGenrePortalFill() {
+        if (!repo.store.hasSource) return
+        val key = "${repo.store.activePlaylistId}|${System.currentTimeMillis() / RAIL_SLOT_MS}"
+        if (key == genrePortalKey || heavyJob?.isActive == true) return
+        genrePortalKey = key
+        lifecycleScope.launch { fillGenresFromPortal(heavyGenres.toMap()) }
     }
 
     /**
