@@ -155,6 +155,8 @@ class PlayerActivity : AppCompatActivity() {
         /** Sans nouvelle image pendant ce délai, le flux est considéré figé. */
         private const val STALL_MS = 15_000L
         private const val WATCH_MS = 5_000L
+        /** Sans aucune image du tampon local après ce délai, on repasse en direct. */
+        private const val DVR_FIRST_FRAME_MS = 60_000L
         /** Avance minimale avant de mettre la lecture en pause pour recharger. */
         private const val REFILL_FLOOR_MS = 4_000L
         /** Réserve d'octets estimée par seconde de vidéo (~9 Mbit/s). */
@@ -334,6 +336,28 @@ class PlayerActivity : AppCompatActivity() {
                 // image : pendant ce remplissage le buffering est normal, on ne
                 // doit pas relancer (sinon le remplissage ne finit jamais).
                 val dvrFilling = dvrLocalUrl.isNotBlank() && !firstFrameLogged
+                // Tampon local muet depuis 60 s : il ne donnera pas d'image. On
+                // revient à l'URL directe au lieu d'attendre à vide.
+                if (dvrFilling && dvrBufferingStart > 0L &&
+                    nowBuf - dvrBufferingStart >= DVR_FIRST_FRAME_MS
+                ) {
+                    val src = dvrSourceUrl
+                    if (src.isNotBlank()) {
+                        TimingLog.log(
+                            "dvr: aucune image après ${DVR_FIRST_FRAME_MS / 1000}s" +
+                                " · bascule sur la lecture directe · «$streamLabel»"
+                        )
+                        LiveDvr.stop()
+                        dvrFailedUrl = src
+                        dvrSourceUrl = ""
+                        dvrLocalUrl = ""
+                        dvrBufferingStart = 0L
+                        binding.bufferingImage.visibility = View.GONE
+                        handler.post { playUrl(src) }
+                        handler.postDelayed(this, WATCH_MS)
+                        return
+                    }
+                }
                 // Pendant l'attente de départ d'un film, on ne relance pas.
                 val preloadHold = startLeadHold
                 // Si le buffering dure trop longtemps (lien mort, 401 en boucle),
@@ -2374,6 +2398,23 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
+     * État du serveur vu par le tampon local, affiché sous le compte à rebours.
+     * Il sépare une chaîne en panne d'un souci de la box.
+     */
+    private fun dvrServerLabel(): String {
+        val st = LiveDvr.status() ?: return ""
+        return when {
+            st.upstreamCode == 401 || st.upstreamCode == 403 ->
+                "Serveur : accès refusé (HTTP ${st.upstreamCode})"
+            st.bytesWritten == 0L && st.error != null -> "Serveur : ${st.error}"
+            st.rateKBps > 0L ->
+                "Serveur : HTTP ${st.upstreamCode} · ${st.rateKBps} Ko/s" +
+                    (if (st.reconnects > 0) " · ${st.reconnects} reconnexion(s)" else "")
+            else -> "Serveur : réponse en attente"
+        }
+    }
+
+    /**
      * Barre de progression de l'attente. La cible est le seuil de démarrage
      * (30 s au plus), pas la réserve finale : la barre ne doit pas laisser
      * croire qu'il faut attendre 120 s avant la première image.
@@ -2390,7 +2431,9 @@ class PlayerActivity : AppCompatActivity() {
             binding.buffering.visibility = View.VISIBLE
             binding.bufferingImage.visibility = View.VISIBLE
             binding.preloadBar.visibility = View.GONE
-            binding.preloadText.text = "Préchargement du direct : $remaining s restants"
+            val server = dvrServerLabel()
+            binding.preloadText.text = "Préchargement du direct : $remaining s restants" +
+                (if (server.isBlank()) "" else "\n$server")
             return
         }
         // Après la fin de l'attente de départ, on cache la barre et l'image

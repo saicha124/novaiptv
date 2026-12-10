@@ -119,6 +119,29 @@ object LiveDvr {
     val writePosBytes: Long get() = sessions[currentSessionId]?.writePos ?: 0L
     val isFinished: Boolean get() = sessions[currentSessionId]?.finished ?: false
 
+    /** État de l'amont, pour dire à l'écran si c'est le serveur qui ne répond pas. */
+    data class Status(
+        val upstreamCode: Int,
+        val error: String?,
+        val rateKBps: Long,
+        val reconnects: Int,
+        val bytesWritten: Long,
+        val finished: Boolean
+    )
+
+    /** État de la session courante, ou null si aucun tampon local ne tourne. */
+    fun status(): Status? {
+        val s = sessions[currentSessionId] ?: return null
+        return Status(
+            upstreamCode = s.upstreamStatus,
+            error = s.downloadError,
+            rateKBps = s.rateBytesPerSec / 1024,
+            reconnects = s.reconnects,
+            bytesWritten = s.writePos,
+            finished = s.finished
+        )
+    }
+
     // ---------- API publique ----------
 
     fun start(context: Context, sourceUrl: String, delaySec: Int): String {
@@ -354,9 +377,14 @@ object LiveDvr {
 
     // ---------- Écriture amont ----------
 
-    /** Erreurs pour lesquelles réessayer ne sert à rien. */
+    /**
+     * Erreurs pour lesquelles réessayer ne sert à rien. 401 et 403 en font
+     * partie : un jeton refusé le reste, un nouvel essai donne le même refus.
+     * On rend l'erreur au lecteur dès le premier essai pour qu'il passe en
+     * lecture directe.
+     */
     private fun definitive(code: Int): Boolean =
-        code in 400..499 && code != 408 && code != 429 && code != 401 && code != 403
+        code in 400..499 && code != 408 && code != 429
 
     private fun backoffMs(attempt: Int): Long {
         val ms = when (attempt) {

@@ -1,8 +1,8 @@
 {
-  "versionCode": 260,
-  "versionName": "2.13.162",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.162.apk",
-  "changelog": "2.13.162 : le tampon local du direct se reconnecte seul au serveur (1, 2, 4, 8 s puis toutes les 20 s), garde la réponse ouverte pendant la coupure, détecte un serveur muet après 20 s, tient le retard de 40 s même en cas de rafale, et écrit son tampon sur disque au lieu de la mémoire.",
-  "sha256": "8709361477cce0a5fec98bfc58024c5314474fc9ddfb549d6b2888e3a7003229",
-  "size": 7309683
+  "versionCode": 261,
+  "versionName": "2.13.163",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.163.apk",
+  "changelog": "2.13.163 : un refus 401 ou 403 du serveur est traité comme définitif dès le premier essai, donc le direct passe tout de suite en lecture directe. Si le tampon local ne donne aucune image en 60 s, la lecture repart sur l'URL directe. Pendant le préchargement, l'écran affiche l'état du serveur (code HTTP, débit, reconnexions) pour voir si la chaîne répond.",
+  "sha256": "61e1358ee3b84674eadc6a9307e376f372ad244bd5ff0294bd3b9981c48c51e1",
+  "size": 7310719
 }
