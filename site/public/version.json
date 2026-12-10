@@ -1,8 +1,8 @@
 {
-  "versionCode": 263,
-  "versionName": "2.13.165",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.165.apk",
-  "changelog": "2.13.165 : l'affiche du film ou de la série remplace l'image grise pendant le préchargement. Les rails de genre cochés (Action, Comédie, Thriller, Animation, Science-fiction, Drame) restent affichés avec 20 films, complétés par le reste du catalogue et par les catégories du portail. Dans « Personnaliser les rails », les libellés sont « Top film du moment » et « Top séries du moment ».",
-  "sha256": "e70127641d158042348c964bf39b9447b29c2402d7dfd295e02dae187413bfe4",
-  "size": 7311352
+  "versionCode": 264,
+  "versionName": "2.13.166",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.166.apk",
+  "changelog": "2.13.166 : les rails Action, Comédie, Thriller, Animation, Science-fiction et Drame ne contiennent que des films de leur genre et en français. Plus aucun film d'un autre genre ne complète la rangée. Quand le catalogue ne donne pas assez de films du genre, les catégories du genre du portail Stalker complètent la rangée, jusqu'à trois catégories. Le titre de la rangée affiche le nombre réel de films.",
+  "sha256": "bebba46ebdb5a63dd1da70b93261e57f4cc67a9fd815682a8f1d9d6b04714512",
+  "size": 7311922
 }

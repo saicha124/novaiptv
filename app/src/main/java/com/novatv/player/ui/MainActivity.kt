@@ -1108,7 +1108,9 @@ class MainActivity : AppCompatActivity() {
         if (genreLog.isNotEmpty()) TimingLog.log("rails genre: ${genreLog.joinToString(" · ")}")
         // Un genre encore vide : les catégories du portail peuvent le remplir
         // même quand le catalogue complet n'est pas encore en cache.
-        if (genreRails.any { heavyGenres[it.railId].isNullOrEmpty() }) ensureGenrePortalFill()
+        if (genreRails.any { heavyGenres[it.railId].orEmpty().size < GENRE_FILL }) {
+            ensureGenrePortalFill()
+        }
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = recentVod(frenchFilms(series))
         if (recentSeries.isNotEmpty()) {
@@ -1187,9 +1189,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Film en français : marqueur VF, VOSTFR, FRENCH ou FRANÇAIS dans le titre ou la catégorie. */
-    private fun isFrench(item: VodItem): Boolean =
-        FRENCH_MARK.containsMatchIn(item.name.orEmpty()) || FRENCH_MARK.containsMatchIn(item.category.orEmpty())
+    /** Film en français : marqueur VF, VOSTFR, FRENCH ou FRANÇAIS dans le titre, la catégorie ou la langue. */
+    private fun isFrench(item: VodItem): Boolean {
+        if (FRENCH_MARK.containsMatchIn(item.name.orEmpty())) return true
+        if (FRENCH_MARK.containsMatchIn(item.category.orEmpty())) return true
+        val lang = item.language.orEmpty().trim().lowercase()
+        return lang == "fr" || lang == "vf" || lang == "vff" || lang == "vostfr" ||
+            lang == "french" || lang == "français" || lang == "francais"
+    }
 
     /** Films en français ; un portail qui ne marque aucune langue garde tout son catalogue. */
     private fun frenchFilms(items: List<VodItem>): List<VodItem> =
@@ -2532,9 +2539,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Rail d'un genre : 20 films du catalogue qui portent ce genre dans leur nom
-     * ou leur catégorie, retirés au hasard toutes les 15 minutes. Si le catalogue
-     * en cache ne donne pas assez de titres, les catégories du portail servent de
+     * Rail d'un genre : films français du catalogue qui portent ce genre dans
+     * leur nom ou leur catégorie, retirés au hasard toutes les 15 minutes.
+     * Aucun film d'un autre genre ne complète la rangée. Si le catalogue en
+     * cache ne donne pas assez de titres, les catégories du portail servent de
      * source de secours (voir [fillGenresFromPortal]).
      */
     private inner class GenreRail(
@@ -2549,23 +2557,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         /**
-         * 20 films mélangés, stables pendant le quart d'heure courant : ceux du
-         * genre d'abord, puis les autres films du catalogue pour que la rangée
-         * soit toujours remplie.
+         * Films du genre, français seulement, mélangés et stables pendant le
+         * quart d'heure courant. Aucun film d'un autre genre n'est ajouté :
+         * une rangée courte reste courte plutôt que fausse.
          */
         fun pick(pool: List<VodItem>): List<VodItem> {
             val slot = System.currentTimeMillis() / RAIL_SLOT_MS
             val seed = slot xor railId.hashCode().toLong()
-            val films = frenchFilms(pool.filter { it.kind == VodItem.KIND_MOVIE })
+            val films = pool.filter { it.kind == VodItem.KIND_MOVIE }
                 .distinctBy { it.name.orEmpty().trim().lowercase() }
-            val matched = films.filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") }
-            val matchedIds = matched.mapTo(HashSet()) { it.id }
-            val picked = ArrayList<VodItem>(20)
-            picked.addAll(matched.shuffled(java.util.Random(seed)))
-            picked.addAll(
-                films.filterNot { it.id in matchedIds }.shuffled(java.util.Random(seed + 1))
-            )
-            return picked.take(20)
+            // Un portail qui ne marque aucune langue garde son catalogue,
+            // sinon la rangée resterait vide.
+            val french = films.filter { isFrench(it) }
+            val scoped = if (french.isNotEmpty()) french else films
+            return scoped
+                .filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") }
+                .shuffled(java.util.Random(seed))
+                .take(GENRE_FILL)
         }
 
         /** Films du genre trouvés dans le pool donné (aperçu ou cache complet). */
@@ -2583,7 +2591,7 @@ class MainActivity : AppCompatActivity() {
             if (films.size < MIN_RAIL_CARDS) return null
             return HomeSection(
                 eyebrow = getString(R.string.home_eyebrow_movies),
-                title = "$label · 20 films",
+                title = "$label · ${films.size} films",
                 cards = films.map { vodCard(it) },
                 actionLabel = getString(R.string.home_see_all),
                 onAction = { openVod(VodItem.KIND_MOVIE) },
@@ -2671,19 +2679,30 @@ class MainActivity : AppCompatActivity() {
         for (rail in sparse) {
             // Changement de source ou coroutine annulée : on arrête tout de suite.
             if (portalStopped(sourceId)) return
-            // Une seule catégorie par genre : pas de téléchargement en chaîne.
-            val category = categories.firstOrNull { rail.matches(it.name) } ?: continue
-            val items = runCatching { repo.moviesOfCategory(category) }
-                .getOrElse { error ->
-                    if (error is java.util.concurrent.CancellationException) throw error
-                    emptyList()
-                }
-            // Les films lus après un changement de source ne sont pas gardés.
-            if (portalStopped(sourceId)) return
             val pool = ArrayList<VodItem>()
             local[rail.railId]?.let { pool.addAll(it) }
-            pool.addAll(items.filter { rail.matches("${it.name.orEmpty()} ${it.category.orEmpty()}") })
-            val picked = rail.pick(pool)
+            var picked = rail.pick(pool)
+            // Plusieurs catégories du même genre au besoin : une catégorie
+            // presque vide ne doit pas laisser la rangée incomplète. Trois au
+            // maximum, pour ne pas télécharger tout le portail.
+            var tried = 0
+            for (category in categories.filter { rail.matches(it.name) }) {
+                if (tried >= 3 || picked.size >= GENRE_FILL) break
+                tried++
+                val items = runCatching { repo.moviesOfCategory(category) }
+                    .getOrElse { error ->
+                        if (error is java.util.concurrent.CancellationException) throw error
+                        emptyList()
+                    }
+                // Les films lus après un changement de source ne sont pas gardés.
+                if (portalStopped(sourceId)) return
+                // La catégorie prouve le genre : un titre sans catégorie
+                // enregistrée prend le nom de la catégorie lue.
+                pool.addAll(items.map {
+                    if (it.category.isNullOrBlank()) it.copy(category = category.name) else it
+                })
+                picked = rail.pick(pool)
+            }
             if (picked.size > (local[rail.railId]?.size ?: 0)) filled[rail.railId] = picked
         }
         if (filled.isEmpty() || portalStopped(sourceId)) return
