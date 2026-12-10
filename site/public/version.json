@@ -1,8 +1,8 @@
 {
-  "versionCode": 268,
-  "versionName": "2.13.170",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.170.apk",
-  "changelog": "2.13.170 : pendant un direct sans tampon, choisir 10, 20, 30 ou 40 s ouvre maintenant le tampon local et applique la valeur tout de suite. Le journal écrit chaque cas (appliqué, nouveau tampon, non appliqué).",
-  "sha256": "6f0921e789a7f47b84b19b6b95b4907adfbdf17fdb3bebe99dc28d15507ffd4e",
-  "size": 7314104
+  "versionCode": 269,
+  "versionName": "2.13.171",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.171.apk",
+  "changelog": "2.13.171 : un choix de retard sur un direct ouvre ou relance le tampon dans tous les cas (journalise directMode, dvr, seekable, hls pour diagnostiquer), le dialogue se ferme si l'activité se met en pause. Le journal indique la cause exacte si le tampon ne s'ouvre pas.",
+  "sha256": "a911915ea42c62bcb7a4a2dc5819018d87a2a41c2561bad667db19360dcb0f9e",
+  "size": 7314371
 }

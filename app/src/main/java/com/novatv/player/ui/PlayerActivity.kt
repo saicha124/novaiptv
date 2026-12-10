@@ -532,6 +532,8 @@ class PlayerActivity : AppCompatActivity() {
     private val warnedHosts = HashSet<String>()
     private var appliedSubtitleLang = ""
     private var pipReceiver: BroadcastReceiver? = null
+    /** Dialogue « Retard au départ » ouvert, à fermer si l'activité se met en pause. */
+    private var retardDialog: AlertDialog? = null
 
     /** Sélecteur de sous-titre externe (.srt depuis Download ou une clé USB). */
     private val subtitlePicker = registerForActivityResult(
@@ -719,6 +721,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        retardDialog?.dismiss()
+        retardDialog = null
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(savePositionRunnable)
         handler.removeCallbacks(stallWatchdog)
@@ -1593,13 +1597,17 @@ class PlayerActivity : AppCompatActivity() {
             "40 s"
         )
         val current = values.indexOf(repo.store.startRetardSec).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        retardDialog = AlertDialog.Builder(this)
             .setTitle("Retard au départ")
             .setSingleChoiceItems(labels, current) { dialog, which ->
                 dialog.dismiss()
+                retardDialog = null
                 applyRetardChoice(values[which])
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel) { d, _ ->
+                d.dismiss()
+                retardDialog = null
+            }
             .show()
     }
 
@@ -1608,59 +1616,69 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Enregistre le retard choisi et l'applique à la lecture en cours. */
     private fun applyRetardChoice(sec: Int) {
-        repo.store.startRetardSec = sec
-        updateRetardLabel()
-        TimingLog.log("réglage: retard au départ = ${sec}s (choix dans le lecteur)")
-        val exo = player
-        if (exo == null) {
-            TimingLog.log("réglage: retard de ${sec}s enregistré · aucun lecteur")
-            return
-        }
-        if (directMode) {
-            // Un film ou une série ne peut pas avancer plus que son tampon :
-            // le choix sert au prochain démarrage du titre.
-            toastRetard("Retard de ${retardLabel(sec)} enregistré pour la prochaine lecture")
-            return
-        }
-        // Direct déjà lu depuis le tampon local : la nouvelle valeur demande un
-        // nouveau tampon, on le relance sur la même chaîne.
-        val dvrActive = dvrLocalUrl.isNotBlank() && dvrSourceUrl.isNotBlank()
-        if (dvrActive) {
-            restartDvrWithRetard(sec)
-            return
-        }
-        // Direct sans tampon : pour un retard demandé, on ouvre le tampon en
-        // relançant la chaîne. Sans cela le choix resterait sans effet.
-        if (sec > 0 && !downloadedPlayback && !LiveDvr.isHls(currentUrl) &&
-            currentUrl.isNotBlank()
-        ) {
-            restartDvrWithRetard(sec)
-            return
-        }
-        if (!exo.isCurrentMediaItemSeekable) {
+        try {
+            repo.store.startRetardSec = sec
+            updateRetardLabel()
+            TimingLog.log("réglage: retard au départ = ${sec}s (choix dans le lecteur)")
+            val exo = player
+            if (exo == null) {
+                TimingLog.log("réglage: retard de ${sec}s enregistré · aucun lecteur")
+                return
+            }
             TimingLog.log(
-                "réglage: retard de ${sec}s non appliqué · direct sans fenêtre ni tampon" +
-                    " · «$streamLabel»"
+                "réglage: directMode=$directMode · dvr=${dvrLocalUrl.isNotBlank()}" +
+                    " · seekable=${exo.isCurrentMediaItemSeekable} · hls=${LiveDvr.isHls(currentUrl)}" +
+                    " · url=${currentUrl.take(32)}"
             )
-            toastRetard("Retard de ${retardLabel(sec)} enregistré · chaîne sans fenêtre")
-            return
-        }
-        if (sec <= 0) {
-            liveRetardPending = false
-            liveResumeDelayMs = 0L
-            exo.seekToDefaultPosition()
-            TimingLog.log("réglage: direct ramené au bord par le choix « Aucun » · «$streamLabel»")
-            toastRetard("Direct au bord, sans retard")
-        } else {
-            val from = exo.currentPosition
-            val target = (from - sec * 1000L).coerceAtLeast(0L)
-            exo.seekTo(target)
-            showRetardBadge(sec * 1000L)
-            TimingLog.log(
-                "réglage: recul de ${sec}s appliqué au direct · pos ${from / 1000}s → " +
-                    "${exo.currentPosition / 1000}s · «$streamLabel»"
-            )
-            toastRetard("Retard de $sec s appliqué")
+            if (directMode) {
+                // Un film ou une série ne peut pas avancer plus que son tampon :
+                // le choix sert au prochain démarrage du titre.
+                toastRetard("Retard de ${retardLabel(sec)} enregistré pour la prochaine lecture")
+                return
+            }
+            // Direct déjà lu depuis le tampon local : la nouvelle valeur demande un
+            // nouveau tampon, on le relance sur la même chaîne.
+            val dvrActive = dvrLocalUrl.isNotBlank() && dvrSourceUrl.isNotBlank()
+            if (dvrActive) {
+                restartDvrWithRetard(sec)
+                return
+            }
+            // Direct sans tampon : pour un retard demandé, on ouvre le tampon en
+            // relançant la chaîne. Sans cela le choix resterait sans effet. On
+            // tente systématiquement (playUrl décide si le tampon est possible),
+            // pour ne jamais laisser un choix sans effet ni sans trace.
+            if (sec > 0 && !downloadedPlayback && currentUrl.isNotBlank()) {
+                restartDvrWithRetard(sec)
+                return
+            }
+            if (!exo.isCurrentMediaItemSeekable) {
+                TimingLog.log(
+                    "réglage: retard de ${sec}s non appliqué · direct sans fenêtre ni tampon" +
+                        " · «$streamLabel»"
+                )
+                toastRetard("Retard de ${retardLabel(sec)} enregistré · chaîne sans fenêtre")
+                return
+            }
+            if (sec <= 0) {
+                liveRetardPending = false
+                liveResumeDelayMs = 0L
+                exo.seekToDefaultPosition()
+                TimingLog.log("réglage: direct ramené au bord par le choix « Aucun » · «$streamLabel»")
+                toastRetard("Direct au bord, sans retard")
+            } else {
+                val from = exo.currentPosition
+                val target = (from - sec * 1000L).coerceAtLeast(0L)
+                exo.seekTo(target)
+                showRetardBadge(sec * 1000L)
+                TimingLog.log(
+                    "réglage: recul de ${sec}s appliqué au direct · pos ${from / 1000}s → " +
+                        "${exo.currentPosition / 1000}s · «$streamLabel»"
+                )
+                toastRetard("Retard de $sec s appliqué")
+            }
+        } catch (e: Exception) {
+            TimingLog.log("réglage: erreur lors de l'application · ${e.javaClass.simpleName} · ${e.message}")
+            toastRetard("Retard de ${retardLabel(sec)} enregistré")
         }
     }
 
@@ -1674,9 +1692,13 @@ class PlayerActivity : AppCompatActivity() {
         // La chaîne a déjà fonctionné avec ce tampon : on la garde éligible.
         dvrFailedUrls.remove(src)
         binding.buffering.visibility = View.VISIBLE
+        val hls = LiveDvr.isHls(src)
         toastRetard(
-            if (sec <= 0) "Retard supprimé · nouveau tampon"
-            else "Retard de $sec s · nouveau tampon"
+            if (sec <= 0) {
+                if (hls) "Retard supprimé" else "Retard supprimé · nouveau tampon"
+            } else {
+                if (hls) "Retard de $sec s appliqué" else "Retard de $sec s · nouveau tampon"
+            }
         )
         // playUrl arrête l'ancien tampon et en ouvre un avec la valeur choisie.
         // Avec « Aucun », il repart en lecture directe, au bord du direct.
