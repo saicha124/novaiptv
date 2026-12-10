@@ -1612,41 +1612,64 @@ class PlayerActivity : AppCompatActivity() {
         updateRetardLabel()
         TimingLog.log("réglage: retard au départ = ${sec}s (choix dans le lecteur)")
         val exo = player
-        if (exo == null) return
+        if (exo == null) {
+            TimingLog.log("réglage: retard de ${sec}s enregistré · aucun lecteur")
+            return
+        }
         if (directMode) {
             // Un film ou une série ne peut pas avancer plus que son tampon :
             // le choix sert au prochain démarrage du titre.
             toastRetard("Retard de ${retardLabel(sec)} enregistré pour la prochaine lecture")
             return
         }
-        // Direct lu depuis le tampon local : la nouvelle valeur demande un
+        // Direct déjà lu depuis le tampon local : la nouvelle valeur demande un
         // nouveau tampon, on le relance sur la même chaîne.
-        if (dvrLocalUrl.isNotBlank() && dvrSourceUrl.isNotBlank()) {
+        val dvrActive = dvrLocalUrl.isNotBlank() && dvrSourceUrl.isNotBlank()
+        if (dvrActive) {
+            restartDvrWithRetard(sec)
+            return
+        }
+        // Direct sans tampon : pour un retard demandé, on ouvre le tampon en
+        // relançant la chaîne. Sans cela le choix resterait sans effet.
+        if (sec > 0 && !downloadedPlayback && !LiveDvr.isHls(currentUrl) &&
+            currentUrl.isNotBlank()
+        ) {
             restartDvrWithRetard(sec)
             return
         }
         if (!exo.isCurrentMediaItemSeekable) {
-            toastRetard("Retard de ${retardLabel(sec)} enregistré · direct non déplaçable")
+            TimingLog.log(
+                "réglage: retard de ${sec}s non appliqué · direct sans fenêtre ni tampon" +
+                    " · «$streamLabel»"
+            )
+            toastRetard("Retard de ${retardLabel(sec)} enregistré · chaîne sans fenêtre")
             return
         }
         if (sec <= 0) {
             liveRetardPending = false
             liveResumeDelayMs = 0L
             exo.seekToDefaultPosition()
+            TimingLog.log("réglage: direct ramené au bord par le choix « Aucun » · «$streamLabel»")
             toastRetard("Direct au bord, sans retard")
         } else {
-            val target = (exo.currentPosition - sec * 1000L).coerceAtLeast(0L)
+            val from = exo.currentPosition
+            val target = (from - sec * 1000L).coerceAtLeast(0L)
             exo.seekTo(target)
             showRetardBadge(sec * 1000L)
+            TimingLog.log(
+                "réglage: recul de ${sec}s appliqué au direct · pos ${from / 1000}s → " +
+                    "${exo.currentPosition / 1000}s · «$streamLabel»"
+            )
             toastRetard("Retard de $sec s appliqué")
         }
     }
 
     /** Relance le tampon local du direct avec le retard choisi. */
     private fun restartDvrWithRetard(sec: Int) {
-        val src = dvrSourceUrl
+        val src = dvrSourceUrl.ifBlank { currentUrl }
         TimingLog.log(
-            "dvr: changement de retard depuis le lecteur · ${sec}s · nouvelle session"
+            "dvr: changement de retard depuis le lecteur · ${sec}s · nouvelle session" +
+                " · tampon actif=${dvrLocalUrl.isNotBlank()}"
         )
         // La chaîne a déjà fonctionné avec ce tampon : on la garde éligible.
         dvrFailedUrls.remove(src)

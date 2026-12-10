@@ -1,8 +1,8 @@
 {
-  "versionCode": 267,
-  "versionName": "2.13.169",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.169.apk",
-  "changelog": "2.13.169 : le bouton « Retard » est aussi dans la barre rapide d'un film ou d'une série (OK). En direct lu depuis le tampon local, changer le retard relance le tampon avec la nouvelle valeur. Le tampon accepte maintenant 10 s au minimum.",
-  "sha256": "c69acf26bbd23b20f62520015b5f10f4924d1568df2af541915838566e6efaeb",
-  "size": 7313406
+  "versionCode": 268,
+  "versionName": "2.13.170",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.170.apk",
+  "changelog": "2.13.170 : pendant un direct sans tampon, choisir 10, 20, 30 ou 40 s ouvre maintenant le tampon local et applique la valeur tout de suite. Le journal écrit chaque cas (appliqué, nouveau tampon, non appliqué).",
+  "sha256": "6f0921e789a7f47b84b19b6b95b4907adfbdf17fdb3bebe99dc28d15507ffd4e",
+  "size": 7314104
 }
