@@ -359,6 +359,12 @@
                 android:text="Retard : 20 s" />
 
             <TextView
+                android:id="@+id/btnBuffer"
+                style="@style/TvButton"
+                android:layout_marginLeft="10dp"
+                android:text="Buffer : 60 s" />
+
+            <TextView
                 android:id="@+id/btnTracks"
                 style="@style/TvButton"
                 android:layout_marginLeft="10dp"
@@ -527,6 +533,12 @@
                 style="@style/QuickTile"
                 android:layout_marginLeft="10dp"
                 android:text="Retard : 20 s" />
+
+            <TextView
+                android:id="@+id/btnQuickBuffer"
+                style="@style/QuickTile"
+                android:layout_marginLeft="10dp"
+                android:text="Buffer : 60 s" />
 
             <TextView
                 android:id="@+id/btnQuickMore"

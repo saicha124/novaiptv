@@ -1,8 +1,8 @@
 {
-  "versionCode": 277,
-  "versionName": "2.13.179",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.179.apk",
-  "changelog": "2.13.179 : les films lisent en direct sans tampon DVR, avec une réserve ExoPlayer plus grande (jusqu'à 120 s selon le réglage « Buffer anti-coupure »), pour mieux absorber les coupures.",
-  "sha256": "1e9f3feda5c38daf6ba8056cb739c87f007a31582fee201ae3e1f12f28987662",
-  "size": 7326958
+  "versionCode": 278,
+  "versionName": "2.13.180",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.180.apk",
+  "changelog": "2.13.180 : choix du buffer anti-coupure (30/60/90/120 s) directement dans le lecteur pendant un film, en plus des réglages.",
+  "sha256": "5bc859eb210db16e1d1f94705086c717f728d53e02513d284c1f654b823aed16",
+  "size": 7327905
 }

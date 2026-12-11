@@ -587,6 +587,7 @@ class PlayerActivity : AppCompatActivity() {
     private var pipReceiver: BroadcastReceiver? = null
     /** Dialogue « Retard au départ » ouvert, à fermer si l'activité se met en pause. */
     private var retardDialog: AlertDialog? = null
+    private var bufferDialog: AlertDialog? = null
 
     /** Sélecteur de sous-titre externe (.srt depuis Download ou une clé USB). */
     private val subtitlePicker = registerForActivityResult(
@@ -781,6 +782,8 @@ class PlayerActivity : AppCompatActivity() {
         super.onPause()
         retardDialog?.dismiss()
         retardDialog = null
+        bufferDialog?.dismiss()
+        bufferDialog = null
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(savePositionRunnable)
         handler.removeCallbacks(stallWatchdog)
@@ -1531,8 +1534,9 @@ class PlayerActivity : AppCompatActivity() {
         }
         binding.btnTracks.setOnClickListener { showTracksDialog() }
         binding.btnSource.setOnClickListener { showQualityDialog() }
-        updateRetardLabel()
+        updateRetardLabel(); updateBufferLabel()
         binding.btnRetard.setOnClickListener { showRetardDialog() }
+        binding.btnBuffer.setOnClickListener { showBufferDialog() }
         binding.btnFormat.setOnClickListener { cycleResizeMode() }
         binding.btnReplay.setOnClickListener { showReplayDialog() }
         binding.btnRecord.setOnClickListener { toggleRecording() }
@@ -1569,6 +1573,7 @@ class PlayerActivity : AppCompatActivity() {
             openDrawer(recents = true)
         }
         binding.btnQuickRetard.setOnClickListener { showRetardDialog() }
+        binding.btnQuickBuffer.setOnClickListener { showBufferDialog() }
         binding.btnQuickMore.setOnClickListener {
             hideMenus()
             showOverlay()
@@ -1638,7 +1643,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.centerFwdLabel.text = "$step s"
         binding.btnRew.text = "◀ $step s"
         binding.btnFwd.text = "$step s ▶"
-        updateRetardLabel()
+        updateRetardLabel(); updateBufferLabel()
     }
 
     /** Revenir au direct (quitte le replay en cours). */
@@ -1663,6 +1668,33 @@ class PlayerActivity : AppCompatActivity() {
         val text = "Retard : ${retardLabel(repo.store.startRetardSec)}"
         binding.btnRetard.text = text
         binding.btnQuickRetard.text = text
+    }
+
+    private fun updateBufferLabel() {
+        val text = "Buffer : ${bufferSeconds()} s"
+        binding.btnBuffer.text = text
+        binding.btnQuickBuffer.text = text
+    }
+
+    private fun showBufferDialog() {
+        val labels = arrayOf("30 s", "60 s", "90 s", "120 s")
+        val current = repo.store.bufferLevel.coerceIn(0, 3)
+        bufferDialog?.dismiss()
+        bufferDialog = AlertDialog.Builder(this)
+            .setTitle("Buffer anti-coupure")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                dialog.dismiss()
+                bufferDialog = null
+                repo.store.bufferLevel = which
+                updateBufferLabel()
+                TimingLog.log("réglage: buffer anti-coupure = ${labels[which]} (choix dans le lecteur)")
+                Toast.makeText(this, "Buffer de ${labels[which]} enregistré · appliqué à la prochaine lecture", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.cancel) { d, _ ->
+                d.dismiss()
+                bufferDialog = null
+            }
+            .show()
     }
 
     /**
@@ -1701,7 +1733,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyRetardChoice(sec: Int) {
         try {
             repo.store.startRetardSec = sec
-            updateRetardLabel()
+            updateRetardLabel(); updateBufferLabel()
             TimingLog.log("réglage: retard au départ = ${sec}s (choix dans le lecteur)")
             val exo = player
             if (exo == null) {
