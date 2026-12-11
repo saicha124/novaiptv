@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.171</h1>
-     <p class="lead">versionCode 269, minSdk 21, cible Android 14. 2.13.171 : un choix de retard sur un direct ouvre ou relance le tampon dans tous les cas et écrit la cause exacte dans le journal.</p>
-         <a class="dl" href="/NovaTV-2.13.171.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.171.apk</span><span>7 314 371 octets</span></div>
+        <h1>NovaTV 2.13.172</h1>
+     <p class="lead">versionCode 270, minSdk 21, cible Android 14. 2.13.172 : fin des relances en boucle pendant un direct avec tampon et au démarrage des films. Le retard 10, 20, 30 ou 40 s s'applique donc sans boucle.</p>
+         <a class="dl" href="/NovaTV-2.13.172.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.172.apk</span><span>7 314 055 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,9 +74,16 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.171.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.172.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.172</h2>
+  <ul>
+    <li><strong>Direct stable avec retard.</strong> Le tampon local ne relance plus la chaîne juste après la première image. L'horloge anti-gel repart de zéro quand l'image arrive.</li>
+    <li><strong>Tampon patient.</strong> Avec le tampon local, l'application laisse l'amont se reconnecter plus longtemps au lieu de relancer la chaîne en boucle.</li>
+    <li><strong>Films et séries.</strong> Le démarrage d'un film ne déclenche plus une relance pendant le préchargement.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.171</h2>
   <ul>

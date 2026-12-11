@@ -342,7 +342,8 @@ class PlayerActivity : AppCompatActivity() {
                 // Le tampon DVR local remplit ses 40 s avant de servir la première
                 // image : pendant ce remplissage le buffering est normal, on ne
                 // doit pas relancer (sinon le remplissage ne finit jamais).
-                val dvrFilling = dvrLocalUrl.isNotBlank() && !firstFrameLogged
+                val dvrActive = dvrLocalUrl.isNotBlank()
+                val dvrFilling = dvrActive && !firstFrameLogged
                 // Tampon local muet depuis 60 s : il ne donnera pas d'image. On
                 // revient à l'URL directe au lieu d'attendre à vide.
                 if (dvrFilling && dvrBufferingStart > 0L &&
@@ -369,12 +370,36 @@ class PlayerActivity : AppCompatActivity() {
                 val preloadHold = startLeadHold
                 // Si le buffering dure trop longtemps (lien mort, 401 en boucle),
                 // on relance avec un lien frais au lieu de laisser le cercle tourner.
-                val stuck = firstFrameLogged && nowBuf - stallLastMove >= STALL_MS
+                // Avec le tampon local, l'amont se reconnecte tout seul : on lui
+                // laisse beaucoup plus de temps, sinon une relance jette le
+                // tampon et relance la chaîne en boucle (retard impossible).
+                val stuck = firstFrameLogged && nowBuf - stallLastMove >=
+                    (if (dvrActive) 60_000L else STALL_MS)
+                val bufferingTooLong = nowBuf - bufferingStart >=
+                    (if (dvrActive) 90_000L else 30_000L)
                 if (!dvrFilling && !preloadHold && !stallHold &&
-                    (nowBuf - bufferingStart >= 30_000L || stuck)
+                    (bufferingTooLong || stuck)
                 ) {
                     stallHold = true
                     bufferingStart = 0L
+                    if (dvrActive) {
+                        // Le tampon local ne donne plus d'image : le relancer en
+                        // boucle ne sert à rien, on repasse une fois en direct.
+                        val src = dvrSourceUrl
+                        TimingLog.log(
+                            "dvr: aucune image depuis ${if (stuck) 60 else 90}s" +
+                                " · bascule sur la lecture directe · «$streamLabel»"
+                        )
+                        LiveDvr.stop()
+                        if (src.isNotBlank()) dvrFailedUrls.add(src)
+                        dvrSourceUrl = ""
+                        dvrLocalUrl = ""
+                        dvrBufferingStart = 0L
+                        binding.bufferingImage.visibility = View.GONE
+                        if (src.isNotBlank()) handler.post { playUrl(src) }
+                        handler.postDelayed(this, WATCH_MS)
+                        return
+                    }
                     TimingLog.log(
                         "lecture: buffering de 20 s sans image · «$streamLabel»" +
                             " · pos=${(exo.currentPosition) / 1000}s · relance"
@@ -1102,6 +1127,12 @@ class PlayerActivity : AppCompatActivity() {
                 // Fin du préchargement du direct : on cache l'image figée.
                 dvrBufferingStart = 0L
                 binding.bufferingImage.visibility = View.GONE
+                // L'image arrive : l'horloge anti-gel repart de zéro. Sans cela,
+                // l'attente du tampon (10 à 40 s) compte comme un gel et la
+                // lecture est relancée juste après la première image.
+                stallLastPosition = player?.currentPosition ?: 0L
+                stallLastMove = System.currentTimeMillis()
+                stallHold = false
                 if (!firstFrameLogged && playStartedAt > 0L) {
                     firstFrameLogged = true
                     startLeadDone = true

@@ -1,8 +1,8 @@
 {
-  "versionCode": 269,
-  "versionName": "2.13.171",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.171.apk",
-  "changelog": "2.13.171 : un choix de retard sur un direct ouvre ou relance le tampon dans tous les cas (journalise directMode, dvr, seekable, hls pour diagnostiquer), le dialogue se ferme si l'activité se met en pause. Le journal indique la cause exacte si le tampon ne s'ouvre pas.",
-  "sha256": "a911915ea42c62bcb7a4a2dc5819018d87a2a41c2561bad667db19360dcb0f9e",
-  "size": 7314371
+  "versionCode": 270,
+  "versionName": "2.13.172",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.172.apk",
+  "changelog": "2.13.172 : fin des relances en boucle pendant un direct avec tampon local et au démarrage des films. La première image remet l'horloge anti-gel à zéro et le tampon garde plus de temps avant une relance. Le retard 10, 20, 30 ou 40 s s'applique donc sans boucle.",
+  "sha256": "e6c4830ccb7b9981e39929748bb529236d68a1d7e790bd8b3d9c662d308a435a",
+  "size": 7314055
 }
