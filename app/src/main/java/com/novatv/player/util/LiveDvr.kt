@@ -144,7 +144,7 @@ object LiveDvr {
 
     // ---------- API publique ----------
 
-    fun start(context: Context, sourceUrl: String, delaySec: Int): String {
+    fun start(context: Context, sourceUrl: String, delaySec: Int, vod: Boolean = false): String {
         if (sourceUrl.isBlank()) return ""
         stop()
         val repo = (context.applicationContext as? App)?.repo ?: return ""
@@ -186,7 +186,7 @@ object LiveDvr {
             config = SessionConfig(
                 id = id,
                 upstreamUrl = sourceUrl,
-                streamType = StreamType.LIVE_TS,
+                streamType = if (vod) StreamType.VOD_HTTP else StreamType.LIVE_TS,
                 delaySec = delay
             ),
             file = file,
@@ -267,6 +267,19 @@ object LiveDvr {
     fun isHls(url: String): Boolean {
         val lower = url.lowercase()
         return lower.contains(".m3u8") || lower.contains("m3u8")
+    }
+
+    /** Un flux est traité comme MPEG-TS (alignement sur le sync 0x47) seulement
+     *  s'il s'agit d'un direct ou d'un contenu dont le type l'indique. Les
+     *  films (VOD) sont souvent en MP4 : on ne doit pas aligner les octets,
+     *  sinon le fichier est corrompu. */
+    private fun isTs(session: SessionState): Boolean {
+        val ct = session.contentType.lowercase()
+        if (ct.contains("mp2t") || ct.contains("mpeg") || ct.contains("video/ts")) return true
+        if (ct.contains("mp4") || ct.contains("matroska") || ct.contains("quicktime") ||
+            ct.contains("octet-stream") || ct.contains("webm")
+        ) return false
+        return session.config.streamType == StreamType.LIVE_TS
     }
 
     // ---------- Disque ----------
@@ -676,7 +689,7 @@ object LiveDvr {
             if (start < oldest) start = oldest
             if (start < 0) start = 0L
             if (start > session.writePos) start = session.writePos
-            if (initialPlay) start = alignTsStart(session, start, oldest)
+            if (initialPlay && isTs(session)) start = alignTsStart(session, start, oldest)
 
             if (method == "HEAD") {
                 val h = "HTTP/1.1 200 OK\r\n" +
@@ -712,7 +725,7 @@ object LiveDvr {
                 // Rattrapage : le lecteur est sorti de l'anneau.
                 val oldestNow = session.oldestOffset
                 if (readPos < oldestNow) {
-                    readPos = alignTsStart(session, oldestNow, oldestNow)
+                    readPos = if (isTs(session)) alignTsStart(session, oldestNow, oldestNow) else oldestNow
                     session.consumerPos = readPos
                     aligning = false
                     TimingLog.log(
@@ -720,7 +733,7 @@ object LiveDvr {
                     )
                 }
                 val disc = session.discontinuityAt
-                if (aligning && disc >= 0L) {
+                if (aligning && disc >= 0L && isTs(session)) {
                     readPos = alignTsForward(session, maxOf(readPos, disc), oldestNow)
                     session.consumerPos = readPos
                     aligning = false

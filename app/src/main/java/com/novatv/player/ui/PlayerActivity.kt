@@ -2226,12 +2226,18 @@ class PlayerActivity : AppCompatActivity() {
         }
         vodId = resolvedVodId
         val downloaded = found?.request?.toMediaItem()
-        // Direct non-HLS : tampon local pour un vrai retard même sans fenêtre
-        // DVR. Repli sur la lecture directe si le tampon ne démarre pas.
-        if (!directMode && downloaded == null && !LiveDvr.isHls(url) &&
+        // Films : tampon local (DVR) pour absorber les coupures du serveur,
+        // comme le direct. Un retard minimal de 20 s est utilisé si l'utilisateur
+        // n'a pas réglé de retard, pour garder de la marge sans attendre trop.
+        val filmDvr = directMode && downloaded == null && !LiveDvr.isHls(url) &&
+            url !in dvrFailedUrls
+        val liveDvr = !directMode && downloaded == null && !LiveDvr.isHls(url) &&
             repo.store.startRetardSec > 0 && url !in dvrFailedUrls
-        ) {
-            val local = LiveDvr.start(this, url, repo.store.startRetardSec)
+        val dvrDelay = if (directMode) {
+            if (repo.store.startRetardSec > 0) repo.store.startRetardSec else 20
+        } else repo.store.startRetardSec
+        if ((filmDvr || liveDvr) && dvrDelay > 0) {
+            val local = LiveDvr.start(this, url, dvrDelay, directMode)
             if (local.isNotBlank()) {
                 playbackUrl = local
                 dvrSourceUrl = url
@@ -2253,7 +2259,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 }
                 TimingLog.log(
-                    "dvr: lecture via tampon local · retard ${repo.store.startRetardSec}s"
+                    "dvr: lecture via tampon local · retard ${dvrDelay}s"
                 )
             } else {
                 dvrFailedUrls.add(url)
@@ -2317,7 +2323,7 @@ class PlayerActivity : AppCompatActivity() {
             // Au début comme à la reprise, l'avance choisie est chargée avant
             // la première image. Une relance après erreur ne la refait pas.
             startLeadHold = startRetard && directMode && !startLeadDone &&
-                downloaded == null && liveResumeDelayMs == 0L
+                downloaded == null && liveResumeDelayMs == 0L && dvrLocalUrl.isBlank()
             TimingLog.log(
                 "lecture: retard de ${startRetardMs() / 1000}s au départ " +
                     (if (startRetard) "actif" else "coupé par le réglage") +
@@ -2333,7 +2339,9 @@ class PlayerActivity : AppCompatActivity() {
             // préchargement par octets ne s'applique pas, on garde l'attente
             // sur le tampon du lecteur.
             val hls = LiveDvr.isHls(url) || LiveDvr.isHls(playbackUrl)
-            val cacheLead = startLeadHold && repo.store.vodCache && !hls
+            // Le tampon DVR local gère déjà le préchargement amont : pas de
+            // double téléchargement via le cache disque dans ce cas.
+            val cacheLead = startLeadHold && repo.store.vodCache && !hls && dvrLocalUrl.isBlank()
             if (cacheLead) {
                 holdForRealPreload(exo, item, url)
             } else {
