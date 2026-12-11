@@ -2235,16 +2235,14 @@ class PlayerActivity : AppCompatActivity() {
         }
         vodId = resolvedVodId
         val downloaded = found?.request?.toMediaItem()
-        // Films : tampon local (DVR) pour absorber les coupures du serveur,
-        // comme le direct. Un retard minimal de 20 s est utilisé si l'utilisateur
-        // n'a pas réglé de retard, pour garder de la marge sans attendre trop.
+        // Films : tampon local (DVR) optionnel, activé seulement si un retard
+        // de départ est réglé (opt-in). Sinon lecture directe.
         val filmDvr = directMode && downloaded == null && !LiveDvr.isHls(url) &&
-            url !in dvrFailedUrls
+            repo.store.startRetardSec > 0 && url !in dvrFailedUrls &&
+            pendingSeek <= 0L
         val liveDvr = !directMode && downloaded == null && !LiveDvr.isHls(url) &&
             repo.store.startRetardSec > 0 && url !in dvrFailedUrls
-        val dvrDelay = if (directMode) {
-            if (repo.store.startRetardSec > 0) repo.store.startRetardSec else 10
-        } else repo.store.startRetardSec
+        val dvrDelay = repo.store.startRetardSec
         if ((filmDvr || liveDvr) && dvrDelay > 0) {
             val local = LiveDvr.start(this, url, dvrDelay, directMode)
             if (local.isNotBlank()) {
