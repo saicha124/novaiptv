@@ -2219,7 +2219,11 @@ class PlayerActivity : AppCompatActivity() {
             // d'abord dans le cache, puis le lecteur démarre. La lecture relit
             // ce cache : l'avance est déjà sur le disque et ne dépend plus du
             // remplissage du tampon du lecteur.
-            val cacheLead = startLeadHold && repo.store.vodCache
+            // Un film HLS n'a pas de fichier continu à télécharger : le
+            // préchargement par octets ne s'applique pas, on garde l'attente
+            // sur le tampon du lecteur.
+            val hls = LiveDvr.isHls(url) || LiveDvr.isHls(playbackUrl)
+            val cacheLead = startLeadHold && repo.store.vodCache && !hls
             if (cacheLead) {
                 holdForRealPreload(exo, item, url)
             } else {

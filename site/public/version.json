@@ -1,8 +1,8 @@
 {
-  "versionCode": 272,
-  "versionName": "2.13.174",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.174.apk",
-  "changelog": "2.13.174 : les films et les séries préchargent vraiment les secondes choisies (10 à 40 s) avant la première image. Une affiche répétée sur tous les films est écartée, et la fiche du film est interrogée pour retrouver la bonne.",
-  "sha256": "b574919f649b55fcf6572664d20271e17e394e47771f65fed9cf8614429e67b8",
-  "size": 7320536
+  "versionCode": 273,
+  "versionName": "2.13.175",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.175.apk",
+  "changelog": "2.13.175 : un film HLS garde l'attente sur le tampon du lecteur au lieu du préchargement par octets. La recherche d'affiche dans la grille est limitée pour ne pas surcharger le portail.",
+  "sha256": "349230d4d17384581aa9e189c536ab928b5329058acdd302c748ff0f247be643",
+  "size": 7320631
 }

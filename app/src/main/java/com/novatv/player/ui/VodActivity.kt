@@ -36,6 +36,11 @@ import java.util.Locale
 class VodActivity : AppCompatActivity() {
 
     companion object {
+        /** Fiches interrogées au plus pour les affiches d'une liste affichée. */
+        private const val POSTER_LOOKUP_MAX = 24
+        /** Recherches d'affiche menées en même temps. */
+        private const val POSTER_LOOKUP_PARALLEL = 2
+
         const val EXTRA_KIND = "kind"
 
         /** Catégorie à ouvrir dès l'arrivée sur l'écran. */
@@ -167,6 +172,14 @@ class VodActivity : AppCompatActivity() {
      */
     private var focusGridWhenReady = false
 
+    /**
+     * Recherche d'affiche limitée : au plus [POSTER_LOOKUP_MAX] fiches par
+     * liste affichée, et au plus [POSTER_LOOKUP_PARALLEL] en même temps. Sans
+     * ces bornes, une grande grille envoyait une rafale de requêtes au portail.
+     */
+    private var posterLookups = 0
+    private var posterLookupPending = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityVodBinding.inflate(layoutInflater)
@@ -203,9 +216,23 @@ class VodActivity : AppCompatActivity() {
             // Corbeille visible sur chaque affiche (écran « Téléch. »).
             onDelete = { item -> confirmRemoveDownload(item) },
             // Affiche absente de la liste : cherchée sur la fiche du titre.
+            // Le nombre de fiches interrogées est borné, et elles sont
+            // demandées par petits groupes, pour ne pas surcharger le portail.
             resolvePoster = { item, done ->
-                lifecycleScope.launch {
-                    done(repo.posterFor(item))
+                if (posterLookups >= POSTER_LOOKUP_MAX ||
+                    posterLookupPending >= POSTER_LOOKUP_PARALLEL
+                ) {
+                    done("")
+                } else {
+                    posterLookups++
+                    posterLookupPending++
+                    lifecycleScope.launch {
+                        try {
+                            done(repo.posterFor(item))
+                        } finally {
+                            posterLookupPending--
+                        }
+                    }
                 }
             },
             onClick = { item -> openDetail(item) }
@@ -920,6 +947,8 @@ class VodActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        // Nouvelle liste : nouveau quota de recherche d'affiches.
+        posterLookups = 0
         if (currentCategory == DOWNLOADS) {
             renderDownloads()
             return

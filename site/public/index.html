@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.174</h1>
-     <p class="lead">versionCode 272, minSdk 21, cible Android 14. 2.13.174 : les films et les séries préchargent vraiment les secondes choisies avant la première image.</p>
-         <a class="dl" href="/NovaTV-2.13.174.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.174.apk</span><span>7 320 536 octets</span></div>
+        <h1>NovaTV 2.13.175</h1>
+     <p class="lead">versionCode 273, minSdk 21, cible Android 14. 2.13.175 : les films HLS gardent l'attente sur le tampon du lecteur, et la recherche d'affiche est limitée.</p>
+         <a class="dl" href="/NovaTV-2.13.175.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.175.apk</span><span>7 320 631 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,9 +74,15 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.174.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.175.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.175</h2>
+  <ul>
+    <li><strong>Films HLS.</strong> Un film servi en morceaux HLS (.m3u8) ne peut pas être téléchargé d'un bloc. Il garde l'attente sur le tampon du lecteur, comme avant, au lieu du préchargement par octets.</li>
+    <li><strong>Affiches sans surcharge.</strong> La grille n'interroge plus la fiche de chaque titre d'un coup. Elle limite le nombre de fiches demandées et les envoie par petits groupes, pour ne pas charger le portail.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.174</h2>
   <ul>
