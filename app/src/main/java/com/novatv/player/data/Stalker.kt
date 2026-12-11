@@ -648,7 +648,24 @@ object Stalker {
                 cmd = obj.str("cmd")
             )
         }
-        return output.values.toList()
+        return dropSharedPosters(output.values.toList())
+    }
+
+    /**
+     * Une même adresse pour plusieurs films n'est pas une affiche : le portail
+     * renvoie alors sa vignette générique, ce qui donne la même image à tout le
+     * catalogue. On retire cette adresse pour ces titres, la fiche du film
+     * cherchant ensuite la sienne.
+     */
+    private fun dropSharedPosters(items: List<VodItem>): List<VodItem> {
+        val counts = items.mapNotNull { it.poster?.takeIf { url -> url.isNotBlank() } }
+            .groupingBy { it }
+            .eachCount()
+        val shared = counts.filterValues { it > 1 }.keys
+        if (shared.isEmpty()) return items
+        return items.map { item ->
+            if (item.poster in shared) item.copy(poster = "") else item
+        }
     }
 
     fun vodDetails(
@@ -682,7 +699,11 @@ object Stalker {
             genre = obj.firstString("genres_str", "genre"),
             released = obj.firstString("year", "added"),
             duration = obj.firstString("time", "duration"),
-            backdrop = absolute(session, obj.firstString("screenshot_uri", "cover")),
+            // Même choix que la grille : l'affiche du film d'abord, la capture
+            // 16:9 seulement quand le portail n'annonce pas d'affiche.
+            backdrop = poster(session, obj).ifBlank {
+                absolute(session, obj.str("screenshot_uri"))
+            },
             trailer = "",
             rating = obj.firstString("rating_imdb", "rating"),
             seasons = seasons,

@@ -1,8 +1,8 @@
 {
-  "versionCode": 271,
-  "versionName": "2.13.173",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.173.apk",
-  "changelog": "2.13.173 : les affiches des films et des séries viennent maintenant du champ « cover » du portail Stalker, et non plus de la capture 16:9 du film. Le catalogue en cache est relu une fois pour corriger les anciennes affiches.",
-  "sha256": "986e2be86971b4e69f965e58a61c3da09fbad7c76072cf4c0493d79f8af93414",
-  "size": 7314062
+  "versionCode": 272,
+  "versionName": "2.13.174",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.174.apk",
+  "changelog": "2.13.174 : les films et les séries préchargent vraiment les secondes choisies (10 à 40 s) avant la première image. Une affiche répétée sur tous les films est écartée, et la fiche du film est interrogée pour retrouver la bonne.",
+  "sha256": "b574919f649b55fcf6572664d20271e17e394e47771f65fed9cf8614429e67b8",
+  "size": 7320536
 }

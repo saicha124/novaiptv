@@ -1121,6 +1121,46 @@ class Repo(context: Context) {
         }.getOrElse { fallbackDetails(item) }
     }
 
+    /** Affiches retrouvées depuis la fiche d'un titre (id → adresse). */
+    private val posterCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Adresse déjà attribuée à un autre titre : ce n'est pas une affiche. */
+    private val posterOwners = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Titres dont l'affiche est en cours de recherche. */
+    private val posterPending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Affiche d'un titre absent de la liste (le portail n'en a pas donné). La
+     * fiche du film est interrogée une fois par titre, puis le résultat est
+     * gardé en mémoire. Une adresse déjà utilisée pour un autre titre est
+     * refusée : c'est la vignette générique du portail, pas une affiche.
+     */
+    suspend fun posterFor(item: VodItem): String = withContext(Dispatchers.IO) {
+        val known = item.poster.orEmpty()
+        if (known.isNotBlank()) return@withContext known
+        val key = "${item.kind}:${item.id}"
+        posterCache[key]?.let { return@withContext it }
+        if (!posterPending.add(key)) return@withContext ""
+        try {
+            val found = runCatching {
+                when (store.sourceMode) {
+                    Store.MODE_STALKER -> {
+                        val session = ensureStalker()
+                        Stalker.vodDetails(http, session, item.id, item.kind.orEmpty())
+                            ?.backdrop.orEmpty()
+                    }
+                    else -> ""
+                }
+            }.getOrDefault("")
+            if (found.isBlank()) return@withContext ""
+            val owner = posterOwners.putIfAbsent(found, key)
+            if (owner != null && owner != key) return@withContext ""
+            posterCache[key] = found
+            found
+        } finally {
+            posterPending.remove(key)
+        }
+    }
+
     /** Sans fiche du portail : aucune description inventée, seulement les métadonnées. */
     private fun fallbackDetails(item: VodItem) = VodDetails(
         plot = "",

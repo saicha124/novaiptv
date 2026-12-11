@@ -22,6 +22,11 @@ class PosterAdapter(
     private val onLongClick: ((VodItem) -> Boolean)? = null,
     /** Corbeille visible sur l'affiche (facultative), utilisée pour les téléchargements. */
     private val onDelete: ((VodItem) -> Unit)? = null,
+    /**
+     * Recherche l'affiche d'un titre qui n'en a pas dans la liste : renvoie
+     * l'adresse trouvée, ou une chaîne vide. Appelé une seule fois par titre.
+     */
+    private val resolvePoster: ((VodItem, (String) -> Unit) -> Unit)? = null,
     private val onClick: (VodItem) -> Unit
 ) : RecyclerView.Adapter<PosterAdapter.Holder>() {
 
@@ -77,10 +82,15 @@ class PosterAdapter(
             } else {
                 binding.kindBadge.visibility = View.GONE
             }
-            binding.poster.load(item.poster.orEmpty().takeIf { it.isNotBlank() }) {
-                placeholder(R.drawable.bg_logo)
-                error(R.drawable.bg_logo)
-                crossfade(true)
+            // L'affiche absente de la liste est cherchée sur la fiche du titre.
+            // L'étiquette de vue évite d'appliquer une image à une autre ligne
+            // quand la liste a défilé entre-temps.
+            binding.poster.tag = item.id
+            loadPoster(item.poster.orEmpty())
+            if (item.poster.isNullOrBlank() && resolvePoster != null) {
+                resolvePoster.invoke(item) { url ->
+                    if (url.isNotBlank() && binding.poster.tag == item.id) loadPoster(url)
+                }
             }
             val meta = listOf(item.year.orEmpty(), item.rating.orEmpty())
                 .filter { it.isNotBlank() }
@@ -153,6 +163,14 @@ class PosterAdapter(
             }
             binding.root.setOnClickListener { onClick(item) }
             binding.root.setOnLongClickListener { onLongClick?.invoke(item) ?: false }
+        }
+
+        private fun loadPoster(url: String) {
+            binding.poster.load(url.takeIf { it.isNotBlank() }) {
+                placeholder(R.drawable.bg_logo)
+                error(R.drawable.bg_logo)
+                crossfade(true)
+            }
         }
     }
 }

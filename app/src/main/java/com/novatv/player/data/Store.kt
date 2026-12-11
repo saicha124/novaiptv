@@ -1735,13 +1735,15 @@ class Store(context: Context) {
      * Les listes enregistrées gardent ces fausses affiches, il faut les relire.
      */
     fun migrateVodPosterCache() {
-        if (int("vodPosterEpoch", 0) >= 1) return
+        // Époque 2 : une même affiche pour tous les films est écartée, les
+        // listes enregistrées doivent être relues pour en profiter.
+        if (int("vodPosterEpoch", 0) >= 2) return
         dir.listFiles()?.forEach { file ->
             if (file.name.startsWith("vod_") || file.name.startsWith("vodcat_")) {
                 runCatching { file.delete() }
             }
         }
-        putInt("vodPosterEpoch", 1)
+        putInt("vodPosterEpoch", 2)
     }
 
     /** Le cache disque ne doit jamais ressortir de titre adulte quand l'option est active. */

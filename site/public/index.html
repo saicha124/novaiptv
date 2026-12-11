@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.173</h1>
-     <p class="lead">versionCode 271, minSdk 21, cible Android 14. 2.13.173 : les affiches des films et des séries viennent du champ « cover » du portail Stalker, et non plus de la capture 16:9 du film.</p>
-         <a class="dl" href="/NovaTV-2.13.173.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.173.apk</span><span>7 314 062 octets</span></div>
+        <h1>NovaTV 2.13.174</h1>
+     <p class="lead">versionCode 272, minSdk 21, cible Android 14. 2.13.174 : les films et les séries préchargent vraiment les secondes choisies avant la première image.</p>
+         <a class="dl" href="/NovaTV-2.13.174.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.174.apk</span><span>7 320 536 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,9 +74,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.173.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.174.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.174</h2>
+  <ul>
+    <li><strong>Retard des films et des séries.</strong> Les 10, 20, 30 ou 40 secondes choisies sont maintenant téléchargées dans le cache avant la première image. La lecture démarre avec cette avance déjà sur le disque. La même règle vaut au début d'un épisode.</li>
+    <li><strong>Attente bornée.</strong> L'application n'attend jamais plus que la durée choisie. Elle démarre plus tôt quand les octets sont déjà là, et elle démarre aussi si le serveur ne répond pas.</li>
+    <li><strong>Affiche répétée écartée.</strong> Quand le portail donne la même image pour plusieurs films, l'application ne l'affiche pas. Elle demande alors l'affiche à la fiche du film, qui est différente pour chaque titre.</li>
+    <li><strong>Grille et fiche.</strong> Les deux endroits suivent la même règle. Si aucune affiche n'existe, la fiche montre la capture large du film.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.173</h2>
   <ul>

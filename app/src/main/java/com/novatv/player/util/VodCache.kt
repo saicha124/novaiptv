@@ -151,6 +151,14 @@ object VodCache {
         runCatching { get(context).removeResource(url) }
     }
 
+    /** Octets déjà écrits dans le cache disque pour [url] (0 si le cache est fermé). */
+    fun cachedBytes(context: Context, url: String): Long {
+        if (url.isBlank()) return 0L
+        return runCatching {
+            get(context).getCachedBytes(url, 0L, Long.MAX_VALUE)
+        }.getOrDefault(0L)
+    }
+
     /**
      * Précharge les premiers [maxBytes] octets de [url] dans le cache disque,
      * sans bloquer l'interface : à appeler depuis un fil d'arrière-plan.

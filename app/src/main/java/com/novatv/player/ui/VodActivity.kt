@@ -202,6 +202,12 @@ class VodActivity : AppCompatActivity() {
             },
             // Corbeille visible sur chaque affiche (écran « Téléch. »).
             onDelete = { item -> confirmRemoveDownload(item) },
+            // Affiche absente de la liste : cherchée sur la fiche du titre.
+            resolvePoster = { item, done ->
+                lifecycleScope.launch {
+                    done(repo.posterFor(item))
+                }
+            },
             onClick = { item -> openDetail(item) }
         )
         binding.posterGrid.layoutManager = GridLayoutManager(this, 6)

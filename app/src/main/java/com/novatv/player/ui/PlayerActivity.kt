@@ -540,6 +540,12 @@ class PlayerActivity : AppCompatActivity() {
      * refait pas, sinon chaque tentative ajoute jusqu'à 15 s d'attente.
      */
     private var startLeadDone = false
+    /**
+     * Film/série : octets à précharger dans le cache disque avant la première
+     * image (0 quand le préchargement n'est pas en cours).
+     */
+    @Volatile
+    private var startLeadBytesTarget = 0L
     /** Définition la plus légère déjà choisie pour ce flux (mode soirée). */
     private var lightTrackApplied = false
 
@@ -2209,28 +2215,123 @@ class PlayerActivity : AppCompatActivity() {
             )
             startLeadSince = if (startLeadHold) System.currentTimeMillis() else 0L
             lightTrackApplied = false
-            exo.setMediaItem(item)
-            exo.prepare()
-            exo.playWhenReady = !startLeadHold
-            if (startLeadHold) {
-                binding.buffering.visibility = View.VISIBLE
-                // Image figée pendant l'attente de départ (logo, puis premier
-                // plan du flux).
-                showPreloadLogo()
-                lifecycleScope.launch {
-                    val bmp = withTimeoutOrNull(8000L) {
-                        withContext(Dispatchers.IO) { extractFirstFrame(url) }
+            // Film/série avec cache disque : les N secondes d'image descendent
+            // d'abord dans le cache, puis le lecteur démarre. La lecture relit
+            // ce cache : l'avance est déjà sur le disque et ne dépend plus du
+            // remplissage du tampon du lecteur.
+            val cacheLead = startLeadHold && repo.store.vodCache
+            if (cacheLead) {
+                holdForRealPreload(exo, item, url)
+            } else {
+                exo.setMediaItem(item)
+                exo.prepare()
+                exo.playWhenReady = !startLeadHold
+                if (startLeadHold) {
+                    binding.buffering.visibility = View.VISIBLE
+                    // Image figée pendant l'attente de départ (logo, puis
+                    // premier plan du flux).
+                    showPreloadLogo()
+                    lifecycleScope.launch {
+                        val bmp = withTimeoutOrNull(8000L) {
+                            withContext(Dispatchers.IO) { extractFirstFrame(url) }
+                        }
+                        if (bmp != null && !isFinishing && !isDestroyed) {
+                            showFrozenFrame(bmp)
+                        }
                     }
-                    if (bmp != null && !isFinishing && !isDestroyed) {
-                        showFrozenFrame(bmp)
-                    }
+                    TimingLog.log(
+                        "lecture: attente de ${startRetardMs() / 1000}s d'avance" +
+                            " avant la première image · «$streamLabel»"
+                    )
                 }
-                TimingLog.log(
-                    "lecture: attente de ${startRetardMs() / 1000}s d'avance" +
-                        " avant la première image · «$streamLabel»"
-                )
             }
         }
+    }
+
+    /**
+     * Prépare vraiment l'avance de départ d'un film ou d'une série : les N
+     * secondes d'image choisies sont téléchargées dans le cache disque avant
+     * la première image. L'attente s'arrête dès que ces octets sont là, et au
+     * plus tard après N secondes. Le préchargement continue ensuite tout seul
+     * si la mesure du débit a sous-estimé la taille.
+     */
+    private fun holdForRealPreload(exo: ExoPlayer, item: MediaItem, url: String) {
+        val seconds = startRetardMs() / 1000L
+        binding.buffering.visibility = View.VISIBLE
+        binding.preloadBar.visibility = View.GONE
+        showPreloadLogo()
+        startLeadBytesTarget = 0L
+        val preloadUrl = url
+        // Logo, puis premier plan du flux pendant l'attente.
+        lifecycleScope.launch {
+            val bmp = withTimeoutOrNull(8000L) {
+                withContext(Dispatchers.IO) { extractFirstFrame(preloadUrl) }
+            }
+            if (bmp != null && !isFinishing && !isDestroyed && startLeadHold) {
+                showFrozenFrame(bmp)
+            }
+        }
+        // Le téléchargement du début du film se fait sur son propre fil : il
+        // ne bloque pas l'interface et il ne gêne pas la lecture ensuite.
+        Thread({
+            val target = preloadBytes(preloadUrl, seconds)
+            startLeadBytesTarget = target
+            VodCache.prefetch(applicationContext, preloadUrl, target)
+        }, "novatv-preload").apply { isDaemon = true }.start()
+        val waitMs = startLeadWaitMs()
+        TimingLog.log(
+            "lecture: préchargement réel de ${seconds}s d'image avant la première image" +
+                " · «$streamLabel»"
+        )
+        lifecycleScope.launch {
+            val deadline = System.currentTimeMillis() + waitMs
+            var lastCached = 0L
+            while (startLeadHold && System.currentTimeMillis() < deadline) {
+                val target = startLeadBytesTarget
+                val cached = VodCache.cachedBytes(applicationContext, preloadUrl)
+                if (target > 0L && cached >= target) break
+                // Portail muet ou lien refusé : inutile d'attendre N secondes.
+                if (cached == 0L && lastCached == 0L &&
+                    System.currentTimeMillis() - startLeadSince > 5_000L &&
+                    target > 0L
+                ) break
+                lastCached = cached
+                kotlinx.coroutines.delay(250L)
+            }
+            if (isFinishing || isDestroyed || !startLeadHold) return@launch
+            val cached = VodCache.cachedBytes(applicationContext, preloadUrl)
+            val target = startLeadBytesTarget
+            startLeadHold = false
+            startLeadBytesTarget = 0L
+            bufferingStart = 0L
+            stallLastMove = System.currentTimeMillis()
+            binding.buffering.visibility = View.GONE
+            binding.bufferingImage.visibility = View.GONE
+            binding.preloadBar.visibility = View.GONE
+            exo.setMediaItem(item)
+            exo.prepare()
+            exo.playWhenReady = true
+            runCatching { exo.play() }
+            TimingLog.log(
+                "lecture: départ avec ${cached / (1024 * 1024)} Mo préchargés" +
+                    " · ${(System.currentTimeMillis() - startLeadSince) / 1000}s d'attente" +
+                    (if (target > 0L && cached < target) " · avance incomplète, réseau lent" else "") +
+                    " · «$streamLabel»"
+            )
+        }
+    }
+
+    /**
+     * Octets à télécharger pour environ [seconds] secondes d'image. Le débit
+     * est mesuré sur le flux lui-même ; à défaut, 3,5 Mb/s sont supposés.
+     */
+    private fun preloadBytes(url: String, seconds: Long): Long {
+        if (seconds <= 0L) return 0L
+        val measured = runCatching { SpeedProbe.measure(repo.mediaClient(), url) }
+            .getOrNull()?.kbps ?: 0L
+        val kbps = if (measured > 0L) measured else 3_500L
+        val bytes = kbps * 1000L / 8L * seconds
+        return bytes.coerceIn(4L * 1024L * 1024L, 96L * 1024L * 1024L)
     }
 
     /**
@@ -3589,6 +3690,8 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun startLead(exo: ExoPlayer) {
         if (!startLeadHold) return
+        // Le préchargement sur disque gère lui-même la fin de l'attente.
+        if (repo.store.vodCache) return
         val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
         val waited = System.currentTimeMillis() - startLeadSince
         if (ahead < startRetardMs() && waited < startLeadWaitMs()) {
