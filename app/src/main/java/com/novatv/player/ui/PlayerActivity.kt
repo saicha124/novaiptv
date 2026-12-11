@@ -496,9 +496,12 @@ class PlayerActivity : AppCompatActivity() {
                 repo.renewStalkerSession()
             }
             val channel = current
+            val film = episodeCmd.isNotBlank() && episodeNumber <= 0
             val fresh = when {
-                episodeCmd.isNotBlank() -> repo.resolveEpisode(episodeCmd, episodeNumber)
-                channel != null && !directMode -> repo.streamUrl(channel)
+                episodeCmd.isNotBlank() && episodeNumber > 0 ->
+                    repo.resolveEpisode(episodeCmd, episodeNumber)
+                film -> repo.resolveVod(episodeCmd)
+                channel != null -> repo.streamUrl(channel)
                 else -> ""
             }
             playUrl(fresh.ifBlank { currentUrl })
@@ -513,6 +516,7 @@ class PlayerActivity : AppCompatActivity() {
         rangeResetUrl = ""
         sameUrlRetries = 0
         failoverAttempts = 0
+        authAttempts = 0
         hostFailureCount.clear()
         networkMonitor.resetFailures()
         playbackEngine.decisions.resetHysteresis()
@@ -979,7 +983,10 @@ class PlayerActivity : AppCompatActivity() {
                         (startLeadHold && state == Player.STATE_READY)
                     ) View.VISIBLE else View.GONE
                 if (state == Player.STATE_READY) {
-                    authAttempts = 0
+                    // Pas de remise à zéro ici : un retour à « prêt » sur des
+                    // octets déjà en cache remettait le compteur à zéro et les
+                    // refus 401 se rejouaient sans fin. Seule une lecture saine
+                    // d'une minute (reconnectHealthy) remet le compteur à zéro.
                     handler.removeCallbacks(evalRunnable)
                     handler.postDelayed(evalRunnable, playbackEngine.config.evalIntervalMs)
                     binding.errorText.visibility = View.GONE
@@ -1339,16 +1346,30 @@ class PlayerActivity : AppCompatActivity() {
             // Lien frais joué sans vérification : la vérification consommerait le
             // temps de validité du lien. L'essai 2 tente la variante sans `series`,
             // que certains middlewares attendent pour un épisode.
-            val fresh = if (episodeCmd.isNotBlank()) {
-                repo.resolveEpisode(
+            val channel = current
+            // Un film n'accepte pas le paramètre `series` : il se redemande
+            // sans ce paramètre, sinon le stockage refuse le lien (401).
+            val film = episodeCmd.isNotBlank() && episodeNumber <= 0
+            val fresh = when {
+                episodeCmd.isNotBlank() && episodeNumber > 0 -> repo.resolveEpisode(
                     episodeCmd,
                     episodeNumber,
                     verify = false,
                     plain = attempt == 2
                 )
-            } else {
-                ""
+                film -> repo.resolveVod(episodeCmd)
+                channel != null -> repo.streamUrl(channel)
+                else -> ""
             }
+            if (fresh.isBlank() && film) {
+                // Pas de cmd exploitable : le refus vient du jeu d'en-têtes.
+                repo.nextMediaMode(host)
+            }
+            TimingLog.log(
+                "lecture: lien frais " +
+                    (if (fresh.isNotBlank()) "obtenu" else "indisponible") +
+                    " (essai $attempt) · «$streamLabel»"
+            )
             playUrl(fresh.ifBlank { currentUrl })
         }
         return true
@@ -2072,8 +2093,11 @@ class PlayerActivity : AppCompatActivity() {
     private fun autoFailover(status: Int): Boolean {
         if (!repo.store.autoFailover || downloadedPlayback || currentUrl.isBlank()) return false
         if (failoverAttempts >= 3) return false
-        // 401/403/405 : le portail a déjà ses propres tentatives (lien frais).
-        if (status == 401 || status == 403 || status == 405) return false
+        // 401/403/405 : le portail a d'abord ses propres tentatives (lien frais).
+        // Une fois celles-ci épuisées, on essaie l'autre jeu d'en-têtes au lieu
+        // de laisser le lecteur sur un refus définitif.
+        val denied = status == 401 || status == 403 || status == 405
+        if (denied && authAttempts < 3) return false
         failoverAttempts++
         markLiveCut()
         val host = uriHost(currentUrl)
@@ -2090,9 +2114,12 @@ class PlayerActivity : AppCompatActivity() {
         Toast.makeText(this, "Autre source…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val channel = current
+            val film = episodeCmd.isNotBlank() && episodeNumber <= 0
             val fresh = when {
-                episodeCmd.isNotBlank() -> repo.resolveEpisode(episodeCmd, episodeNumber)
-                channel != null && !directMode -> repo.streamUrl(channel)
+                episodeCmd.isNotBlank() && episodeNumber > 0 ->
+                    repo.resolveEpisode(episodeCmd, episodeNumber)
+                film -> repo.resolveVod(episodeCmd)
+                channel != null -> repo.streamUrl(channel)
                 else -> ""
             }
             playUrl(fresh.ifBlank { currentUrl })
@@ -2333,11 +2360,15 @@ class PlayerActivity : AppCompatActivity() {
                 val target = startLeadBytesTarget
                 val cached = VodCache.cachedBytes(applicationContext, preloadUrl, fromBytes)
                 if (target > 0L && cached >= target) break
-                // Portail muet ou lien refusé : inutile d'attendre N secondes.
+                // Portail muet, lien refusé ou débit de mesure inconnu (cible à
+                // 0) : inutile d'attendre N secondes devant un écran noir. Au
+                // bout de 6 s sans un seul octet, la lecture démarre.
                 if (cached == 0L && lastCached == 0L &&
-                    System.currentTimeMillis() - startLeadSince > 5_000L &&
-                    target > 0L
-                ) break
+                    System.currentTimeMillis() - startLeadSince > 6_000L
+                ) {
+                    TimingLog.log("lecture: préchargement muet, départ direct · «$streamLabel»")
+                    break
+                }
                 lastCached = cached
                 kotlinx.coroutines.delay(250L)
             }

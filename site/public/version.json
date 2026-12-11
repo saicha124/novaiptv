@@ -1,8 +1,8 @@
 {
-  "versionCode": 275,
-  "versionName": "2.13.177",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.177.apk",
-  "changelog": "2.13.177 : la fiche d'un film est vérifiée par son identifiant ; plus d'affiche ni de résumé d'un autre titre, résumé « N/A » masqué.",
-  "sha256": "a77bf1683d74683e2b8cc7d147944c4470bccbfb0561ea9b4fa2346bc6d0fd09",
-  "size": 7325603
+  "versionCode": 276,
+  "versionName": "2.13.178",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.178.apk",
+  "changelog": "2.13.178 : un film qui reçoit un refus 401 redemande un lien de film (sans le paramètre série) et reprend à sa position ; le direct redemande aussi son lien ; démarrage plus rapide quand le préchargement ne reçoit rien.",
+  "sha256": "eb8e3972a5286a0d03c4349a60782c8febce45d66b8e44d93ca0598ad9949d35",
+  "size": 7326673
 }

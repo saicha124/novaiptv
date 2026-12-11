@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.177</h1>
-     <p class="lead">versionCode 275, minSdk 21, cible Android 14. 2.13.177 : la fiche d'un film ne montre plus l'image ni le résumé d'un autre titre.</p>
-         <a class="dl" href="/NovaTV-2.13.177.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.177.apk</span><span>7 325 603 octets</span></div>
+        <h1>NovaTV 2.13.178</h1>
+     <p class="lead">versionCode 276, minSdk 21, cible Android 14. 2.13.178 : un film refusé en 401 redemande son propre lien et reprend à sa position.</p>
+         <a class="dl" href="/NovaTV-2.13.178.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.178.apk</span><span>7 326 673 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,9 +74,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.177.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.178.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.178</h2>
+  <ul>
+    <li><strong>Film refusé en 401 : lien de film redemandé.</strong> La relance d'un film passait par la demande réservée aux séries, avec un numéro d'épisode. Le portail renvoyait alors un lien que le stockage refuse. Un film redemande maintenant un lien sans numéro de série, puis reprend à la position où l'image s'est arrêtée.</li>
+    <li><strong>Direct : lien redemandé après un refus.</strong> Une chaîne refusée en 401 redemande son lien au portail au lieu de rejouer l'ancien.</li>
+    <li><strong>Refus répétés arrêtés.</strong> Le compteur d'essais n'est plus remis à zéro dès que le lecteur se dit prêt. Les trois essais sont vraiment utilisés, puis le jeu d'en-têtes change, au lieu de boucler sur le même refus.</li>
+    <li><strong>Départ plus rapide.</strong> Si le préchargement de départ ne reçoit pas un octet en 6 s, la lecture démarre tout de suite au lieu d'attendre 15 à 40 s devant un écran noir.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.177</h2>
   <ul>

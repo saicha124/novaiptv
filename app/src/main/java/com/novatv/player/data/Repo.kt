@@ -563,6 +563,20 @@ class Repo(context: Context) {
     }
 
     /**
+     * Lien frais d'un **film** (ou d'une série vue comme un film), sans le
+     * paramètre `series`. Ce paramètre doit rester vide pour un film : sinon
+     * le middleware renvoie un lien que le stockage refuse en 401.
+     */
+    suspend fun resolveVod(cmd: String): String = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER || cmd.isBlank()) return@withContext ""
+        val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+        val link = runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull()
+            ?: return@withContext ""
+        rememberStream(link)
+        link.url.takeIf { it.isNotBlank() } ?: ""
+    }
+
+    /**
      * Résolution d'un épisode en **un seul** appel à `create_link` : sur ces
      * middlewares chaque appel renouvelle le jeton signé du stockage, donc demander
      * deux variantes (avec puis sans `series`) invalidait la première et la lecture
