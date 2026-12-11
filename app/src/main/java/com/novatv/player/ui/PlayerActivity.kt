@@ -295,6 +295,8 @@ class PlayerActivity : AppCompatActivity() {
     private var dvrLocalUrl = ""
     /** Instant du début du préchargement du direct via le tampon DVR (40 s). */
     private var dvrBufferingStart = 0L
+    /** Retard effectif du tampon DVR en cours (secondes), pour l'affichage. */
+    private var dvrDelaySec = 0
     /**
      * Flux qui ont échoué en tampon local (refus 401/403, aucune image en 60 s).
      * Ils restent en lecture directe jusqu'à la fermeture du lecteur : les
@@ -373,6 +375,7 @@ class PlayerActivity : AppCompatActivity() {
                         dvrSourceUrl = ""
                         dvrLocalUrl = ""
                         dvrBufferingStart = 0L
+                dvrDelaySec = 0
                         binding.bufferingImage.visibility = View.GONE
                         handler.post { playUrl(src) }
                         handler.postDelayed(this, WATCH_MS)
@@ -408,6 +411,7 @@ class PlayerActivity : AppCompatActivity() {
                         dvrSourceUrl = ""
                         dvrLocalUrl = ""
                         dvrBufferingStart = 0L
+                dvrDelaySec = 0
                         binding.bufferingImage.visibility = View.GONE
                         if (src.isNotBlank()) handler.post { playUrl(src) }
                         handler.postDelayed(this, WATCH_MS)
@@ -505,6 +509,7 @@ class PlayerActivity : AppCompatActivity() {
                 channel != null -> repo.streamUrl(channel)
                 else -> ""
             }
+            if (directMode && dvrSourceUrl.isNotBlank()) dvrFailedUrls.add(dvrSourceUrl)
             playUrl(fresh.ifBlank { currentUrl })
         }
     }
@@ -1126,6 +1131,7 @@ class PlayerActivity : AppCompatActivity() {
                     dvrSourceUrl = ""
                     dvrLocalUrl = ""
                     dvrBufferingStart = 0L
+                dvrDelaySec = 0
                     binding.bufferingImage.visibility = View.GONE
                     if (src.isNotBlank()) {
                         handler.post { playUrl(src) }
@@ -1183,6 +1189,7 @@ class PlayerActivity : AppCompatActivity() {
                 captureRenderedFrame()
                 // Fin du préchargement du direct : on cache l'image figée.
                 dvrBufferingStart = 0L
+                dvrDelaySec = 0
                 binding.bufferingImage.visibility = View.GONE
                 // L'image arrive : l'horloge anti-gel repart de zéro. Sans cela,
                 // l'attente du tampon (10 à 40 s) compte comme un gel et la
@@ -2173,6 +2180,7 @@ class PlayerActivity : AppCompatActivity() {
                 channel != null -> repo.streamUrl(channel)
                 else -> ""
             }
+            if (directMode && dvrSourceUrl.isNotBlank()) dvrFailedUrls.add(dvrSourceUrl)
             playUrl(fresh.ifBlank { currentUrl })
         }
         return true
@@ -2204,6 +2212,7 @@ class PlayerActivity : AppCompatActivity() {
         dvrSourceUrl = ""
         dvrLocalUrl = ""
         dvrBufferingStart = 0L
+                dvrDelaySec = 0
         dvrRetryDone = false
         binding.bufferingImage.visibility = View.GONE
         // Session de lecture pour le moteur (spec §3.A).
@@ -2234,7 +2243,7 @@ class PlayerActivity : AppCompatActivity() {
         val liveDvr = !directMode && downloaded == null && !LiveDvr.isHls(url) &&
             repo.store.startRetardSec > 0 && url !in dvrFailedUrls
         val dvrDelay = if (directMode) {
-            if (repo.store.startRetardSec > 0) repo.store.startRetardSec else 20
+            if (repo.store.startRetardSec > 0) repo.store.startRetardSec else 10
         } else repo.store.startRetardSec
         if ((filmDvr || liveDvr) && dvrDelay > 0) {
             val local = LiveDvr.start(this, url, dvrDelay, directMode)
@@ -2243,6 +2252,7 @@ class PlayerActivity : AppCompatActivity() {
                 dvrSourceUrl = url
                 dvrLocalUrl = local
                 dvrBufferingStart = System.currentTimeMillis()
+                dvrDelaySec = dvrDelay
                 // Image figée pendant le préchargement : logo immédiat, puis
                 // premier plan décodé du flux (capture) si possible.
                 // Image figée : logo de la chaîne, puis premier plan décodé
@@ -2910,15 +2920,17 @@ class PlayerActivity : AppCompatActivity() {
         // Remplissage du tampon DVR local (40 s) : on affiche le compte à
         // rebours restant, sans barre trompeuse. L'image figée reste visible.
         if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) {
+            val delay = if (dvrDelaySec > 0) dvrDelaySec else repo.store.startRetardSec.coerceAtLeast(10)
             val elapsed = if (dvrBufferingStart > 0L) {
                 (System.currentTimeMillis() - dvrBufferingStart) / 1000L
             } else 0L
-            val remaining = (repo.store.startRetardSec - elapsed).coerceAtLeast(0L)
+            val progress = (elapsed * 100L / delay).toInt().coerceIn(0, 100)
             binding.buffering.visibility = View.VISIBLE
             binding.bufferingImage.visibility = View.VISIBLE
-            binding.preloadBar.visibility = View.GONE
+            binding.preloadBar.visibility = View.VISIBLE
+            binding.preloadBar.progress = progress
             val server = dvrServerLabel()
-            binding.preloadText.text = "Préchargement du direct : $remaining s restants" +
+            binding.preloadText.text = "Chargement du film : $progress %" +
                 (if (server.isBlank()) "" else "\n$server")
             return
         }

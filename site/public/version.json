@@ -1,8 +1,8 @@
 {
-  "versionCode": 280,
-  "versionName": "2.13.182",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.182.apk",
-  "changelog": "2.13.182 : retour du tampon DVR local pour les films (absorption des coupures serveur), prise en charge MP4 sans corruption, renouvellement de session et lien par identifiant conservés.",
-  "sha256": "fe623df160774d4a82fa21f22859c62ec9580129f669f8aa6f11e467f557029c",
-  "size": 7329921
+  "versionCode": 281,
+  "versionName": "2.13.183",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.183.apk",
+  "changelog": "2.13.183 : délai de démarrage DVR réduit à 10 s, sources échouées marquées pour éviter les relances DVR en boucle, barre de progression pendant le chargement d'un film.",
+  "sha256": "7a726692cc151afb80355994bd83091fe347b6d4318af907809ea68b22bd134f",
+  "size": 7329947
 }
