@@ -75,6 +75,9 @@ object LiveDvr {
         @Volatile var delayBytes: Long,
         @Volatile var contentType: String = "video/mp2t",
         @Volatile var sourceContentLength: Long = -1L,
+        @Volatile var sourceTotalLength: Long = -1L,
+        @Volatile var upstreamOffset: Long = 0L,
+        @Volatile var writerGeneration: Int = 0,
         @Volatile var consumerPos: Long = 0L,
         @Volatile var bytesServed: Long = 0L,
         @Volatile var writerThread: Thread? = null,
@@ -85,7 +88,8 @@ object LiveDvr {
         @Volatile var discontinuityAt: Long = -1L,
         @Volatile var rateWindowStart: Long = System.currentTimeMillis(),
         @Volatile var rateWindowBytes: Long = 0L,
-        @Volatile var rateBytesPerSec: Long = 0L
+        @Volatile var rateBytesPerSec: Long = 0L,
+        val client: okhttp3.OkHttpClient
     ) {
         val signal = Object()
         val anchorOffsets = LongArray(ANCHOR_COUNT) { -1L }
@@ -193,7 +197,8 @@ object LiveDvr {
             raf = raf,
             channel = raf.channel,
             capacity = capacity,
-            delayBytes = delayBytes
+            delayBytes = delayBytes,
+            client = client
         )
         addAnchor(session, 0L, session.config.createdAt)
         sessions[id] = session
@@ -262,6 +267,33 @@ object LiveDvr {
         }
         running = sessions.isNotEmpty()
         serverAlive = server != null
+    }
+
+    /**
+     * Relance l'amont à partir de [offset] (octet) pour un saut/reprise, au
+     * lieu de chercher dans l'anneau. Le tampon est réaligné sur cette
+     * position.
+     */
+    private fun restartUpstream(session: SessionState, offset: Long) {
+        session.writerGeneration++
+        runCatching { session.currentCall?.cancel() }
+        runCatching { session.writerThread?.interrupt() }
+        runCatching { session.writerThread?.join(2000) }
+        session.upstreamOffset = offset
+        session.writePos = offset
+        session.oldestOffset = offset
+        session.finished = false
+        session.downloadError = null
+        session.discontinuityAt = -1L
+        session.reconnects = 0
+        session.anchorFilled = 0
+        session.anchorIndex = 0
+        session.anchorOffsets.fill(-1L)
+        session.anchorTimes.fill(0L)
+        addAnchor(session, offset, System.currentTimeMillis())
+        session.writerThread = thread(name = "LiveDvr-writer-${session.config.id}", isDaemon = true) {
+            writerLoop(session.client, session)
+        }
     }
 
     fun isHls(url: String): Boolean {
@@ -362,7 +394,7 @@ object LiveDvr {
             remaining -= n
             session.writePos += n
         }
-        session.oldestOffset = (session.writePos - session.capacity).coerceAtLeast(0L)
+        session.oldestOffset = (session.writePos - session.capacity).coerceAtLeast(session.upstreamOffset)
     }
 
     private fun ringRead(session: SessionState, dst: ByteArray, dstOff: Int, len: Int, start: Long): Int {
@@ -412,6 +444,7 @@ object LiveDvr {
     }
 
     private fun writerLoop(client: okhttp3.OkHttpClient, session: SessionState) {
+        val myGen = session.writerGeneration
         // Délai de lecture : un serveur muet (socket ouverte, aucun octet) doit
         // être détecté, sinon le proxy attend indéfiniment.
         val dvrClient = client.newBuilder()
@@ -421,8 +454,15 @@ object LiveDvr {
         var everBytes = false
         var fatal = false
 
-        while (session.active) {
-            val request = Request.Builder().url(session.config.upstreamUrl).build()
+        while (session.active && session.writerGeneration == myGen) {
+            val reqBuilder = Request.Builder().url(session.config.upstreamUrl)
+            // VOD : on reprend à la position déjà écrite, pour ne pas
+            // recommencer au début après une coupure (ou après un saut).
+            val start = session.writePos
+            if (session.config.streamType == StreamType.VOD_HTTP && start > 0L) {
+                reqBuilder.header("Range", "bytes=$start-")
+            }
+            val request = reqBuilder.build()
             var gotBytes = false
             try {
                 val call = dvrClient.newCall(request)
@@ -448,7 +488,11 @@ object LiveDvr {
                         TimingLog.log("dvr: réponse HTML au lieu du flux · session=${session.config.id}")
                         return@use
                     }
-                    session.sourceContentLength = response.body?.contentLength() ?: -1L
+                    val cl = response.body?.contentLength() ?: -1L
+                    if (session.sourceTotalLength <= 0L && cl > 0L) {
+                        session.sourceTotalLength = if (response.code == 206) start + cl else cl
+                    }
+                    session.sourceContentLength = cl
                     val input = response.body?.byteStream() ?: throw IOException("corps vide")
                     val chunk = ByteArray(CHUNK)
                     while (session.active) {
@@ -481,6 +525,7 @@ object LiveDvr {
             }
 
             if (!session.active) break
+            if (session.writerGeneration != myGen) break
             if (fatal) break
             if (!gotBytes && !everBytes && attempt >= MAX_ATTEMPTS_NO_DATA) {
                 // Rien n'est jamais arrivé : on rend l'erreur au lecteur pour
@@ -503,11 +548,12 @@ object LiveDvr {
                     " · session=${session.config.id}"
             )
             var waited = 0L
-            while (session.active && waited < waitMs) {
+            while (session.active && session.writerGeneration == myGen && waited < waitMs) {
                 Thread.sleep(100L)
                 waited += 100L
                 if (sessions[session.config.id] !== session) break
             }
+            if (session.writerGeneration != myGen) break
         }
         session.finished = true
         fireSignal(session)
@@ -653,6 +699,90 @@ object LiveDvr {
             }
             val firstRequest = session.consumerPos == 0L && session.bytesServed == 0L
             val initialPlay = firstRequest || requestedStart == null || requestedStart == 0L
+            // Le redémarrage amont sur saut/reprise ne concerne que les films
+            // (VOD) : le direct garde son comportement d'origine.
+            val rangeSeek = !initialPlay && requestedStart != null && requestedStart!! > 0L &&
+                session.config.streamType == StreamType.VOD_HTTP
+
+            // Saut / reprise sur un film en tampon : on relance l'amont à cette
+            // position au lieu de chercher dans l'anneau. Le tampon reste aligné
+            // et on évite les 416.
+            if (rangeSeek) {
+                val seekPos = requestedStart!!
+                restartUpstream(session, seekPos)
+                val waitDeadline = System.currentTimeMillis() + FIRST_FRAME_WAIT_MS
+                while (session.active && !session.finished &&
+                    System.currentTimeMillis() < waitDeadline &&
+                    session.writePos <= seekPos
+                ) {
+                    waitSignal(session, POLL_MS)
+                }
+                if (session.finished && session.writePos <= seekPos && session.downloadError != null) {
+                    val code = if (session.upstreamStatus in 400..599) session.upstreamStatus else 502
+                    writeStatus(out, code, statusText(code), session.contentType, close = true)
+                    return
+                }
+                val total = session.sourceTotalLength
+                val end = if (total > 0L) total - 1L else -1L
+                val remaining = if (total > 0L) (total - seekPos).coerceAtLeast(0L) else -1L
+                val header = StringBuilder()
+                header.append("HTTP/1.1 206 Partial Content\r\n")
+                header.append("Content-Type: ${session.contentType}\r\n")
+                header.append("Accept-Ranges: bytes\r\n")
+                header.append("Content-Range: bytes $seekPos-${if (end >= 0) end else "*"}${if (total > 0L) "/$total" else "/*"}\r\n")
+                if (remaining >= 0L) header.append("Content-Length: $remaining\r\n")
+                header.append("Cache-Control: no-store\r\n")
+                header.append("Connection: close\r\n\r\n")
+                out.write(header.toString().toByteArray(Charsets.US_ASCII))
+                out.flush()
+
+                val buf = ByteArray(CHUNK)
+                var readPos = seekPos
+                session.consumerPos = readPos
+                var silentPolls = 0
+                while (sessions[session.config.id] === session && session.active) {
+                    val oldestNow = session.oldestOffset
+                    if (readPos < oldestNow) {
+                        readPos = oldestNow
+                        session.consumerPos = readPos
+                    }
+                    val limit = if (session.finished) session.writePos else session.writePos
+                    var available = if (limit > readPos) (limit - readPos) else 0L
+                    if (available > CHUNK) available = CHUNK.toLong()
+                    if (available <= 0L) {
+                        if (session.finished) break
+                        silentPolls++
+                        if (silentPolls == 40) {
+                            TimingLog.log(
+                                "dvr: lecteur en attente · amont=${session.downloadError ?: "muet"}" +
+                                    " · session=${session.config.id}"
+                            )
+                        }
+                        waitSignal(session, POLL_MS)
+                        continue
+                    }
+                    silentPolls = 0
+                    val n = runCatching { ringRead(session, buf, 0, available.toInt(), readPos) }
+                        .getOrDefault(0)
+                    if (n <= 0) {
+                        if (session.finished) break
+                        waitSignal(session, POLL_MS)
+                        continue
+                    }
+                    try {
+                        out.write(buf, 0, n)
+                        out.flush()
+                    } catch (e: Exception) {
+                        break
+                    }
+                    readPos += n
+                    session.consumerPos = readPos
+                    session.bytesServed += n
+                    totalBytesServed += n
+                }
+                out.flush()
+                return
+            }
 
             val delayMs = session.config.delaySec * 1000L
 
@@ -691,9 +821,12 @@ object LiveDvr {
             if (start > session.writePos) start = session.writePos
             if (initialPlay && isTs(session)) start = alignTsStart(session, start, oldest)
 
+            val vodRanges = session.config.streamType == StreamType.VOD_HTTP
             if (method == "HEAD") {
                 val h = "HTTP/1.1 200 OK\r\n" +
                     "Content-Type: ${session.contentType}\r\n" +
+                    (if (vodRanges) "Accept-Ranges: bytes\r\n" else "") +
+                    (if (vodRanges && session.sourceTotalLength > 0L) "Content-Length: ${session.sourceTotalLength}\r\n" else "") +
                     "Cache-Control: no-store\r\n" +
                     "Connection: close\r\n\r\n"
                 out.write(h.toByteArray(Charsets.US_ASCII))
@@ -703,6 +836,8 @@ object LiveDvr {
 
             val header = "HTTP/1.1 200 OK\r\n" +
                 "Content-Type: ${session.contentType}\r\n" +
+                (if (vodRanges) "Accept-Ranges: bytes\r\n" else "") +
+                (if (vodRanges && session.sourceTotalLength > 0L) "Content-Length: ${session.sourceTotalLength}\r\n" else "") +
                 "Cache-Control: no-store\r\n" +
                 "Connection: close\r\n\r\n"
             out.write(header.toByteArray(Charsets.US_ASCII))

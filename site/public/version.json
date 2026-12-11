@@ -1,8 +1,8 @@
 {
-  "versionCode": 284,
-  "versionName": "2.13.186",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.186.apk",
-  "changelog": "2.13.186 : le tampon DVR s'applique aussi lors d'une reprise de position ou d'un saut dans un film ; les sources échouées restent marquées.",
-  "sha256": "368a0b52f14f030623cea41a681f886aa8fafa8ab32bfa68584562667062c56e",
-  "size": 7330093
+  "versionCode": 285,
+  "versionName": "2.13.187",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.187.apk",
+  "changelog": "2.13.187 : sur un saut ou une reprise avec tampon DVR film, l'amont redémarre à la position demandée (octet) et l'anneau est réinitialisé, avec réponse 206 / Content-Range, au lieu de chercher dans le tampon roulant ; l'amont VOD reprend via l'en-tête Range à la position déjà écrite.",
+  "sha256": "f06cbb6a85c2ae3ccd5e5cf12abbcae442db91f5144974c9ce8b5a1dbf1d030b",
+  "size": 7332255
 }
