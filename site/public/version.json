@@ -1,8 +1,8 @@
 {
-  "versionCode": 273,
-  "versionName": "2.13.175",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.175.apk",
-  "changelog": "2.13.175 : un film HLS garde l'attente sur le tampon du lecteur au lieu du préchargement par octets. La recherche d'affiche dans la grille est limitée pour ne pas surcharger le portail.",
-  "sha256": "349230d4d17384581aa9e189c536ab928b5329058acdd302c748ff0f247be643",
-  "size": 7320631
+  "versionCode": 274,
+  "versionName": "2.13.176",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.176.apk",
+  "changelog": "2.13.176 : bilan des coupures dans le journal, reprise du direct au retard choisi, en-têtes mémorisés par hôte, tampon local retenté une fois, cache d'affiches vidé, affiches des captures remplacées, avance chargée aussi à la reprise, retard par défaut selon le réseau, badge d'avance réelle, lecture et préchargement en parallèle, débit gardé une heure, épisode suivant préparé plus tôt.",
+  "sha256": "418054245d7370b4bb765246b2b797f4eb53c21c85264f04513370f6209a0fc1",
+  "size": 7324323
 }

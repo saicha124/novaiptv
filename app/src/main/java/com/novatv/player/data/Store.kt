@@ -1185,8 +1185,11 @@ class Store(context: Context) {
         get() {
             val stored = int(START_RETARD_KEY, -1)
             if (stored >= 0) return if (stored in START_RETARD_CHOICES) stored else 0
-            // Ancien réglage à interrupteur : vrai = 40 s, faux = aucun.
-            return if (bool("startRetard", true)) 20 else 0
+            // Ancien réglage à interrupteur : faux = aucun retard.
+            if (!bool("startRetard", true)) return 0
+            // Valeur par défaut selon le réseau : peu de retard sur un réseau
+            // non mesuré (fibre, Ethernet), plus de marge sinon.
+            return if (unmeteredNetwork()) 10 else 20
         }
         set(value) = putInt(
             START_RETARD_KEY,
@@ -1195,6 +1198,26 @@ class Store(context: Context) {
 
     /** Vrai si un retard de départ est demandé. */
     val startRetard: Boolean get() = startRetardSec > 0
+
+    /** Réseau non mesuré (fibre, Ethernet) : une petite avance suffit. */
+    private fun unmeteredNetwork(): Boolean = runCatching {
+        val cm = deviceContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+    }.getOrDefault(false)
+
+    /**
+     * Change de règle d'affiche : le cache d'images est vidé une fois pour que
+     * les anciennes vignettes ne restent pas affichées. Renvoie true au premier
+     * passage de cette version.
+     */
+    fun migrateImageCacheEpoch(): Boolean {
+        val current = 2
+        if (int("imageCacheEpoch", 0) >= current) return false
+        putInt("imageCacheEpoch", current)
+        return true
+    }
 
     /** Mode soirée : lecture à 0,90× pour absorber les micro-coupures. */
     var eveningMode: Boolean

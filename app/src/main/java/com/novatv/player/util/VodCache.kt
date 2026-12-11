@@ -151,11 +151,15 @@ object VodCache {
         runCatching { get(context).removeResource(url) }
     }
 
-    /** Octets déjà écrits dans le cache disque pour [url] (0 si le cache est fermé). */
-    fun cachedBytes(context: Context, url: String): Long {
+    /**
+     * Octets déjà écrits dans le cache disque pour [url] à partir de
+     * [fromBytes] (0 si le cache est fermé). La position sert à la reprise :
+     * on mesure l'avance à partir de l'endroit où la lecture va repartir.
+     */
+    fun cachedBytes(context: Context, url: String, fromBytes: Long = 0L): Long {
         if (url.isBlank()) return 0L
         return runCatching {
-            get(context).getCachedBytes(url, 0L, Long.MAX_VALUE)
+            get(context).getCachedBytes(url, fromBytes.coerceAtLeast(0L), Long.MAX_VALUE)
         }.getOrDefault(0L)
     }
 
@@ -165,7 +169,12 @@ object VodCache {
      * Les erreurs sont absorbées (réseau, portail indisponible) : le cache
      * reste simplement vide et la lecture retéléchargera normalement.
      */
-    fun prefetch(context: Context, url: String, maxBytes: Long = PREFETCH_BYTES) {
+    fun prefetch(
+        context: Context,
+        url: String,
+        maxBytes: Long = PREFETCH_BYTES,
+        fromBytes: Long = 0L
+    ) {
         if (url.isBlank()) return
         runCatching {
             val app = context.applicationContext as? App ?: return
@@ -181,6 +190,7 @@ object VodCache {
                 .createDataSource()
             val dataSpec = androidx.media3.datasource.DataSpec.Builder()
                 .setUri(Uri.parse(url))
+                .setPosition(fromBytes.coerceAtLeast(0L))
                 .setLength(maxBytes)
                 .build()
             CacheWriter(cacheDataSource, dataSpec, ByteArray(64 * 1024), null).cache()

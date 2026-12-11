@@ -350,6 +350,19 @@ class PlayerActivity : AppCompatActivity() {
                     nowBuf - dvrBufferingStart >= DVR_FIRST_FRAME_MS
                 ) {
                     val src = dvrSourceUrl
+                    // Premier silence du tampon : on le relance une fois avec
+                    // la même chaîne, pour ne pas perdre le retard tout de suite.
+                    if (!dvrRetryDone && src.isNotBlank()) {
+                        dvrRetryDone = true
+                        TimingLog.log(
+                            "dvr: aucune image après ${DVR_FIRST_FRAME_MS / 1000}s" +
+                                " · nouvel essai du tampon · «$streamLabel»"
+                        )
+                        dvrBufferingStart = nowBuf
+                        handler.post { playUrl(src) }
+                        handler.postDelayed(this, WATCH_MS)
+                        return
+                    }
                     if (src.isNotBlank()) {
                         TimingLog.log(
                             "dvr: aucune image après ${DVR_FIRST_FRAME_MS / 1000}s" +
@@ -546,6 +559,11 @@ class PlayerActivity : AppCompatActivity() {
      */
     @Volatile
     private var startLeadBytesTarget = 0L
+    /** Bilan de session : nombre de relances et instant du dernier bilan. */
+    private var reconnectTotal = 0
+    private var summaryAt = 0L
+    /** Tampon local relancé une fois avant la bascule en lecture directe. */
+    private var dvrRetryDone = false
     /** Définition la plus légère déjà choisie pour ce flux (mode soirée). */
     private var lightTrackApplied = false
 
@@ -619,6 +637,11 @@ class PlayerActivity : AppCompatActivity() {
             if (nowStream - lastStreamLog >= 30_000L) {
                 lastStreamLog = nowStream
                 logStreamHealth()
+            }
+            // Toutes les 5 minutes : une ligne de bilan facile à comparer.
+            if (nowStream - summaryAt >= 300_000L) {
+                summaryAt = nowStream
+                logSessionSummary()
             }
             handler.postDelayed(this, 1000L)
         }
@@ -775,6 +798,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        logSessionSummary()
         handler.removeCallbacksAndMessages(null)
         networkCallback?.let { callback ->
             runCatching {
@@ -1219,6 +1243,7 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(reconnectHealthy)
         val store = repo.store
         if (!store.reconnectAuto || currentUrl.isBlank()) return
+        reconnectTotal++
         val host = runCatching { URL(currentUrl).host.orEmpty() }.getOrDefault("")
         val now = System.currentTimeMillis()
         val suspendedUntil = hostSuspendedUntil[host] ?: 0L
@@ -2101,6 +2126,7 @@ class PlayerActivity : AppCompatActivity() {
         dvrSourceUrl = ""
         dvrLocalUrl = ""
         dvrBufferingStart = 0L
+        dvrRetryDone = false
         binding.bufferingImage.visibility = View.GONE
         // Session de lecture pour le moteur (spec §3.A).
         val mt = if (directMode) {
@@ -2190,7 +2216,12 @@ class PlayerActivity : AppCompatActivity() {
             // Direct : on note le retard à reprendre (temps perdu depuis la
             // coupure) avant de relancer, puis on remet le compteur à zéro.
             if (!directMode && liveCutAt > 0L) {
-                liveResumeDelayMs = (System.currentTimeMillis() - liveCutAt)
+                // On reprend au retard choisi, et jamais en avant de l'endroit
+                // où l'image s'est arrêtée (retard mesuré sur le flux).
+                val wall = System.currentTimeMillis() - liveCutAt
+                val offset = exo.currentLiveOffset
+                val measured = if (offset != C.TIME_UNSET && offset > 0L) offset else 0L
+                liveResumeDelayMs = maxOf(wall, measured, startRetardMs())
                     .coerceIn(0L, LIVE_RETARD_MAX_MS)
                 liveCutAt = 0L
             } else {
@@ -2205,8 +2236,9 @@ class PlayerActivity : AppCompatActivity() {
             // montrer l'image. Cette avance absorbe les coupures du serveur.
             // Une reprise depuis une position sauvegardée ne déclenche pas ce
             // préchargement : le film repart directement à cette position.
-            val nearStart = pendingSeek < 10_000L && exo.currentPosition < 10_000L
-            startLeadHold = startRetard && directMode && nearStart && !startLeadDone &&
+            // Au début comme à la reprise, l'avance choisie est chargée avant
+            // la première image. Une relance après erreur ne la refait pas.
+            startLeadHold = startRetard && directMode && !startLeadDone &&
                 downloaded == null && liveResumeDelayMs == 0L
             TimingLog.log(
                 "lecture: retard de ${startRetardMs() / 1000}s au départ " +
@@ -2266,6 +2298,13 @@ class PlayerActivity : AppCompatActivity() {
         showPreloadLogo()
         startLeadBytesTarget = 0L
         val preloadUrl = url
+        // Reprise : l'avance se charge à partir de la position de reprise.
+        val fromBytes = if (directMode) pendingSeek.coerceAtLeast(0L) else 0L
+        // Le lecteur prépare le flux en même temps que le préchargement : la
+        // première image arrive plus tôt quand le cache n'est pas complet.
+        exo.setMediaItem(item)
+        exo.playWhenReady = false
+        runCatching { exo.prepare() }
         // Logo, puis premier plan du flux pendant l'attente.
         lifecycleScope.launch {
             val bmp = withTimeoutOrNull(8000L) {
@@ -2280,7 +2319,7 @@ class PlayerActivity : AppCompatActivity() {
         Thread({
             val target = preloadBytes(preloadUrl, seconds)
             startLeadBytesTarget = target
-            VodCache.prefetch(applicationContext, preloadUrl, target)
+            VodCache.prefetch(applicationContext, preloadUrl, target, fromBytes)
         }, "novatv-preload").apply { isDaemon = true }.start()
         val waitMs = startLeadWaitMs()
         TimingLog.log(
@@ -2292,7 +2331,7 @@ class PlayerActivity : AppCompatActivity() {
             var lastCached = 0L
             while (startLeadHold && System.currentTimeMillis() < deadline) {
                 val target = startLeadBytesTarget
-                val cached = VodCache.cachedBytes(applicationContext, preloadUrl)
+                val cached = VodCache.cachedBytes(applicationContext, preloadUrl, fromBytes)
                 if (target > 0L && cached >= target) break
                 // Portail muet ou lien refusé : inutile d'attendre N secondes.
                 if (cached == 0L && lastCached == 0L &&
@@ -2303,7 +2342,7 @@ class PlayerActivity : AppCompatActivity() {
                 kotlinx.coroutines.delay(250L)
             }
             if (isFinishing || isDestroyed || !startLeadHold) return@launch
-            val cached = VodCache.cachedBytes(applicationContext, preloadUrl)
+            val cached = VodCache.cachedBytes(applicationContext, preloadUrl, fromBytes)
             val target = startLeadBytesTarget
             startLeadHold = false
             startLeadBytesTarget = 0L
@@ -2312,10 +2351,10 @@ class PlayerActivity : AppCompatActivity() {
             binding.buffering.visibility = View.GONE
             binding.bufferingImage.visibility = View.GONE
             binding.preloadBar.visibility = View.GONE
-            exo.setMediaItem(item)
-            exo.prepare()
             exo.playWhenReady = true
             runCatching { exo.play() }
+            // Badge : l'avance réellement obtenue, pas seulement la consigne.
+            handler.postDelayed({ showLeadBadge(exo) }, 1_200L)
             TimingLog.log(
                 "lecture: départ avec ${cached / (1024 * 1024)} Mo préchargés" +
                     " · ${(System.currentTimeMillis() - startLeadSince) / 1000}s d'attente" +
@@ -2331,11 +2370,30 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun preloadBytes(url: String, seconds: Long): Long {
         if (seconds <= 0L) return 0L
-        val measured = runCatching { SpeedProbe.measure(repo.mediaClient(), url) }
-            .getOrNull()?.kbps ?: 0L
-        val kbps = if (measured > 0L) measured else 3_500L
+        val host = runCatching { URL(url).host.orEmpty() }.getOrDefault("")
+        // Débit déjà mesuré pour cet hôte : pas d'aller-retour de plus.
+        val remembered = if (host.isNotBlank()) repo.cachedSpeed(host) else 0L
+        val kbps = if (remembered > 0L) remembered else {
+            val measured = runCatching { SpeedProbe.measure(repo.mediaClient(), url) }
+                .getOrNull()?.kbps ?: 0L
+            if (measured > 0L) {
+                if (host.isNotBlank()) repo.rememberSpeed(host, measured)
+                measured
+            } else 3_500L
+        }
         val bytes = kbps * 1000L / 8L * seconds
         return bytes.coerceIn(4L * 1024L * 1024L, 96L * 1024L * 1024L)
+    }
+
+    /** Badge de l'avance réelle du film au démarrage, mesurée sur le lecteur. */
+    private fun showLeadBadge(exo: ExoPlayer) {
+        if (!directMode) return
+        val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        if (ahead <= 0L) return
+        binding.zapBadge.text = "Avance : ${ahead / 1000} s"
+        binding.zapBadge.visibility = View.VISIBLE
+        handler.removeCallbacks(hideZapRunnable)
+        handler.postDelayed(hideZapRunnable, 4_000L)
     }
 
     /**
@@ -2561,7 +2619,10 @@ class PlayerActivity : AppCompatActivity() {
         val duration = exo.duration
         if (duration <= 0L) return
         val remaining = duration - exo.currentPosition
-        if (remaining <= 1_000L || remaining > 20_000L) return
+        // Stalker : un appel de trop peut invalider le lien en cours, on attend
+        // la fin. Les autres sources n'ont pas ce risque : on prépare plus tôt.
+        val window = if (repo.store.sourceMode != Store.MODE_STALKER) 120_000L else 20_000L
+        if (remaining <= 1_000L || remaining > window) return
         nextPrepared = true
         TimingLog.log("lecture: préparation de l'épisode suivant · reste ${remaining / 1000}s")
         lifecycleScope.launch {
@@ -2611,6 +2672,22 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Mesure périodique de la lecture : c'est elle qui date les coupures. */
+    /**
+     * Bilan de la session : relances, gels et coupures de tampon. Une ligne
+     * toutes les 5 minutes et à la fermeture, pour comparer deux essais sans
+     * relire tout le journal.
+     */
+    private fun logSessionSummary() {
+        if (playStartedAt <= 0L) return
+        val minutes = (System.currentTimeMillis() - playStartedAt) / 60_000L
+        TimingLog.log(
+            "bilan: ${minutes} min · relances=$reconnectTotal · gels=$freezeCount" +
+                " · coupures tampon=$rebufferCount" +
+                " · temps en tampon=${rebufferTotalMs / 1000}s" +
+                " · «$streamLabel»"
+        )
+    }
+
     private fun logStreamHealth() {
         val exo = player ?: return
         val buffered = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
@@ -3695,7 +3772,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun startLead(exo: ExoPlayer) {
         if (!startLeadHold) return
         // Le préchargement sur disque gère lui-même la fin de l'attente.
-        if (repo.store.vodCache) return
+        // Un film HLS n'y passe pas : il attend sur le tampon du lecteur.
+        if (repo.store.vodCache && !LiveDvr.isHls(currentUrl)) return
         val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
         val waited = System.currentTimeMillis() - startLeadSince
         if (ahead < startRetardMs() && waited < startLeadWaitMs()) {

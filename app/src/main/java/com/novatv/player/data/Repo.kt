@@ -69,7 +69,7 @@ class Repo(context: Context) {
         .addInterceptor { chain ->
             val request = chain.request()
             val builder = request.newBuilder()
-            mediaHeaders(request.url.host).forEach { (name, value) -> builder.header(name, value) }
+            playbackHeaders(request.url.host).forEach { (name, value) -> builder.header(name, value) }
             chain.proceed(builder.build())
         }
         // Les liens de stockage redirigent souvent vers un autre CDN : sans ce
@@ -78,7 +78,7 @@ class Repo(context: Context) {
         .addNetworkInterceptor { chain ->
             val request = chain.request()
             val builder = request.newBuilder()
-            mediaHeaders(request.url.host).forEach { (name, value) -> builder.header(name, value) }
+            playbackHeaders(request.url.host).forEach { (name, value) -> builder.header(name, value) }
             chain.proceed(builder.build())
         }
         .build()
@@ -117,6 +117,35 @@ class Repo(context: Context) {
      * change, l'état mémorisé est rechargé depuis les préférences, qui ignorent
      * l'état d'un ancien portail.
      */
+    /**
+     * En-têtes de lecture pour un hôte : le jeu retenu par la dernière
+     * vérification réussie est réutilisé tel quel, au lieu de retenter un
+     * profil que ce stockage a déjà refusé (401 au premier essai).
+     */
+    private fun playbackHeaders(host: String?): Map<String, String> =
+        mediaHeaders(host, host?.let { mediaMode[it] } ?: 0)
+
+    /** Débit mesuré par hôte, gardé une heure (kb/s et instant de la mesure). */
+    private val speedCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+
+    /** Débit connu pour cet hôte, 0 si la mesure est trop ancienne. */
+    fun cachedSpeed(host: String): Long {
+        if (host.isBlank()) return 0L
+        val entry = speedCache[host] ?: return 0L
+        if (System.currentTimeMillis() - entry.second > 3_600_000L) {
+            speedCache.remove(host)
+            return 0L
+        }
+        return entry.first
+    }
+
+    /** Retient le débit mesuré pour cet hôte pendant une heure. */
+    fun rememberSpeed(host: String, kbps: Long) {
+        if (host.isNotBlank() && kbps > 0L) {
+            speedCache[host] = kbps to System.currentTimeMillis()
+        }
+    }
+
     @Volatile
     private var hostStateOwner = ""
 
@@ -1136,7 +1165,8 @@ class Repo(context: Context) {
      */
     suspend fun posterFor(item: VodItem): String = withContext(Dispatchers.IO) {
         val known = item.poster.orEmpty()
-        if (known.isNotBlank()) return@withContext known
+        // Une capture 16:9 du portail n'est pas l'affiche : on demande la fiche.
+        if (known.isNotBlank() && !Stalker.isScreenshot(known)) return@withContext known
         val key = "${item.kind}:${item.id}"
         posterCache[key]?.let { return@withContext it }
         if (!posterPending.add(key)) return@withContext ""

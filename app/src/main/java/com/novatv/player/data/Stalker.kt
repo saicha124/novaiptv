@@ -902,6 +902,20 @@ object Stalker {
      * Vraie affiche : ni vide, ni vignette par défaut du portail (`default_cover`),
      * ni simple nom de fichier (on ne sait pas alors dans quel dossier la chercher).
      */
+    /**
+     * Adresse d'une capture 16:9 du portail (dossier `screenshots`, ou nom de
+     * fichier numérique). Ce n'est pas l'affiche 2:3 du titre : la grille la
+     * remplace par l'affiche de la fiche quand elle existe.
+     */
+    fun isScreenshot(url: String): Boolean {
+        val clean = url.trim()
+        if (clean.isEmpty()) return false
+        val path = clean.substringBefore('?').lowercase(Locale.ROOT)
+        if (path.contains("/screenshots/")) return true
+        val name = path.substringAfterLast('/')
+        return Regex("^\\d{2,}\\.(jpe?g|png|webp)$").matches(name)
+    }
+
     private fun isCover(value: String): Boolean {
         val clean = value.trim()
         if (clean.isEmpty() || clean == "0" || !clean.contains('/')) return false

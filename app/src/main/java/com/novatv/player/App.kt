@@ -44,6 +44,14 @@ class App : Application() {
                 }
                 .build()
         )
+        // Nouvelle règle de choix d'affiche : les anciennes vignettes sont
+        // retirées une fois du cache, sinon la grille garde les anciennes.
+        if (repo.store.migrateImageCacheEpoch()) {
+            val loader = Coil.imageLoader(this)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+            TimingLog.log("images: cache vidé après changement de règle d'affiche")
+        }
         // Les enregistrements et rappels sont replanifiés par ProfileActivity une
         // fois le profil choisi : chaque profil garde ses propres programmations.
         val phone = !Screen.isTelevision(this)

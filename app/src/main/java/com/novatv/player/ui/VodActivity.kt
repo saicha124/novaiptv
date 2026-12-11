@@ -13,6 +13,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.novatv.player.App
 import com.novatv.player.R
 import com.novatv.player.data.Repo
+import com.novatv.player.data.Stalker
+import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityVodBinding
 import com.novatv.player.model.GroupItem
 import com.novatv.player.model.VodCategory
@@ -234,6 +236,12 @@ class VodActivity : AppCompatActivity() {
                         }
                     }
                 }
+            },
+            // Une capture 16:9 du portail est remplacée par l'affiche de la fiche.
+            needsPoster = { item ->
+                val poster = item.poster.orEmpty()
+                poster.isBlank() ||
+                    (repo.store.sourceMode == Store.MODE_STALKER && Stalker.isScreenshot(poster))
             },
             onClick = { item -> openDetail(item) }
         )

@@ -27,6 +27,11 @@ class PosterAdapter(
      * l'adresse trouvée, ou une chaîne vide. Appelé une seule fois par titre.
      */
     private val resolvePoster: ((VodItem, (String) -> Unit) -> Unit)? = null,
+    /**
+     * Vrai quand l'affiche de la liste doit être remplacée (absente, ou simple
+     * capture 16:9). Par défaut : seulement quand elle est absente.
+     */
+    private val needsPoster: ((VodItem) -> Boolean)? = null,
     private val onClick: (VodItem) -> Unit
 ) : RecyclerView.Adapter<PosterAdapter.Holder>() {
 
@@ -87,9 +92,17 @@ class PosterAdapter(
             // quand la liste a défilé entre-temps.
             binding.poster.tag = item.id
             loadPoster(item.poster.orEmpty())
-            if (item.poster.isNullOrBlank() && resolvePoster != null) {
+            val ask = needsPoster?.invoke(item) ?: item.poster.isNullOrBlank()
+            if (ask && resolvePoster != null) {
+                // État de chargement : l'image actuelle reste, atténuée, et la
+                // vue annonce la recherche d'affiche.
+                binding.poster.alpha = 0.7f
+                binding.poster.contentDescription =
+                    "Recherche de l'affiche de ${item.name.orEmpty()}"
                 resolvePoster.invoke(item) { url ->
-                    if (url.isNotBlank() && binding.poster.tag == item.id) loadPoster(url)
+                    if (binding.poster.tag == item.id) {
+                        if (url.isNotBlank()) loadPoster(url) else binding.poster.alpha = 1f
+                    }
                 }
             }
             val meta = listOf(item.year.orEmpty(), item.rating.orEmpty())
@@ -166,6 +179,8 @@ class PosterAdapter(
         }
 
         private fun loadPoster(url: String) {
+            binding.poster.alpha = 1f
+            binding.poster.contentDescription = null
             binding.poster.load(url.takeIf { it.isNotBlank() }) {
                 placeholder(R.drawable.bg_logo)
                 error(R.drawable.bg_logo)

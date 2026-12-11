@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.175</h1>
-     <p class="lead">versionCode 273, minSdk 21, cible Android 14. 2.13.175 : les films HLS gardent l'attente sur le tampon du lecteur, et la recherche d'affiche est limitée.</p>
-         <a class="dl" href="/NovaTV-2.13.175.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.175.apk</span><span>7 320 631 octets</span></div>
+        <h1>NovaTV 2.13.176</h1>
+     <p class="lead">versionCode 274, minSdk 21, cible Android 14. 2.13.176 : stabilité du direct, affiches, retard et démarrage plus rapide.</p>
+         <a class="dl" href="/NovaTV-2.13.176.apk" download>⬇ Télécharger l'APK (7,0 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.176.apk</span><span>7 324 323 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,9 +74,23 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.175.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.176.apk</code></li>
     <li>Lance le téléchargement, puis <strong>Install</strong> et autorise les sources inconnues.</li>
   </ol>
+
+  <h2>Nouveautés 2.13.176</h2>
+  <ul>
+    <li><strong>Bilan des coupures.</strong> Le journal écrit une ligne toutes les 5 minutes : durée, relances, gels, coupures de tampon et temps passé en tampon. Deux essais se comparent d'un coup d'œil.</li>
+    <li><strong>Reprise du direct au même retard.</strong> Après une coupure, la lecture reprend au retard choisi et jamais en avant de l'image arrêtée. Le retard réel du flux est mesuré.</li>
+    <li><strong>Un seul jeu d'en-têtes par serveur.</strong> Le jeu qui a réussi une fois est réutilisé tout de suite. Fin des refus 401 répétés au premier essai.</li>
+    <li><strong>Tampon local retenté.</strong> Si le tampon muet ne donne aucune image en 60 s, il est relancé une fois avant de repasser en lecture directe.</li>
+    <li><strong>Affiches.</strong> Le cache d'images est vidé une fois après ce changement de règle. Une capture 16:9 est remplacée par l'affiche de la fiche. Une vignette atténuée indique la recherche en cours.</li>
+    <li><strong>Avance à la reprise.</strong> Les secondes choisies sont aussi chargées après une reprise, à partir de la position de reprise.</li>
+    <li><strong>Retard par défaut selon le réseau.</strong> 10 s sur un réseau non mesuré (fibre, Ethernet), 20 s sinon.</li>
+    <li><strong>Badge d'avance.</strong> Après le préchargement, un badge montre l'avance réellement obtenue.</li>
+    <li><strong>Démarrage plus rapide.</strong> Le lecteur prépare le flux en même temps que le préchargement. Le débit mesuré est gardé une heure par serveur.</li>
+    <li><strong>Épisode suivant.</strong> Hors portail Stalker, son lien est préparé 2 minutes avant la fin au lieu de 20 s.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.175</h2>
   <ul>
