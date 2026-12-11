@@ -181,7 +181,7 @@ object VodCache {
             val repo = app.repo
             if (!repo.store.vodCache) return
             val cache = get(context)
-            val http = OkHttpDataSource.Factory(repo.mediaClient())
+            val http = OkHttpDataSource.Factory(repo.mediaFanoutClient())
             val upstream = DefaultDataSource.Factory(context.applicationContext, http)
             val cacheDataSource = CacheDataSource.Factory()
                 .setCache(cache)

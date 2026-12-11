@@ -577,6 +577,22 @@ class Repo(context: Context) {
     }
 
     /**
+     * Lien frais d'un film retrouvé par son identifiant, quand la commande `cmd`
+     * n'a pas été transmise au lecteur. Évite de jouer sur un lien expiré sans
+     * moyen de le renouveler.
+     */
+    suspend fun resolveVodById(id: String): String = withContext(Dispatchers.IO) {
+        if (store.sourceMode != Store.MODE_STALKER || id.isBlank()) return@withContext ""
+        val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+        val cmd = runCatching { Stalker.vodCmd(http, session, id) }.getOrNull().orEmpty()
+        if (cmd.isBlank()) return@withContext ""
+        val link = runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull()
+            ?: return@withContext ""
+        rememberStream(link)
+        link.url.takeIf { it.isNotBlank() } ?: ""
+    }
+
+    /**
      * Résolution d'un épisode en **un seul** appel à `create_link` : sur ces
      * middlewares chaque appel renouvelle le jeton signé du stockage, donc demander
      * deux variantes (avec puis sans `series`) invalidait la première et la lecture

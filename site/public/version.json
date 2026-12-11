@@ -1,8 +1,8 @@
 {
-  "versionCode": 278,
-  "versionName": "2.13.180",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.180.apk",
-  "changelog": "2.13.180 : choix du buffer anti-coupure (30/60/90/120 s) directement dans le lecteur pendant un film, en plus des réglages.",
-  "sha256": "5bc859eb210db16e1d1f94705086c717f728d53e02513d284c1f654b823aed16",
-  "size": 7327905
+  "versionCode": 279,
+  "versionName": "2.13.181",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.181.apk",
+  "changelog": "2.13.181 : renouvellement proactif de la session pendant un film, reprise du lien par identifiant si la commande manque, préchargement sans blocage de connexion.",
+  "sha256": "01478b5ba249ca142d0f8036d8d838cf33add900cffa646b81b8ef8fae1b1507",
+  "size": 7329511
 }

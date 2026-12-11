@@ -496,11 +496,12 @@ class PlayerActivity : AppCompatActivity() {
                 repo.renewStalkerSession()
             }
             val channel = current
-            val film = episodeCmd.isNotBlank() && episodeNumber <= 0
+            val film = directMode && episodeNumber <= 0
             val fresh = when {
-                episodeCmd.isNotBlank() && episodeNumber > 0 ->
+                episodeNumber > 0 ->
                     repo.resolveEpisode(episodeCmd, episodeNumber)
-                film -> repo.resolveVod(episodeCmd)
+                film -> if (episodeCmd.isNotBlank()) repo.resolveVod(episodeCmd)
+                    else repo.resolveVodById(vodId)
                 channel != null -> repo.streamUrl(channel)
                 else -> ""
             }
@@ -520,6 +521,20 @@ class PlayerActivity : AppCompatActivity() {
         hostFailureCount.clear()
         networkMonitor.resetFailures()
         playbackEngine.decisions.resetHysteresis()
+    }
+
+    /**
+     * Renouvelle proactivement la session Stalker pendant la lecture d'un film,
+     * pour que le jeton ne soit pas expiré au moment de redemander un lien
+     * frais (401). Toutes les 90 s, seulement en mode film.
+     */
+    private val proactiveRenew = object : Runnable {
+        override fun run() {
+            if (directMode && repo.store.sourceMode == Store.MODE_STALKER) {
+                lifecycleScope.launch { runCatching { repo.renewStalkerSession() } }
+            }
+            handler.postDelayed(this, 90_000L)
+        }
     }
     private var seekThumb: android.graphics.drawable.Drawable? = null
 
@@ -748,6 +763,8 @@ class PlayerActivity : AppCompatActivity() {
         // Chien de garde anti-gel + sauvegarde périodique de position (films/séries).
         handler.postDelayed(stallWatchdog, WATCH_MS)
         if (directMode) handler.postDelayed(savePositionRunnable, POSITION_SAVE_MS)
+        // Renouvellement proactif de la session Stalker pour les films.
+        if (directMode) handler.postDelayed(proactiveRenew, 90_000L)
 
         binding.root.requestFocus()
         // Toucher, comme YouTube : un appui affiche ou masque les commandes ;
@@ -1352,15 +1369,16 @@ class PlayerActivity : AppCompatActivity() {
             val channel = current
             // Un film n'accepte pas le paramètre `series` : il se redemande
             // sans ce paramètre, sinon le stockage refuse le lien (401).
-            val film = episodeCmd.isNotBlank() && episodeNumber <= 0
+            val film = directMode && episodeNumber <= 0
             val fresh = when {
-                episodeCmd.isNotBlank() && episodeNumber > 0 -> repo.resolveEpisode(
+                episodeNumber > 0 -> repo.resolveEpisode(
                     episodeCmd,
                     episodeNumber,
                     verify = false,
                     plain = attempt == 2
                 )
-                film -> repo.resolveVod(episodeCmd)
+                film -> if (episodeCmd.isNotBlank()) repo.resolveVod(episodeCmd)
+                    else repo.resolveVodById(vodId)
                 channel != null -> repo.streamUrl(channel)
                 else -> ""
             }
@@ -2146,11 +2164,12 @@ class PlayerActivity : AppCompatActivity() {
         Toast.makeText(this, "Autre source…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val channel = current
-            val film = episodeCmd.isNotBlank() && episodeNumber <= 0
+            val film = directMode && episodeNumber <= 0
             val fresh = when {
-                episodeCmd.isNotBlank() && episodeNumber > 0 ->
+                episodeNumber > 0 ->
                     repo.resolveEpisode(episodeCmd, episodeNumber)
-                film -> repo.resolveVod(episodeCmd)
+                film -> if (episodeCmd.isNotBlank()) repo.resolveVod(episodeCmd)
+                    else repo.resolveVodById(vodId)
                 channel != null -> repo.streamUrl(channel)
                 else -> ""
             }

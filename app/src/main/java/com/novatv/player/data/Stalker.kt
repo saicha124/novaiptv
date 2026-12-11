@@ -161,6 +161,28 @@ object Stalker {
     }
 
     /**
+     * Retrouve la commande `cmd` d'un film à partir de son identifiant, quand
+     * le catalogue ne l'a pas transmise au lecteur. Certains portails renvoient
+     * l'objet du film via `get_ordered_list` filtré par `movie_id`.
+     */
+    fun vodCmd(http: OkHttpClient, session: Session, id: String): String {
+        if (id.isBlank()) return ""
+        return runCatching {
+            val json = js(
+                http,
+                "${session.loadUrl}?type=vod&action=get_ordered_list&genre=&movie_id=$id" +
+                    "&p=1&JsHttpRequest=1-xml",
+                session,
+                session.mac
+            )
+            val obj = json?.arr("data")?.objects()?.firstOrNull { candidate ->
+                candidate.str("id") == id
+            } ?: json?.arr("data")?.objects()?.firstOrNull()
+            obj?.str("cmd").orEmpty().trim()
+        }.getOrDefault("")
+    }
+
+    /**
      * URL d'un épisode : le `cmd` de la saison (base64 côté portail) plus le numéro
      * d'épisode dans `series` donnent chaque fichier. `series` doit rester vide
      * pour un film, sinon le middleware renvoie un lien invalide.
