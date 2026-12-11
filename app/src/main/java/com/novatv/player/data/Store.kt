@@ -1729,6 +1729,21 @@ class Store(context: Context) {
         putInt("categoryCacheEpoch", 5)
     }
 
+    /**
+     * Efface une fois le catalogue VOD en cache : jusqu'à 2.13.172 l'affiche
+     * venait de `screenshot_uri`, une capture 16:9 du film, et non de `cover`.
+     * Les listes enregistrées gardent ces fausses affiches, il faut les relire.
+     */
+    fun migrateVodPosterCache() {
+        if (int("vodPosterEpoch", 0) >= 1) return
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith("vod_") || file.name.startsWith("vodcat_")) {
+                runCatching { file.delete() }
+            }
+        }
+        putInt("vodPosterEpoch", 1)
+    }
+
     /** Le cache disque ne doit jamais ressortir de titre adulte quand l'option est active. */
     private fun List<VodItem>.filterVisibleVod(): List<VodItem> =
         if (!hideAdult) this else filterNot { Adult.matches(it.name.orEmpty(), it.category.orEmpty()) }

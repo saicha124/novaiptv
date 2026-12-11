@@ -29,6 +29,7 @@ class Repo(context: Context) {
         // antérieures) peuvent être tronqués : on les jette une fois.
         Thread {
             runCatching { store.migrateCategoryCache() }
+            runCatching { store.migrateVodPosterCache() }
             runCatching { store.migrateScopedContent() }
         }.apply { isDaemon = true; name = "novatv-migrate" }.start()
     }

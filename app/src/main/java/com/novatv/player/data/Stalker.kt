@@ -635,12 +635,11 @@ object Stalker {
         raw.forEach { obj ->
             val id = obj.str("id")
             if (id.isEmpty()) return@forEach
-            val poster = obj.firstString("screenshot_uri", "cover", "pic")
             val genreId = obj.str("category_id").ifBlank { obj.str("tv_genre_id") }
             output[id] = VodItem(
                 id = id,
                 name = obj.str("name").ifBlank { "Vidéo $id" },
-                poster = absolute(session, poster),
+                poster = poster(session, obj),
                 category = names[genreId].orEmpty().ifBlank { fallbackCategory },
                 kind = kind,
                 rating = obj.firstString("rating_imdb", "rating"),
@@ -789,7 +788,7 @@ object Stalker {
             url = url,
             plot = obj.firstString("description", "descr", "plot"),
             duration = obj.firstString("time", "duration"),
-            image = absolute(session, obj.firstString("screenshot_uri", "cover", "pic")),
+            image = poster(session, obj),
             cmd = if (url.isBlank()) cmd else ""
         )
     }
@@ -863,6 +862,31 @@ object Stalker {
             )
         }
         return "${session.root}/play/live.php?mac=${session.mac}&stream=$id&extension=m3u8"
+    }
+
+    /**
+     * Affiche d'un titre VOD. Le middleware Stalker réserve `screenshot_uri` à la
+     * première capture du film (`getImgUri($screenshots[0])` dans vod.class.php) :
+     * c'est une image 16:9 tirée de la vidéo, pas l'affiche. L'affiche 2:3 est
+     * dans `cover` (parfois `cover_uri` ou `movie_image`). On la préfère, puis on
+     * retombe sur la capture quand le portail n'annonce pas d'affiche.
+     */
+    private fun poster(session: Session, obj: JsonObject): String {
+        val cover = obj.firstString("cover", "cover_uri", "movie_image", "poster", "pic")
+        if (isCover(cover)) return absolute(session, cover)
+        return absolute(session, obj.firstString("screenshot_uri", "pic"))
+    }
+
+    /**
+     * Vraie affiche : ni vide, ni vignette par défaut du portail (`default_cover`),
+     * ni simple nom de fichier (on ne sait pas alors dans quel dossier la chercher).
+     */
+    private fun isCover(value: String): Boolean {
+        val clean = value.trim()
+        if (clean.isEmpty() || clean == "0" || !clean.contains('/')) return false
+        val name = clean.substringAfterLast('/').substringBefore('?').lowercase(Locale.ROOT)
+        if (name.startsWith("default") || name == "no_cover.png" || name == "noimage.png") return false
+        return true
     }
 
     private fun absolute(session: Session, value: String): String {

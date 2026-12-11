@@ -1,8 +1,8 @@
 {
-  "versionCode": 270,
-  "versionName": "2.13.172",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.172.apk",
-  "changelog": "2.13.172 : fin des relances en boucle pendant un direct avec tampon local et au démarrage des films. La première image remet l'horloge anti-gel à zéro et le tampon garde plus de temps avant une relance. Le retard 10, 20, 30 ou 40 s s'applique donc sans boucle.",
-  "sha256": "e6c4830ccb7b9981e39929748bb529236d68a1d7e790bd8b3d9c662d308a435a",
-  "size": 7314055
+  "versionCode": 271,
+  "versionName": "2.13.173",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.173.apk",
+  "changelog": "2.13.173 : les affiches des films et des séries viennent maintenant du champ « cover » du portail Stalker, et non plus de la capture 16:9 du film. Le catalogue en cache est relu une fois pour corriger les anciennes affiches.",
+  "sha256": "986e2be86971b4e69f965e58a61c3da09fbad7c76072cf4c0493d79f8af93414",
+  "size": 7314062
 }
