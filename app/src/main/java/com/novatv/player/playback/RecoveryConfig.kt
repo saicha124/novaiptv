@@ -8,7 +8,7 @@ data class RecoveryConfig(
     val liveStartupBufferSec: Int = 5,
     val liveRebufferStartupSec: Int = 8,
     val vodMinBufferSec: Int = 30,
-    val vodMaxBufferSec: Int = 60,
+    val vodMaxBufferSec: Int = 120,
     val vodStartupBufferSec: Int = 3,
     val vodRebufferStartupSec: Int = 8,
     val evalIntervalMs: Long = 3000L,

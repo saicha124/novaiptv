@@ -145,7 +145,9 @@ object Xtream {
         val ext = movie.str("container_extension").ifBlank { "mp4" }
         val streamId = movie.str("stream_id").ifBlank { vodId }
         return VodDetails(
-            plot = info.str("plot").ifBlank { info.str("description") },
+            plot = info.str("plot").ifBlank { info.str("description") }
+                .ifBlank { info.str("overview") }.ifBlank { movie.str("plot") }
+                .ifBlank { movie.str("description") },
             cast = info.str("cast").ifBlank { info.str("actors") },
             director = info.str("director"),
             genre = info.str("genre"),
@@ -195,7 +197,8 @@ object Xtream {
             }
         }
         return VodDetails(
-            plot = info.str("plot").ifBlank { info.str("description") },
+            plot = info.str("plot").ifBlank { info.str("description") }
+                .ifBlank { info.str("overview") },
             cast = info.str("cast"),
             director = info.str("director"),
             genre = info.str("genre"),

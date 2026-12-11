@@ -678,6 +678,21 @@ object Stalker {
         val series = kind == VodItem.KIND_SERIES
         val type = if (series) "series" else "vod"
         val fiche = if (series) null else vodFiche(http, session, id, name)
+        // Pour un film, la fiche officielle (`get_vod_info`) omet parfois la
+        // description alors que le catalogue (`get_ordered_list`) la contient.
+        // On garde donc aussi l'objet du catalogue comme source de repli.
+        val listObj = if (series) null else runCatching {
+            val json = js(
+                http,
+                "${session.loadUrl}?type=vod&action=get_ordered_list&genre=&movie_id=$id" +
+                    "&p=1&JsHttpRequest=1-xml",
+                session,
+                session.mac
+            )
+            json?.arr("data")?.objects()?.firstOrNull { candidate ->
+                candidate.str("id") == id || sameTitle(candidate.str("name"), name)
+            }
+        }.getOrNull()
         val obj = if (series) {
             runCatching {
                 val json = js(
@@ -696,7 +711,9 @@ object Stalker {
 
         val extra = fiche?.second ?: obj
         fun pick(vararg keys: String): String =
-            extra.firstString(*keys).ifBlank { obj.firstString(*keys) }
+            extra.firstString(*keys)
+                .ifBlank { obj.firstString(*keys) }
+                .ifBlank { listObj?.firstString(*keys).orEmpty() }
 
         val seasons = if (series) {
             runCatching { seriesSeasons(http, session, id) }.getOrDefault(emptyList())
@@ -704,7 +721,7 @@ object Stalker {
             emptyList()
         }
         return VodDetails(
-            plot = pick("description", "descr", "plot").usablePlot(),
+            plot = pick("description", "descr", "plot", "overview", "synopsis", "summary").usablePlot(),
             cast = pick("actors", "cast"),
             director = pick("director"),
             genre = pick("genres_str", "genre"),
@@ -712,7 +729,8 @@ object Stalker {
             duration = pick("time", "duration"),
             // Même choix que la grille : l'affiche du film d'abord, la capture
             // 16:9 seulement quand le portail n'annonce pas d'affiche.
-            backdrop = poster(session, extra).ifBlank { poster(session, obj) },
+            backdrop = poster(session, extra).ifBlank { poster(session, obj) }
+                .ifBlank { listObj?.let { poster(session, it) }.orEmpty() },
             trailer = "",
             rating = pick("rating_imdb", "rating"),
             seasons = seasons,

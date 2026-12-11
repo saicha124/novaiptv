@@ -1,8 +1,8 @@
 {
-  "versionCode": 276,
-  "versionName": "2.13.178",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.178.apk",
-  "changelog": "2.13.178 : un film qui reçoit un refus 401 redemande un lien de film (sans le paramètre série) et reprend à sa position ; le direct redemande aussi son lien ; démarrage plus rapide quand le préchargement ne reçoit rien.",
-  "sha256": "eb8e3972a5286a0d03c4349a60782c8febce45d66b8e44d93ca0598ad9949d35",
-  "size": 7326673
+  "versionCode": 277,
+  "versionName": "2.13.179",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.179.apk",
+  "changelog": "2.13.179 : les films lisent en direct sans tampon DVR, avec une réserve ExoPlayer plus grande (jusqu'à 120 s selon le réglage « Buffer anti-coupure »), pour mieux absorber les coupures.",
+  "sha256": "1e9f3feda5c38daf6ba8056cb739c87f007a31582fee201ae3e1f12f28987662",
+  "size": 7326958
 }
