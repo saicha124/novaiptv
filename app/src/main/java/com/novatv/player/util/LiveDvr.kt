@@ -33,7 +33,7 @@ import kotlin.concurrent.thread
 @androidx.media3.common.util.UnstableApi
 object LiveDvr {
 
-    const val BYTES_PER_SEC = 1_100_000L
+    const val BYTES_PER_SEC = 8_000_000L
     private const val MARGIN_SEC = 30L
     private const val CHUNK = 64 * 1024
     private const val FIRST_FRAME_WAIT_MS = 60_000L
@@ -510,6 +510,20 @@ object LiveDvr {
                         }
                         // Le lecteur attend ces octets : on le réveille tout de suite.
                         fireSignal(session)
+                        // Backpressure : on n'écrit jamais au-delà de la capacité
+                        // devant le lecteur, sinon l'anneau écrase les octets non
+                        // encore lus et provoque un saut en avant (catch-up).
+                        // On attend qu'un lecteur se branche et consomme.
+                        if (session.writePos - session.consumerPos >= session.capacity - CHUNK) {
+                            var waited = 0L
+                            while (session.active && session.writerGeneration == myGen &&
+                                session.writePos - session.consumerPos >= session.capacity - CHUNK
+                            ) {
+                                if (session.consumerPos == 0L && waited >= 30_000L) break
+                                Thread.sleep(50L)
+                                waited += 50L
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
