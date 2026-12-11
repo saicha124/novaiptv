@@ -1638,7 +1638,13 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 if (!directMode) return
-                player?.seekTo(seekBar.progress.toLong())
+                val target = seekBar.progress.toLong().coerceAtLeast(0L)
+                if (seekFallbackToDirect(target)) {
+                    progressTracking = false
+                    scheduleHideOverlay()
+                    return
+                }
+                player?.seekTo(target)
                 progressTracking = false
                 scheduleHideOverlay()
             }
@@ -3612,11 +3618,30 @@ class PlayerActivity : AppCompatActivity() {
         return base * factor * 1000L
     }
 
+    /**
+     * Pendant un film lu via le tampon local (DVR), un saut arbitraire casse
+     * la lecture (416, désynchronisation). On repasse alors en lecture directe
+     * à la position visée, et on marque la source pour ne plus retenter le DVR.
+     */
+    private fun seekFallbackToDirect(targetMs: Long): Boolean {
+        if (!directMode || dvrLocalUrl.isBlank()) return false
+        val src = dvrSourceUrl.ifBlank { currentUrl }
+        if (src.isNotBlank()) dvrFailedUrls.add(src)
+        pendingSeek = targetMs.coerceAtLeast(0L)
+        if (src.isNotBlank()) playUrl(src)
+        return true
+    }
+
     private fun seekBy(deltaMs: Long) {
         val exo = player ?: return
         val duration = exo.duration
         var position = (exo.currentPosition + deltaMs).coerceAtLeast(0L)
         if (duration > 0L) position = position.coerceAtMost(duration)
+        if (seekFallbackToDirect(position)) {
+            showSeekBadge(position, duration, deltaMs)
+            scheduleHideOverlay()
+            return
+        }
         exo.seekTo(position)
         updateDirectProgress()
         showSeekBadge(position, duration, deltaMs)

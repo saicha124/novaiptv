@@ -1,8 +1,8 @@
 {
-  "versionCode": 282,
-  "versionName": "2.13.184",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.184.apk",
-  "changelog": "2.13.184 : tampon DVR pour les films devenu optionnel (réglage « Buffer anti-coupure »), désactivé par défaut ; désactivé aussi si une reprise de position est demandée ; évite les erreurs 416, les sauts cassés et les problèmes de reprise.",
-  "sha256": "186382d7a6be223e683995ba32a50b04a6a12418eb97e2faf27d1d597561d1df",
-  "size": 7330041
+  "versionCode": 283,
+  "versionName": "2.13.185",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.185.apk",
+  "changelog": "2.13.185 : lors d'un saut dans un film lu via le tampon local, bascule automatique en lecture directe à la position visée, pour éviter les erreurs 416.",
+  "sha256": "219ed49d39a19e1c17b6ae0c3e9b062530c72c3ac14962df0b33744ef6887931",
+  "size": 7330080
 }
