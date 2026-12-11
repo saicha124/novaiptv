@@ -672,45 +672,129 @@ object Stalker {
         http: OkHttpClient,
         session: Session,
         id: String,
-        kind: String
+        kind: String,
+        name: String = ""
     ): VodDetails? {
-        val type = if (kind == VodItem.KIND_SERIES) "series" else "vod"
-        val detail = runCatching {
-            val json = js(
-                http,
-                "${session.loadUrl}?type=$type&action=get_ordered_list&genre=&movie_id=$id" +
-                    "&p=1&JsHttpRequest=1-xml",
-                session,
-                session.mac
-            )
-            json?.arr("data")?.objects()?.firstOrNull()
-        }.getOrNull()
+        val series = kind == VodItem.KIND_SERIES
+        val type = if (series) "series" else "vod"
+        val fiche = if (series) null else vodFiche(http, session, id, name)
+        val obj = if (series) {
+            runCatching {
+                val json = js(
+                    http,
+                    "${session.loadUrl}?type=$type&action=get_ordered_list&genre=&movie_id=$id" +
+                        "&p=1&JsHttpRequest=1-xml",
+                    session,
+                    session.mac
+                )
+                json?.arr("data")?.objects()?.firstOrNull()
+            }.getOrNull()
+        } else {
+            fiche?.first
+        }
+        obj ?: return null
 
-        val obj = detail ?: return null
-        val seasons = if (kind == VodItem.KIND_SERIES) {
+        val extra = fiche?.second ?: obj
+        fun pick(vararg keys: String): String =
+            extra.firstString(*keys).ifBlank { obj.firstString(*keys) }
+
+        val seasons = if (series) {
             runCatching { seriesSeasons(http, session, id) }.getOrDefault(emptyList())
         } else {
             emptyList()
         }
         return VodDetails(
-            plot = obj.firstString("description", "descr", "plot"),
-            cast = obj.firstString("actors", "cast"),
-            director = obj.str("director"),
-            genre = obj.firstString("genres_str", "genre"),
-            released = obj.firstString("year", "added"),
-            duration = obj.firstString("time", "duration"),
+            plot = pick("description", "descr", "plot").usablePlot(),
+            cast = pick("actors", "cast"),
+            director = pick("director"),
+            genre = pick("genres_str", "genre"),
+            released = pick("year", "added", "releasedate"),
+            duration = pick("time", "duration"),
             // Même choix que la grille : l'affiche du film d'abord, la capture
             // 16:9 seulement quand le portail n'annonce pas d'affiche.
-            backdrop = poster(session, obj).ifBlank {
-                absolute(session, obj.str("screenshot_uri"))
-            },
+            backdrop = poster(session, extra).ifBlank { poster(session, obj) },
             trailer = "",
-            rating = obj.firstString("rating_imdb", "rating"),
+            rating = pick("rating_imdb", "rating"),
             seasons = seasons,
             url = "${
                 session.root
             }/play/movie.php?mac=${session.mac}&stream=$id&extension=${obj.firstString("container_extension", "ext").ifBlank { "mp4" }}"
         )
+    }
+
+    /**
+     * Fiche d'un film, liée à son identifiant. Certains portails ignorent
+     * `movie_id` et renvoient la première page du catalogue : la fiche affichait
+     * alors l'affiche et le résumé d'un autre film. On refuse tout objet dont
+     * l'identifiant n'est pas celui demandé, et on essaie la fiche officielle
+     * (`get_vod_info`) avant les listes filtrées.
+     */
+    private fun vodFiche(
+        http: OkHttpClient,
+        session: Session,
+        id: String,
+        name: String
+    ): Pair<JsonObject, JsonObject>? {
+        val fiche = runCatching {
+            val json = js(
+                http,
+                "${session.loadUrl}?type=vod&action=get_vod_info&movie_id=$id&JsHttpRequest=1-xml",
+                session,
+                session.mac
+            ) ?: return@runCatching null
+            val movie = json.get("movie_data")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?: json
+            val info = json.get("info")?.takeIf { it.isJsonObject }?.asJsonObject ?: movie
+            val known = movie.str("id").ifBlank { info.str("id") }
+            // Sans identifiant ni nom concordant, la fiche n'est pas prouvée bonne.
+            val title = movie.firstString("name", "title").ifBlank {
+                info.firstString("name", "title")
+            }
+            if (known != id && !sameTitle(title, name)) return@runCatching null
+            movie to info
+        }.getOrNull()
+        if (fiche != null) return fiche
+
+        val queries = listOf("genre=*&", "")
+        queries.forEach { query ->
+            runCatching {
+                val json = js(
+                    http,
+                    "${session.loadUrl}?type=vod&action=get_ordered_list&${query}movie_id=$id" +
+                        "&p=1&JsHttpRequest=1-xml",
+                    session,
+                    session.mac
+                )
+                val exact = json?.arr("data")?.objects()?.firstOrNull {
+                    it.str("id") == id || sameTitle(it.str("name"), name)
+                } ?: return@runCatching
+                return exact to exact
+            }
+        }
+        return null
+    }
+
+    /**
+     * Deux noms désignent le même titre quand ils se ressemblent une fois les
+     * étiquettes de langue, de qualité et les parenthèses retirées. Sert de
+     * second contrôle quand le portail ne répète pas l'identifiant demandé.
+     */
+    private fun sameTitle(a: String, b: String): Boolean {
+        fun norm(value: String): String = value.lowercase(Locale.ROOT)
+            .replace(Regex("\\|[^|]*\\|"), " ")
+            .replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("\\[[^]]*]"), " ")
+            .replace(Regex("[^a-z0-9]"), "")
+        val x = norm(a)
+        val y = norm(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        return x == y || (x.length >= 5 && y.contains(x)) || (y.length >= 5 && x.contains(y))
+    }
+
+    /** Un portail écrit « N/A » quand il n'a pas de résumé : ce n'est pas un texte. */
+    private fun String.usablePlot(): String {
+        val clean = trim()
+        return if (clean.equals("n/a", true) || clean.equals("null", true)) "" else clean
     }
 
     /**

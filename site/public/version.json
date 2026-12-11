@@ -1,8 +1,8 @@
 {
-  "versionCode": 274,
-  "versionName": "2.13.176",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.176.apk",
-  "changelog": "2.13.176 : bilan des coupures dans le journal, reprise du direct au retard choisi, en-têtes mémorisés par hôte, tampon local retenté une fois, cache d'affiches vidé, affiches des captures remplacées, avance chargée aussi à la reprise, retard par défaut selon le réseau, badge d'avance réelle, lecture et préchargement en parallèle, débit gardé une heure, épisode suivant préparé plus tôt.",
-  "sha256": "418054245d7370b4bb765246b2b797f4eb53c21c85264f04513370f6209a0fc1",
-  "size": 7324323
+  "versionCode": 275,
+  "versionName": "2.13.177",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.177.apk",
+  "changelog": "2.13.177 : la fiche d'un film est vérifiée par son identifiant ; plus d'affiche ni de résumé d'un autre titre, résumé « N/A » masqué.",
+  "sha256": "a77bf1683d74683e2b8cc7d147944c4470bccbfb0561ea9b4fa2346bc6d0fd09",
+  "size": 7325603
 }

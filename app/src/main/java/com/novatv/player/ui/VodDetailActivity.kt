@@ -192,8 +192,9 @@ class VodDetailActivity : AppCompatActivity() {
     }
 
     private fun bind(info: VodDetails) {
-        if (info.backdrop.isNotBlank()) {
-            binding.backdrop.load(info.backdrop) {
+        val image = info.backdrop.ifBlank { item?.poster.orEmpty() }
+        if (image.isNotBlank()) {
+            binding.backdrop.load(image) {
                 placeholder(R.drawable.bg_poster)
                 error(R.drawable.bg_poster)
             }

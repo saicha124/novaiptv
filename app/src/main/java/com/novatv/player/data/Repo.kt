@@ -1138,8 +1138,16 @@ class Repo(context: Context) {
                 }
                 Store.MODE_STALKER -> {
                     val session = ensureStalker()
-                    val info = Stalker.vodDetails(http, session, item.id, item.kind.orEmpty())
+                    val found = Stalker.vodDetails(
+                        http, session, item.id, item.kind.orEmpty(), item.name.orEmpty()
+                    )
                         ?: fallbackDetails(item)
+                    // Fiche refusée par le portail : on garde l'affiche de la liste.
+                    val info = if (found.backdrop.isBlank()) {
+                        found.copy(backdrop = item.poster.orEmpty())
+                    } else {
+                        found
+                    }
                     val link = runCatching { Stalker.vodLink(http, session, item.cmd.orEmpty()) }
                         .getOrNull()
                     link?.let { rememberStream(it) }
@@ -1175,8 +1183,9 @@ class Repo(context: Context) {
                 when (store.sourceMode) {
                     Store.MODE_STALKER -> {
                         val session = ensureStalker()
-                        Stalker.vodDetails(http, session, item.id, item.kind.orEmpty())
-                            ?.backdrop.orEmpty()
+                        Stalker.vodDetails(
+                            http, session, item.id, item.kind.orEmpty(), item.name.orEmpty()
+                        )?.backdrop.orEmpty()
                     }
                     else -> ""
                 }
