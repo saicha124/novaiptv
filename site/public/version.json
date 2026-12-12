@@ -1,8 +1,8 @@
 {
-  "versionCode": 297,
-  "versionName": "2.13.199",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.199.apk",
-  "changelog": "2.13.199 : rails « Top film du moment » et « Top séries du moment » alimentés par le classement TMDB (via le worker). Bandeau « À l'affiche » corrigé : les films français sont mieux détectés.",
-  "sha256": "6183096229a732d0e3cc19a4f2e604c79c21b0181f7a6f8577efad46c4ea0564",
-  "size": 7348989
+  "versionCode": 298,
+  "versionName": "2.13.200",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.200.apk",
+  "changelog": "2.13.200 : bandeau « À l'affiche » privilégie les films explicitement marqués français (VF, FR…). Seuil d'affichage des rails abaissé à 2 films.",
+  "sha256": "26f8b6cda9b630a02c1364bbeb0cacdb5d7643487b4de2754caa430e8334b27c",
+  "size": 7349327
 }

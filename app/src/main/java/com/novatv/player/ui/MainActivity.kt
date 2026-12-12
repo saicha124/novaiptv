@@ -71,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         /** Nouvel essai après un portail muet, sans marteler le serveur chaque minute. */
         const val RAIL_RETRY_MS = 60 * 1000L
         /** Une rangée d'accueil montre au moins trois vignettes, sinon elle disparaît. */
-        const val MIN_RAIL_CARDS = 3
+        const val MIN_RAIL_CARDS = 2
         /** Nombre de titres du « Top 100 du moment ». */
         const val TOP_LIMIT = 100
         /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
@@ -1964,7 +1964,11 @@ class MainActivity : AppCompatActivity() {
             .filter { it.poster.orEmpty().isNotBlank() }
             .ifEmpty { candidates }
             .sortedWith(
-                compareByDescending<VodItem> { vodYear(it) == currentYear }
+                // Un film explicitement marqué français (VF, FR, French…) passe
+                // devant un film dont seul le nom est en lettres latines.
+                compareByDescending<VodItem> { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) ||
+                    FRENCH_MARK.containsMatchIn(it.category.orEmpty()) }
+                    .thenByDescending { vodYear(it) == currentYear }
                     .thenByDescending { vodYear(it) }
                     .thenByDescending { ratingValue(it.rating.orEmpty()) }
             )
