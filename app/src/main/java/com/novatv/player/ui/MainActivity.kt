@@ -126,6 +126,13 @@ class MainActivity : AppCompatActivity() {
         )
         /** Langues françaises déjà rencontrées dans le champ langue du portail. */
         val FRENCH_LANGS = setOf("fr", "vf", "vff", "vostfr", "french", "français", "francais")
+        /** Pays dont le portail sert du contenu en français : un titre en arabe
+         *  ou dans une autre écriture non latine y est considéré comme français. */
+        val FRENCH_SPEAKING_ORIGINS = setOf(
+            "tn", "dz", "ma", "fr", "be", "ch", "ca", "lu", "mc", "sn", "ci", "cm",
+            "ht", "tg", "bf", "ml", "ne", "rw", "bi", "mg", "cd", "cg", "ga", "gq",
+            "dj", "km", "sc", "mu", "re", "gp", "mq", "gf", "pm", "yt", "nc", "pf"
+        )
         /** Année d'un titre : précompilée pour éviter une compilation par carte. */
         val YEAR_REGEX = Regex("(?:19|20)\\d{2}")
         /** « Sport FR (8) » → « Sport FR » : compte déjà dans l'en-tête. */
@@ -1066,6 +1073,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (cached.first.isNotEmpty()) cachedMovies = cached.first
         if (cached.second.isNotEmpty()) cachedSeries = cached.second
+        // Portail francophone ? (Tunisie, Algérie, Maroc…)
+        frenchSpeakingPortal = (cached.first + movies).any { originCode(it) in FRENCH_SPEAKING_ORIGINS }
         // Rails et bandeau ne proposent que des films en français.
         val films = frenchFilms(cached.first.ifEmpty { movies })
         val recent = repo.store.vodRecent
@@ -1260,6 +1269,9 @@ class MainActivity : AppCompatActivity() {
      * latines garde sa place, même si le portail y ajoute un code de pays
      * (« |TN| ») : ce code dit l'origine du film, pas sa langue.
      */
+    /** Vrai si le portail actif sert du contenu en français (pays francophone). */
+    private var frenchSpeakingPortal = false
+
     private fun isFrench(item: VodItem): Boolean {
         val name = item.name.orEmpty()
         val lang = item.language.orEmpty().trim().lowercase()
@@ -1267,7 +1279,14 @@ class MainActivity : AppCompatActivity() {
         if (FRENCH_MARK.containsMatchIn(item.category.orEmpty())) return true
         if (lang in FRENCH_LANGS) return true
         if (lang.isNotBlank() && !lang.startsWith("fr") && !lang.contains("fran")) return false
-        return !NON_LATIN.containsMatchIn(name)
+        // Titre en lettres latines : français (le code de pays dit l'origine,
+        // pas la langue).
+        if (!NON_LATIN.containsMatchIn(name)) return true
+        // Titre en arabe ou autre écriture non latine : français si le portail
+        // est francophone (Tunisie, Algérie, Maroc…) ou si le film porte un
+        // code d'origine francophone.
+        if (frenchSpeakingPortal) return true
+        return originCode(item) in FRENCH_SPEAKING_ORIGINS
     }
 
     /**
