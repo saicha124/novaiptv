@@ -81,13 +81,29 @@ async function handleSynopsis(url, env) {
   if (results.length === 0) return json({ error: "not_found" }, 404);
 
   // Choisir le résultat le plus sûr : même année si possible, titre proche.
-  let pick = results[0];
+  // Le français passe devant : un résultat dont le synopsis est déjà présent
+  // en français (champ overview non vide) est préféré aux résultats anglais.
+  const score = (r) => {
+    let s = 0;
+    const d = type === "tv" ? r.first_air_date : r.release_date;
+    if (year && d && parseInt(d.slice(0, 4), 10) === year) s += 3;
+    if (r.overview && String(r.overview).trim()) s += 2;
+    const rt = (type === "tv" ? r.name : r.title) || "";
+    const rtlc = rt.toLowerCase();
+    const cl = cleaned.toLowerCase();
+    if (rtlc === cl) s += 2;
+    else if (rtlc.includes(cl) || cl.includes(rtlc)) s += 1;
+    if (typeof r.popularity === "number") s += Math.min(r.popularity, 5) / 5;
+    return s;
+  };
+  let pick = results.slice().sort((a, b) => score(b) - score(a))[0];
   if (year) {
     const sameYear = results.find((r) => {
       const d = type === "tv" ? r.first_air_date : r.release_date;
       return d && parseInt(d.slice(0, 4), 10) === year;
     });
-    if (sameYear) pick = sameYear;
+    // Ne pas casser la préférence année si un résultat de la même année existe.
+    if (sameYear && score(sameYear) >= score(pick) - 1) pick = sameYear;
   }
   const resultTitle = (type === "tv" ? pick.name : pick.title) || "";
   const resultTitleLc = resultTitle.toLowerCase();
