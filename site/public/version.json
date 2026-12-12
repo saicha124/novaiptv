@@ -1,8 +1,8 @@
 {
-  "versionCode": 300,
-  "versionName": "2.13.202",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.202.apk",
-  "changelog": "2.13.202 : un portail tunisien, algérien ou marocain est détecté comme francophone ; les films en écriture arabe y sont traités comme français. Bandeau, rails « Nouveautés » et « Top film/séries » sont alors alimentés.",
-  "sha256": "052d08ee6025334ae6264e17156be50548f614278c784b48f5a391116a14dde0",
-  "size": 7350090
+  "versionCode": 301,
+  "versionName": "2.13.203",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.203.apk",
+  "changelog": "2.13.203 : seuls les films français sont affichés ; les films tunisiens, algériens et marocains sont exclus du bandeau et des rails.",
+  "sha256": "9d293e5707346c6720a70f2cf1891bed1c3080244e96e87f6466e39e6ebb6d9c",
+  "size": 7349693
 }

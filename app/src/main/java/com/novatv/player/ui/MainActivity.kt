@@ -126,13 +126,7 @@ class MainActivity : AppCompatActivity() {
         )
         /** Langues françaises déjà rencontrées dans le champ langue du portail. */
         val FRENCH_LANGS = setOf("fr", "vf", "vff", "vostfr", "french", "français", "francais")
-        /** Pays dont le portail sert du contenu en français : un titre en arabe
-         *  ou dans une autre écriture non latine y est considéré comme français. */
-        val FRENCH_SPEAKING_ORIGINS = setOf(
-            "tn", "dz", "ma", "fr", "be", "ch", "ca", "lu", "mc", "sn", "ci", "cm",
-            "ht", "tg", "bf", "ml", "ne", "rw", "bi", "mg", "cd", "cg", "ga", "gq",
-            "dj", "km", "sc", "mu", "re", "gp", "mq", "gf", "pm", "yt", "nc", "pf"
-        )
+
         /** Année d'un titre : précompilée pour éviter une compilation par carte. */
         val YEAR_REGEX = Regex("(?:19|20)\\d{2}")
         /** « Sport FR (8) » → « Sport FR » : compte déjà dans l'en-tête. */
@@ -1073,8 +1067,6 @@ class MainActivity : AppCompatActivity() {
         }
         if (cached.first.isNotEmpty()) cachedMovies = cached.first
         if (cached.second.isNotEmpty()) cachedSeries = cached.second
-        // Portail francophone ? (Tunisie, Algérie, Maroc…)
-        frenchSpeakingPortal = (cached.first + movies).any { originCode(it) in FRENCH_SPEAKING_ORIGINS }
         // Rails et bandeau ne proposent que des films en français.
         val films = frenchFilms(cached.first.ifEmpty { movies })
         val recent = repo.store.vodRecent
@@ -1270,23 +1262,29 @@ class MainActivity : AppCompatActivity() {
      * (« |TN| ») : ce code dit l'origine du film, pas sa langue.
      */
     /** Vrai si le portail actif sert du contenu en français (pays francophone). */
-    private var frenchSpeakingPortal = false
-
+    /**
+     * Un film est français si son titre ou sa catégorie porte une marque
+     * française (VF, FR…), si sa langue est le français, ou si son titre est
+     * en lettres latines avec une origine qui n'est pas tunisienne, algérienne
+     * ou marocaine (le code de pays dit l'origine, pas la langue).
+     * Les titres en écriture non latine (arabe…) ne sont pas français, sauf
+     * marque ou langue française explicite.
+     */
     private fun isFrench(item: VodItem): Boolean {
         val name = item.name.orEmpty()
+        val category = item.category.orEmpty()
         val lang = item.language.orEmpty().trim().lowercase()
         if (FRENCH_MARK.containsMatchIn(name)) return true
-        if (FRENCH_MARK.containsMatchIn(item.category.orEmpty())) return true
+        if (FRENCH_MARK.containsMatchIn(category)) return true
         if (lang in FRENCH_LANGS) return true
         if (lang.isNotBlank() && !lang.startsWith("fr") && !lang.contains("fran")) return false
-        // Titre en lettres latines : français (le code de pays dit l'origine,
-        // pas la langue).
+        // Origine tunisienne, algérienne ou marocaine : pas français.
+        val origin = originCode(item)
+        if (origin == "tn" || origin == "dz" || origin == "ma") return false
+        // Titre en lettres latines : français.
         if (!NON_LATIN.containsMatchIn(name)) return true
-        // Titre en arabe ou autre écriture non latine : français si le portail
-        // est francophone (Tunisie, Algérie, Maroc…) ou si le film porte un
-        // code d'origine francophone.
-        if (frenchSpeakingPortal) return true
-        return originCode(item) in FRENCH_SPEAKING_ORIGINS
+        // Titre en écriture non latine : pas français.
+        return false
     }
 
     /**
@@ -1295,7 +1293,7 @@ class MainActivity : AppCompatActivity() {
      * n'apprend rien à l'utilisateur.
      */
     private fun frenchFilms(items: List<VodItem>): List<VodItem> =
-        items.filter { isFrench(it) }.ifEmpty { items }
+        items.filter { isFrench(it) }
 
     /** Chaînes françaises ; si aucune n'est marquée, on garde tout le catalogue. */
     private fun frenchChannels(items: List<Channel>): List<Channel> =
@@ -1945,22 +1943,25 @@ class MainActivity : AppCompatActivity() {
             bindFeatured()
             return
         }
-        // Films en français d'abord (même règle que les rails), pas seulement
-        // ceux marqués VF/FR : un titre en lettres latines reste français.
-        // À défaut, tout le catalogue.
-        val french = pool.filter { isFrench(it) }
-        val candidates = french.ifEmpty { pool }
+        // Films en français d'abord ; tout le catalogue à défaut.
+        val candidates = frenchFilms(pool)
+        if (candidates.isEmpty()) {
+            bindFeatured()
+            return
+        }
         val current = featuredFilm
         val ordered = orderFeatured(candidates)
-        // On ne garde le film déjà affiché que s'il est explicitement marqué
-        // français (VF, FR…) ou s'il n'existe aucun film marqué français.
-        // Un film tunisien (lettre latine seulement) cède la place à un film
-        // français dès qu'il en existe un.
+        if (ordered.isEmpty()) {
+            bindFeatured()
+            return
+        }
+        // On garde le film déjà affiché s'il est toujours candidat et s'il n'y
+        // a pas de film marqué français qui doive prendre sa place.
         val currentMarked = current != null &&
             FRENCH_MARK.containsMatchIn(current.name.orEmpty())
         val anyMarked = candidates.any { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) }
-        if (current != null && (!anyMarked || currentMarked) &&
-            (french.isEmpty() || french.any { it.id == current.id })) {
+        if (current != null && candidates.any { it.id == current.id } &&
+            (!anyMarked || currentMarked)) {
             // Le film affiché est déjà français : on ne le change pas à chaque
             // republication de l'accueil. Sa description, elle, est redemandée
             // tant qu'elle manque.
