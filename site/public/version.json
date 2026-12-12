@@ -1,8 +1,8 @@
 {
-  "versionCode": 307,
-  "versionName": "2.13.209",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.209.apk",
-  "changelog": "2.13.209 : film du jour français sélectionné même sur les portails qui ne marquent pas leurs titres (repli sur les titres en lettres latines).",
-  "sha256": "0e48b01d757a8f36fa41dfc9bab856096f68bcee790539efb3f7b970113d5c31",
-  "size": 7361022
+  "versionCode": 308,
+  "versionName": "2.13.210",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.210.apk",
+  "changelog": "2.13.210 : le rail « Top film du moment » retombe sur le classement local des films français quand TMDB ne fournit pas assez de titres.",
+  "sha256": "2f2f44ac80afd06211b125ccc5aeae1617d72a5bff1d77917ddd8790712d044b",
+  "size": 7361004
 }

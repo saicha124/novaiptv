@@ -2771,7 +2771,11 @@ class MainActivity : AppCompatActivity() {
 
         /** [ready] vient du cache complet ; sinon on classe l'aperçu en mémoire. */
         fun section(preview: List<VodItem>, ready: List<VodItem> = emptyList()): HomeSection? {
-            val items = ready.ifEmpty { topRanked(preview.filter { it.kind == kind }) }
+            // Un classement TMDB qui ne donne pas assez de titres présents dans
+            // l'abonnement ne doit pas cacher le rail : on retombe sur le
+            // classement local des films français.
+            val items = if (ready.size >= MIN_RAIL_CARDS) ready
+            else topRanked(preview.filter { it.kind == kind })
             if (items.size < MIN_RAIL_CARDS) return null
             return HomeSection(
                 eyebrow = getString(R.string.home_eyebrow_top),
