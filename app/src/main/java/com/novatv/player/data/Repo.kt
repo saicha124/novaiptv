@@ -1186,9 +1186,30 @@ class Repo(context: Context) {
                 else -> fallbackDetails(item)
             }
         }.getOrElse { fallbackDetails(item) }
-            // Description gardée sur l'appareil : le bandeau et la fiche la
-            // montrent encore quand le réseau est coupé.
-            .also { details -> if (details.plot.isNotBlank()) store.setVodPlot(item.id, details.plot) }
+            .let { details ->
+                if (details.plot.isNotBlank()) {
+                    store.setVodPlot(item.id, details.plot)
+                    details
+                } else {
+                    // Le portail n'envoie aucun résumé : le lire sur Wikipédia,
+                    // sinon la fiche et le bandeau restent muets.
+                    val year = Regex("(?:19|20)\\d{2}")
+                        .find(item.year.orEmpty())
+                        ?.value
+                        ?.toIntOrNull()
+                        ?: 0
+                    val found = runCatching {
+                        Synopsis.fetch(http, item.name.orEmpty(), year)
+                    }.getOrDefault("")
+                    if (found.isBlank()) details
+                    else {
+                        // Description gardée sur l'appareil : le bandeau et la
+                        // fiche la montrent encore quand le réseau est coupé.
+                        store.setVodPlot(item.id, found)
+                        details.copy(plot = found)
+                    }
+                }
+            }
     }
 
     /** Affiches retrouvées depuis la fiche d'un titre (id → adresse). */

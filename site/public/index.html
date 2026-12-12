@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.194</h1>
-     <p class="lead">versionCode 292, minSdk 21, cible Android 14. 2.13.194 : le bandeau « À l'affiche » prend un film français du catalogue complet, avec sa description.</p>
-         <a class="dl" href="/NovaTV-2.13.194.apk" download>⬇ Télécharger l'APK (7,2 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.194.apk</span><span>7 335 823 octets</span></div>
+        <h1>NovaTV 2.13.195</h1>
+     <p class="lead">versionCode 293, minSdk 21, cible Android 14. 2.13.195 : description des films même quand le portail n'en donne aucune, et bandeau « À l'affiche » toujours sur un film français.</p>
+         <a class="dl" href="/NovaTV-2.13.195.apk" download>⬇ Télécharger l'APK (7,2 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.195.apk</span><span>7 339 003 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,8 +74,14 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.194.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.195.apk</code></li>
 
+  <h2>Nouveautés 2.13.195</h2>
+  <ul>
+    <li><strong>Description de secours.</strong> Quand le portail n'envoie aucun résumé pour un film, NovaTV lit le synopsis sur Wikipédia en français et le garde sur l'appareil : la fiche et le bandeau affichent enfin un texte.</li>
+    <li><strong>Bandeau vraiment français.</strong> Un film choisi faute de titre français dans l'aperçu du portail est remplacé dès que le catalogue complet arrive. Le bandeau ne garde plus un titre non français.</li>
+    <li><strong>Description du bandeau retentée.</strong> Le bandeau redemande la description tant qu'elle manque, puis passe au film suivant s'il n'y en a pas, sans relancer le réseau en boucle.</li>
+  </ul>
   <h2>Nouveautés 2.13.194</h2>
   <ul>
     <li><strong>Catalogue complet pour le bandeau.</strong> Le bandeau cherchait dans les premières vignettes du portail, souvent toutes tunisiennes. Il lit maintenant le catalogue enregistré et prend un film marqué français, le plus récent d'abord.</li>

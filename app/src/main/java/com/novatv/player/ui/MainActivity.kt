@@ -214,6 +214,10 @@ class MainActivity : AppCompatActivity() {
     /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
     private var featuredFilm: VodItem? = null
     private var featuredPlot = ""
+    /** Une recherche de description est en cours : pas de doublon. */
+    private var featuredLoading = false
+    /** Films déjà essayés sans description : inutile de les redemander. */
+    private val featuredTried = HashSet<String>()
 
     /** Vrai jusqu'au premier focus posé sur le bandeau, au lancement uniquement. */
     private var focusFeaturedOnce = true
@@ -1912,18 +1916,40 @@ class MainActivity : AppCompatActivity() {
             return
         }
         // Films marqués français d'abord ; à défaut, tout le catalogue.
-        val french = pool.filter { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) }
+        val french = pool.filter {
+            FRENCH_MARK.containsMatchIn(it.name.orEmpty()) ||
+                FRENCH_MARK.containsMatchIn(it.category.orEmpty()) ||
+                originCode(it) == "fr"
+        }
         val candidates = french.ifEmpty { pool }
         val current = featuredFilm
-        if (current != null && candidates.any { it.id == current.id }) {
-            // Le film affiché est déjà le bon : on ne change pas le bandeau à
-            // chaque republication de l'accueil.
+        val ordered = orderFeatured(candidates)
+        if (current != null && (french.isEmpty() || french.any { it.id == current.id })) {
+            // Le film affiché est déjà français : on ne le change pas à chaque
+            // republication de l'accueil. Sa description, elle, est redemandée
+            // tant qu'elle manque.
             bindFeatured()
+            if (featuredPlot.isBlank()) loadFeaturedPlot(ordered, current)
             return
         }
+        // Le film retenu à l'instant venait de l'aperçu du portail (aucun titre
+        // français) : dès que le catalogue complet arrive, un vrai film français
+        // prend sa place.
+        val pick = ordered.first()
+        featuredFilm = pick
+        repo.store.featuredFilmId = pick.id
+        // Description déjà reçue pour ce film : elle s'affiche tout de suite,
+        // même sans réseau, au lieu de laisser le bandeau muet.
+        featuredPlot = repo.store.vodPlot(pick.id)
+        bindFeatured()
+        loadFeaturedPlot(ordered, pick)
+    }
+
+    /** Candidats du bandeau : affiche présente, année en cours d'abord, puis note. */
+    private fun orderFeatured(candidates: List<VodItem>): List<VodItem> {
         val last = repo.store.featuredFilmId
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val ordered = candidates
+        return candidates
             .filter { it.poster.orEmpty().isNotBlank() }
             .ifEmpty { candidates }
             .sortedWith(
@@ -1933,38 +1959,51 @@ class MainActivity : AppCompatActivity() {
             )
             .filter { it.id != last }
             .ifEmpty { candidates }
-        val pick = ordered.first()
-        featuredFilm = pick
-        repo.store.featuredFilmId = pick.id
-        // Description déjà reçue pour ce film : elle s'affiche tout de suite,
-        // même sans réseau, au lieu de laisser le bandeau muet.
-        featuredPlot = repo.store.vodPlot(pick.id)
-        bindFeatured()
+    }
+
+    /**
+     * Description du film affiché. Le portail envoie souvent la fiche sans
+     * résumé : le film cède alors sa place au suivant de [ordered] jusqu'à un
+     * titre dont la description est connue. Un titre déjà essayé sans succès
+     * n'est pas redemandé, pour ne pas relancer le réseau en boucle.
+     */
+    private fun loadFeaturedPlot(ordered: List<VodItem>, shown: VodItem) {
+        if (featuredLoading) return
+        featuredLoading = true
         lifecycleScope.launch {
-            // Le portail répond parfois avant que la session soit prête, ou ne
-            // donne aucun résumé : le film cède alors sa place à un autre film
-            // du même genre, pour que le bandeau explique toujours son film.
-            var plot = featuredPlot
-            var chosen = pick
-            if (plot.isBlank()) {
-                for ((index, candidate) in ordered.take(6).withIndex()) {
+            try {
+                val queue = (listOf(shown) + ordered)
+                    .distinctBy { it.id }
+                    .filter { it.id == shown.id || it.id !in featuredTried }
+                    .take(4)
+                var chosen = shown
+                var plot = ""
+                for ((index, candidate) in queue.withIndex()) {
                     if (isFinishing || isDestroyed) return@launch
-                    if (index > 0) kotlinx.coroutines.delay(800L)
-                    plot = runCatching { repo.vodDetails(candidate).plot }
-                        .getOrDefault("").trim()
+                    if (index > 0) kotlinx.coroutines.delay(400L)
+                    val known = if (candidate.id == shown.id) featuredPlot
+                    else repo.store.vodPlot(candidate.id)
+                    plot = if (known.isNotBlank()) known else runCatching {
+                        repo.vodDetails(candidate).plot
+                    }.getOrDefault("").trim()
                     if (plot.isNotBlank()) {
                         chosen = candidate
                         break
                     }
+                    featuredTried.add(candidate.id)
                 }
                 if (isFinishing || isDestroyed) return@launch
-                if (chosen.id != featuredFilm?.id) {
-                    featuredFilm = chosen
-                    repo.store.featuredFilmId = chosen.id
+                if (plot.isNotBlank()) {
+                    if (chosen.id != featuredFilm?.id) {
+                        featuredFilm = chosen
+                        repo.store.featuredFilmId = chosen.id
+                    }
+                    featuredPlot = plot
                 }
+                bindFeatured()
+            } finally {
+                featuredLoading = false
             }
-            if (plot.isNotBlank()) featuredPlot = plot
-            bindFeatured()
         }
     }
 
