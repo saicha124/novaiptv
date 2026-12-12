@@ -202,6 +202,12 @@ class VodDetailActivity : AppCompatActivity() {
 
         binding.plot.text = info.plot
         binding.plot.visibility = if (info.plot.isBlank()) View.GONE else View.VISIBLE
+        // Origine du texte : le résumé vient parfois d'IMDb, en anglais.
+        val plotSource = if (info.plot.isBlank()) "" else info.plotSource
+        binding.plotSource.text =
+            if (plotSource.isBlank()) "" else "Source du texte : $plotSource"
+        binding.plotSource.visibility =
+            if (plotSource.isBlank()) View.GONE else View.VISIBLE
         binding.cast.text = if (info.cast.isBlank()) "" else "Avec : ${info.cast}"
         binding.cast.visibility = if (info.cast.isBlank()) View.GONE else View.VISIBLE
         binding.director.text = if (info.director.isBlank()) "" else "Réalisation : ${info.director}"

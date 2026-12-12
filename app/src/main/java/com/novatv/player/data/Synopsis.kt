@@ -33,6 +33,16 @@ object Synopsis {
     /** Recherche publique d'IMDb : titre, année, identifiant `tt…`, sans clé. */
     private const val SUGGEST = "https://v2.sg.media-imdb.com/suggestion/x/"
     private const val TITLE_PAGE = "https://www.imdb.com/title/"
+    /** Site IMDb en français : certains résumés y sont traduits. */
+    private const val FRENCH_TITLE_PAGE = "https://www.imdb.com/fr/title/"
+
+    /** Lettres accentuées du français et mots outils les plus courants. */
+    private val FRENCH_CHARS = Regex("[àâçéèêëîïôûùüÿœæ]", RegexOption.IGNORE_CASE)
+    private val FRENCH_WORDS = Regex(
+        "(?i)\\b(le|la|les|un|une|des|du|de|et|en|dans|pour|avec|qui|que|son|sa|ses|est|" +
+            "sur|par|au|aux|ce|cette|il|elle|ils|elles|plus|mais|après|entre|dont|alors|"
+            + "lorsque|jusqu|tout|tous|toute|sans|vers|chez|comme)\\b"
+    )
 
     /** Résumé dans la page « plotsummary » d'IMDb (JSON intégré). */
     private val IMDB_PLOT = Regex(
@@ -47,8 +57,29 @@ object Synopsis {
     private val ESCAPED = Regex("\\\\u([0-9a-fA-F]{4})|\\\\(.)")
     private val HTML_TAG = Regex("<[^>]*>")
 
+    /** D'où vient le texte affiché. */
+    enum class Source { NONE, IMDB, WIKIPEDIA }
+
+    /**
+     * Résumé trouvé, avec son origine : l'écran peut ainsi dire d'où vient le
+     * texte, et prévenir quand il est resté en anglais.
+     */
+    data class Text(
+        val text: String = "",
+        val source: Source = Source.NONE,
+        val french: Boolean = false
+    ) {
+        /** Étiquette courte de l'origine, vide quand il n'y a pas de texte. */
+        val label: String
+            get() = when {
+                text.isBlank() || source == Source.NONE -> ""
+                source == Source.IMDB -> if (french) "IMDb en français" else "IMDb en anglais"
+                else -> "Wikipédia en français"
+            }
+    }
+
     /** Résultats déjà obtenus, y compris les échecs (valeur vide). */
-    private val memory = ConcurrentHashMap<String, String>()
+    private val memory = ConcurrentHashMap<String, Text>()
 
     /**
      * Le client du catalogue attend jusqu'à trois minutes un portail lent : trop
@@ -89,7 +120,7 @@ object Synopsis {
     fun key(name: String, year: Int): String = "$name|$year"
 
     /** Résumé déjà connu sur l'appareil (chaîne vide quand il n'y en a pas). */
-    fun cached(name: String, year: Int): String = memory[key(name, year)].orEmpty()
+    fun cached(name: String, year: Int): String = memory[key(name, year)]?.text.orEmpty()
 
     /** Titre débarrassé du code d'origine, de l'année et des étiquettes. */
     fun cleanTitle(name: String): String {
@@ -106,24 +137,54 @@ object Synopsis {
      * Résumé du film ou de la série [name] (année [year] quand elle est
      * connue). Bloquant : à appeler depuis un dispatcher IO.
      */
-    fun fetch(client: OkHttpClient, name: String, year: Int): String {
-        val key = key(name, year)
-        memory[key]?.let { return it }
+    fun fetch(client: OkHttpClient, name: String, year: Int): String =
+        resolve(client, name, year).text
+
+    /**
+     * Résumé et son origine. Le texte français passe avant tout : le résumé
+     * d'IMDb est souvent en anglais, donc Wikipédia en français le remplace
+     * quand il en existe un. Un texte anglais n'est gardé que faute de mieux,
+     * et il est alors annoncé comme tel.
+     */
+    fun resolve(client: OkHttpClient, name: String, year: Int): Text {
+        val cacheKey = key(name, year)
+        memory[cacheKey]?.let { return it }
         val title = cleanTitle(name)
-        if (title.length < 2) {
-            memory[key] = ""
-            return ""
-        }
-        // IMDb d'abord ; Wikipédia prend le relais quand IMDb ne donne rien.
-        val net = quick(client)
-        var plot = runCatching { imdbPlot(net, title, year) }.getOrNull().orEmpty()
-        if (plot.isBlank()) {
-            val page = runCatching { pageFor(net, title, year) }.getOrNull()
-            plot = page?.let { runCatching { plotOf(net, it) }.getOrNull() }.orEmpty()
+        var result = Text()
+        if (title.length >= 2) {
+            val net = quick(client)
+            val imdb = runCatching { imdbPlot(net, title, year) }.getOrNull().orEmpty()
+            // Wikipédia n'est interrogé que s'il peut apporter mieux : un
+            // texte français à la place d'un texte absent ou anglais.
+            val skipWiki = imdb.isNotBlank() && looksFrench(imdb)
+            val wiki = if (skipWiki) ""
+            else runCatching { wikiPlot(net, title, year) }.getOrNull().orEmpty()
+            result = when {
+                skipWiki -> Text(imdb, Source.IMDB, french = true)
+                wiki.isNotBlank() -> Text(wiki, Source.WIKIPEDIA, french = true)
+                imdb.isNotBlank() -> Text(imdb, Source.IMDB, french = false)
+                else -> Text()
+            }
+            // Dernier essai : la version française du site IMDb, qui publie
+            // parfois un résumé traduit là où la page anglaise n'en a pas.
+            if (result.source == Source.IMDB && !result.french) {
+                val frenchPage = runCatching {
+                    imdbPlot(net, title, year, frenchSite = true)
+                }.getOrNull().orEmpty()
+                if (frenchPage.isNotBlank() && looksFrench(frenchPage)) {
+                    result = Text(frenchPage, Source.IMDB, french = true)
+                }
+            }
         }
         if (memory.size > 400) memory.clear()
-        memory[key] = plot
-        return plot
+        memory[cacheKey] = result
+        return result
+    }
+
+    /** Résumé français de Wikipédia, ou une chaîne vide. */
+    private fun wikiPlot(client: OkHttpClient, title: String, year: Int): String {
+        val page = runCatching { pageFor(client, title, year) }.getOrNull() ?: return ""
+        return runCatching { plotOf(client, page) }.getOrNull().orEmpty()
     }
 
     /**
@@ -131,14 +192,34 @@ object Synopsis {
      * Une chaîne vide signifie « IMDb n'a rien donné », et Wikipédia est alors
      * interrogé par [fetch].
      */
-    private fun imdbPlot(client: OkHttpClient, title: String, year: Int): String {
+    private fun imdbPlot(
+        client: OkHttpClient,
+        title: String,
+        year: Int,
+        frenchSite: Boolean = false
+    ): String {
         val id = imdbId(client, title, year) ?: return ""
-        val html = get(client, "$TITLE_PAGE$id/plotsummary/")
+        val root = if (frenchSite) FRENCH_TITLE_PAGE else TITLE_PAGE
+        val html = get(client, "$root$id/plotsummary/")
         // Défi anti-robot : aucun résumé à lire sur cette réponse.
         if (html.length < 2000 || IMDB_CHALLENGE.containsMatchIn(html)) return ""
         return plotFromImdb(html).ifEmpty {
-            runCatching { plotFromImdb(get(client, "$TITLE_PAGE$id/")) }.getOrDefault("")
+            runCatching { plotFromImdb(get(client, "$root$id/")) }.getOrDefault("")
         }
+    }
+
+    /**
+     * Vrai quand le texte est écrit en français : mots outils français ou
+     * lettres accentuées. Sert seulement à choisir la meilleure source, jamais
+     * à rejeter un résumé.
+     */
+    fun looksFrench(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (FRENCH_CHARS.findAll(text).take(3).count() >= 3) return true
+        val words = FRENCH_WORDS.findAll(text.lowercase(Locale.ROOT))
+            .map { it.value }
+            .toHashSet()
+        return words.size >= 3
     }
 
     /** Identifiant IMDb du film le plus proche du titre, ou null. */

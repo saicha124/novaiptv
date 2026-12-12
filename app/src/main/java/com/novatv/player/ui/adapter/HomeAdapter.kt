@@ -66,7 +66,9 @@ data class HomeSection(
 data class FeaturedFilm(
     val item: VodItem,
     val plot: String,
-    val resume: Boolean = false
+    val resume: Boolean = false,
+    /** Origine du résumé (« IMDb en anglais », « Wikipédia en français »…). */
+    val plotSource: String = ""
 )
 
 /** Qualité lue dans le titre du film : 4K, FHD, HD… */
@@ -210,7 +212,9 @@ class HomeAdapter(
             val meta = listOfNotNull(
                 film.item.rating.orEmpty().takeIf { it.isNotBlank() }?.let { "★ $it" },
                 film.item.year.orEmpty().takeIf { it.isNotBlank() },
-                qualityTag(film.item.name.orEmpty()).takeIf { it.isNotBlank() }
+                qualityTag(film.item.name.orEmpty()).takeIf { it.isNotBlank() },
+                // D'où vient la description affichée, quand elle n'est pas du portail.
+                film.plotSource.takeIf { it.isNotBlank() && film.plot.isNotBlank() }
             ).joinToString(" · ")
             binding.featuredTitle.text = film.item.name.orEmpty()
             binding.featuredMeta.text = meta

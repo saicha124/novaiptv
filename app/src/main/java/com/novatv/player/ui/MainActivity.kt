@@ -30,6 +30,7 @@ import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
 import com.novatv.player.model.Program
 import com.novatv.player.model.VodCategory
+import com.novatv.player.model.VodDetails
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
@@ -214,6 +215,8 @@ class MainActivity : AppCompatActivity() {
     /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
     private var featuredFilm: VodItem? = null
     private var featuredPlot = ""
+    /** Origine du résumé du bandeau (« IMDb en anglais », « Wikipédia… »). */
+    private var featuredPlotSource = ""
     /** Une recherche de description est en cours : pas de doublon. */
     private var featuredLoading = false
     /** Films déjà essayés sans description : inutile de les redemander. */
@@ -1198,7 +1201,14 @@ class MainActivity : AppCompatActivity() {
         else sections.filterNot { it.id.isNotEmpty() && it.id in hiddenRails }
         updateList(binding.homeRows) {
             homeAdapter.submitFeatured(
-                featuredFilm?.let { FeaturedFilm(it, featuredPlot, repo.store.vodPosition(it.id) > 0L) }
+                featuredFilm?.let {
+                    FeaturedFilm(
+                        it,
+                        featuredPlot,
+                        repo.store.vodPosition(it.id) > 0L,
+                        featuredPlotSource
+                    )
+                }
             )
             homeAdapter.submit(shown)
         }
@@ -1701,6 +1711,7 @@ class MainActivity : AppCompatActivity() {
         homeVodAttemptAt = 0L
         featuredFilm = null
         featuredPlot = ""
+        featuredPlotSource = ""
         movieRail.invalidate()
         seriesRail.invalidate()
         eveningKey = ""
@@ -1941,6 +1952,7 @@ class MainActivity : AppCompatActivity() {
         // Description déjà reçue pour ce film : elle s'affiche tout de suite,
         // même sans réseau, au lieu de laisser le bandeau muet.
         featuredPlot = repo.store.vodPlot(pick.id)
+        featuredPlotSource = repo.store.vodPlotSource(pick.id)
         bindFeatured()
         loadFeaturedPlot(ordered, pick)
     }
@@ -1978,16 +1990,27 @@ class MainActivity : AppCompatActivity() {
                     .take(4)
                 var chosen = shown
                 var plot = ""
+                // Origine du texte retenu : affichée dans la ligne d'infos.
+                var plotSource = ""
                 for ((index, candidate) in queue.withIndex()) {
                     if (isFinishing || isDestroyed) return@launch
                     if (index > 0) kotlinx.coroutines.delay(400L)
                     val known = if (candidate.id == shown.id) featuredPlot
                     else repo.store.vodPlot(candidate.id)
-                    plot = if (known.isNotBlank()) known else runCatching {
-                        repo.vodDetails(candidate).plot
-                    }.getOrDefault("").trim()
+                    var details: VodDetails? = null
+                    plot = if (known.isNotBlank()) {
+                        known
+                    } else {
+                        details = runCatching { repo.vodDetails(candidate) }.getOrNull()
+                        details?.plot.orEmpty().trim()
+                    }
                     if (plot.isNotBlank()) {
                         chosen = candidate
+                        plotSource = if (known.isNotBlank()) {
+                            repo.store.vodPlotSource(candidate.id)
+                        } else {
+                            details?.plotSource.orEmpty()
+                        }
                         break
                     }
                     featuredTried.add(candidate.id)
@@ -1999,6 +2022,7 @@ class MainActivity : AppCompatActivity() {
                         repo.store.featuredFilmId = chosen.id
                     }
                     featuredPlot = plot
+                    featuredPlotSource = plotSource
                 }
                 bindFeatured()
             } finally {
@@ -2014,7 +2038,12 @@ class MainActivity : AppCompatActivity() {
     private fun bindFeatured() {
         val item = featuredFilm ?: return
         homeAdapter.submitFeatured(
-            FeaturedFilm(item, featuredPlot, repo.store.vodPosition(item.id) > 0L)
+            FeaturedFilm(
+                item,
+                featuredPlot,
+                repo.store.vodPosition(item.id) > 0L,
+                featuredPlotSource
+            )
         )
         // Le catalogue arrive après le premier rendu : le bandeau prend le focus ici.
         focusFeatured()

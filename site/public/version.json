@@ -1,8 +1,8 @@
 {
-  "versionCode": 294,
-  "versionName": "2.13.196",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.196.apk",
-  "changelog": "2.13.196 : le synopsis d'un film vient d'abord d'IMDb (recherche publique, sans clé), puis de Wikipédia en français quand IMDb ne trouve pas le film ou refuse la page. Chaque tentative est coupée au bout de douze secondes.",
-  "sha256": "7144b2087d644a0ffeb89a8b72d4a5d67f51b919433704f81f2f1a914be56314",
-  "size": 7340744
+  "versionCode": 295,
+  "versionName": "2.13.197",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.197.apk",
+  "changelog": "2.13.197 : le synopsis est en français quand un texte français existe (Wikipédia en français, ou la page IMDb en français), sinon le texte anglais d'IMDb reste affiché avec sa source indiquée sous la fiche et dans le bandeau « À l'affiche ».",
+  "sha256": "bcefbff8bf68a25909af73f7a0fa53a32e6d44c0d71d46915f429c43ca5e419e",
+  "size": 7343884
 }

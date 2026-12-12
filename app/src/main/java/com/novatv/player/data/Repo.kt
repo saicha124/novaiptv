@@ -1191,22 +1191,23 @@ class Repo(context: Context) {
                     store.setVodPlot(item.id, details.plot)
                     details
                 } else {
-                    // Le portail n'envoie aucun résumé : le lire sur Wikipédia,
-                    // sinon la fiche et le bandeau restent muets.
+                    // Le portail n'envoie aucun résumé : le lire sur IMDb, puis
+                    // sur Wikipédia, sinon la fiche et le bandeau restent muets.
                     val year = Regex("(?:19|20)\\d{2}")
                         .find(item.year.orEmpty())
                         ?.value
                         ?.toIntOrNull()
                         ?: 0
                     val found = runCatching {
-                        Synopsis.fetch(http, item.name.orEmpty(), year)
-                    }.getOrDefault("")
-                    if (found.isBlank()) details
+                        Synopsis.resolve(http, item.name.orEmpty(), year)
+                    }.getOrDefault(Synopsis.Text())
+                    if (found.text.isBlank()) details
                     else {
-                        // Description gardée sur l'appareil : le bandeau et la
-                        // fiche la montrent encore quand le réseau est coupé.
-                        store.setVodPlot(item.id, found)
-                        details.copy(plot = found)
+                        // Description gardée sur l'appareil, avec son origine :
+                        // le bandeau et la fiche la montrent encore quand le
+                        // réseau est coupé, et disent d'où vient le texte.
+                        store.setVodPlot(item.id, found.text, found.label)
+                        details.copy(plot = found.text, plotSource = found.label)
                     }
                 }
             }
@@ -1261,6 +1262,7 @@ class Repo(context: Context) {
      */
     private fun fallbackDetails(item: VodItem) = VodDetails(
         plot = store.vodPlot(item.id),
+        plotSource = store.vodPlotSource(item.id),
         genre = item.category.orEmpty(),
         released = item.year.orEmpty(),
         rating = item.rating.orEmpty(),

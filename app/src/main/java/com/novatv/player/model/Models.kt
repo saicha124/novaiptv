@@ -81,6 +81,8 @@ data class VodSeason(
 
 data class VodDetails(
     val plot: String = "",
+    /** Origine du résumé (portail, IMDb, Wikipédia), vide si aucune. */
+    val plotSource: String = "",
     val cast: String = "",
     val director: String = "",
     val genre: String = "",

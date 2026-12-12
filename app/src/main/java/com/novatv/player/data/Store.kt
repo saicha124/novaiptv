@@ -1482,8 +1482,32 @@ class Store(context: Context) {
     fun vodPlot(id: String): String =
         if (id.isBlank()) "" else vodPlots[id].orEmpty()
 
-    fun setVodPlot(id: String, plot: String) {
+    /**
+     * Origine des descriptions de secours (id du titre → « IMDb en anglais »,
+     * « Wikipédia en français »…). La fiche et le bandeau peuvent ainsi dire
+     * d'où vient le texte, même après un redémarrage.
+     */
+    var vodPlotSources: MutableMap<String, String>
+        get() = readStrMap("vodPlotSources")
+        set(value) = writeStrMap("vodPlotSources", value)
+
+    fun vodPlotSource(id: String): String =
+        if (id.isBlank()) "" else vodPlotSources[id].orEmpty()
+
+    fun setVodPlot(id: String, plot: String, source: String = "") {
         if (id.isBlank() || plot.isBlank()) return
+        if (source.isNotBlank()) {
+            val sources = vodPlotSources
+            if (sources[id] != source) {
+                sources[id] = source
+                vodPlotSources = if (sources.size > 400) {
+                    sources.entries.toList().takeLast(200).associate { it.key to it.value }
+                        .toMutableMap()
+                } else {
+                    sources
+                }
+            }
+        }
         val map = vodPlots
         if (map[id] == plot) return
         map[id] = plot
