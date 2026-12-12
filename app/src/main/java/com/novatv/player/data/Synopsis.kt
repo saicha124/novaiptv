@@ -58,7 +58,8 @@ object Synopsis {
         val popularity: Double = 0.0,
         val voteAverage: Double = 0.0,
         val voteCount: Int = 0,
-        val genreIds: List<Int> = emptyList()
+        val genreIds: List<Int> = emptyList(),
+        val french: Boolean = true
     ) {
         val year: Int get() = releaseDate.take(4).toIntOrNull() ?: 0
         val hasPoster: Boolean get() = poster.isNotBlank()
@@ -232,7 +233,8 @@ object Synopsis {
                         popularity = it.optDouble("popularity", 0.0),
                         voteAverage = it.optDouble("voteAverage", 0.0),
                         voteCount = it.optInt("voteCount", 0),
-                        genreIds = genreIds
+                        genreIds = genreIds,
+                        french = it.optBoolean("french", it.optString("overview", "").trim().isNotBlank())
                     )
                 )
             }

@@ -129,6 +129,7 @@ object DailyFrenchMovie {
             if (d.voteCount < 100) continue
             if (d.year < cutoffYear || d.year > currentYear + 1) continue
             if (d.poster.isBlank()) continue
+            if (d.overview.isBlank()) continue
             val iptv = match(d, moviePool) ?: continue
             val frenchOriginal = d.originalLanguage == "fr"
             val vf = frenchOriginal || hasFrenchAudioIndicator(iptv)
@@ -169,7 +170,8 @@ object DailyFrenchMovie {
         }
 
         val d = picked.tmdb
-        val source = if (d.originalLanguage == "fr") "TMDB en français" else "TMDB en français"
+        val source = if (d.french && d.overview.isNotBlank()) "TMDB en français"
+        else "TMDB en anglais"
         return DailySelection(
             tmdbId = d.tmdbId,
             title = d.title,
@@ -193,17 +195,14 @@ object DailyFrenchMovie {
         for (item in pool) {
             for (k in Charts.keys(item.name.orEmpty())) byKey.putIfAbsent(k, item)
         }
-        // Correspondance exacte.
+        // Correspondance exacte, année identique si elle est connue.
         for (key in Charts.keys(d.title) + Charts.keys(d.originalTitle)) {
-            val hit = byKey[key]
-            if (hit != null) {
+            val hits = pool.filter { Charts.keys(it.name.orEmpty()).contains(key) }
+            for (hit in hits) {
                 if (d.year > 0 && hit.year.orEmpty().isNotBlank() &&
                     hit.year != d.year.toString()
-                ) {
-                    // continuer à chercher un meilleur
-                } else {
-                    return hit
-                }
+                ) continue
+                return hit
             }
         }
         // Repli approximatif.
@@ -214,6 +213,10 @@ object DailyFrenchMovie {
         for (item in pool) {
             val iKey = Charts.matchKey(item.name.orEmpty()).ifBlank { normalizeName(item.name.orEmpty()) }
             if (iKey.length < 4 || tKey.firstOrNull() != iKey.firstOrNull()) continue
+            // Année différente : pas de correspondance.
+            if (d.year > 0 && item.year.orEmpty().isNotBlank() &&
+                item.year != d.year.toString()
+            ) continue
             val dist = levenshtein(tKey, iKey)
             val threshold = when {
                 tKey.length >= 15 -> 3

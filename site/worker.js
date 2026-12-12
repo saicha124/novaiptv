@@ -91,6 +91,7 @@ async function handleDiscover(url, env) {
       results.push({
         tmdbId: id,
         title: String(title).trim(),
+        french: String(r.overview || "").trim().length > 0,
         originalTitle: String(original).trim(),
         originalLanguage: r.original_language || "",
         overview: (r.overview || "").trim(),
