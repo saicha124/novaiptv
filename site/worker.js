@@ -80,9 +80,20 @@ async function handleSynopsis(url, env) {
   const results = Array.isArray(searchData.results) ? searchData.results : [];
   if (results.length === 0) return json({ error: "not_found" }, 404);
 
+  // Quand l'année manque, on n'accepte qu'un titre exact : pas de
+  // synopsis attaché au mauvais film sur un titre générique (« Michael »…).
+  const exactMatches = results.filter((r) => {
+    const rt = (type === "tv" ? r.name : r.title) || "";
+    return rt.trim().toLowerCase() === cleaned.toLowerCase();
+  });
+
   // Choisir le résultat le plus sûr : même année si possible, titre proche.
   // Le français passe devant : un résultat dont le synopsis est déjà présent
   // en français (champ overview non vide) est préféré aux résultats anglais.
+  const pool = !year && exactMatches.length > 0 ? exactMatches : results;
+  if (!year && exactMatches.length === 0) {
+    return json({ error: "not_found" }, 404);
+  }
   const score = (r) => {
     let s = 0;
     const d = type === "tv" ? r.first_air_date : r.release_date;
@@ -96,7 +107,7 @@ async function handleSynopsis(url, env) {
     if (typeof r.popularity === "number") s += Math.min(r.popularity, 5) / 5;
     return s;
   };
-  let pick = results.slice().sort((a, b) => score(b) - score(a))[0];
+  let pick = pool.slice().sort((a, b) => score(b) - score(a))[0];
   if (year) {
     const sameYear = results.find((r) => {
       const d = type === "tv" ? r.first_air_date : r.release_date;
