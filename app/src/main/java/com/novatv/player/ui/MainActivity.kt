@@ -1067,8 +1067,18 @@ class MainActivity : AppCompatActivity() {
         }
         if (cached.first.isNotEmpty()) cachedMovies = cached.first
         if (cached.second.isNotEmpty()) cachedSeries = cached.second
-        // Rails et bandeau ne proposent que des films en français.
-        val films = frenchFilms(cached.first.ifEmpty { movies })
+        // Rails et bandeau ne proposent que des films en français. Si le
+        // catalogue global (trié par ajout récent) ne contient aucun film
+        // français (certains portails Stalker listent d'abord des films en
+        // arabe), on prend la première catégorie française (« Nouveautés »).
+        var films = frenchFilms(cached.first.ifEmpty { movies })
+        if (films.isEmpty()) {
+            val fallback = frenchMovieSource()
+            if (fallback.isNotEmpty()) {
+                cachedMovies = fallback
+                films = frenchFilms(fallback)
+            }
+        }
         val recent = repo.store.vodRecent
         // Rails Top et genres : le calcul repart dès que le cache change.
         ensureHeavyRails()
@@ -1291,6 +1301,23 @@ class MainActivity : AppCompatActivity() {
      */
     private fun frenchFilms(items: List<VodItem>): List<VodItem> =
         items.filter { isFrench(it) }
+
+    /**
+     * Source de secours pour les films français : la première catégorie du
+     * portail dont le nom annonce des nouveautés ou du contenu français. Utile
+     * quand le catalogue global (trié par ajout récent) ne contient que des
+     * films en arabe.
+     */
+    private suspend fun frenchMovieSource(): List<VodItem> {
+        if (repo.store.sourceMode != Store.MODE_STALKER) return emptyList()
+        val cats = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
+            .getOrDefault(emptyList())
+        val pick = cats.firstOrNull { it.name.contains("NOUVEAUT", ignoreCase = true) }
+            ?: cats.firstOrNull { it.name.contains("FR", ignoreCase = true) }
+        if (pick == null) return emptyList()
+        return runCatching { repo.loadVodCategory(VodItem.KIND_MOVIE, pick.id, pick.name) }
+            .getOrDefault(emptyList())
+    }
 
     /** Chaînes françaises ; si aucune n'est marquée, on garde tout le catalogue. */
     private fun frenchChannels(items: List<Channel>): List<Channel> =
