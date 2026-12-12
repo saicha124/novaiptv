@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
+import com.novatv.player.data.Charts
 import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
@@ -1926,12 +1927,10 @@ class MainActivity : AppCompatActivity() {
             bindFeatured()
             return
         }
-        // Films marqués français d'abord ; à défaut, tout le catalogue.
-        val french = pool.filter {
-            FRENCH_MARK.containsMatchIn(it.name.orEmpty()) ||
-                FRENCH_MARK.containsMatchIn(it.category.orEmpty()) ||
-                originCode(it) == "fr"
-        }
+        // Films en français d'abord (même règle que les rails), pas seulement
+        // ceux marqués VF/FR : un titre en lettres latines reste français.
+        // À défaut, tout le catalogue.
+        val french = pool.filter { isFrench(it) }
         val candidates = french.ifEmpty { pool }
         val current = featuredFilm
         val ordered = orderFeatured(candidates)
@@ -2788,11 +2787,33 @@ class MainActivity : AppCompatActivity() {
             "|${movies.size}|${series.size}"
         if (key == heavyKey || heavyJob?.isActive == true) return
         heavyJob = lifecycleScope.launch {
+            // Classement TMDB du moment (top films / top séries), via le worker.
+            // Renvoie vide si le worker n'a pas de clé : on retombe sur le
+            // classement local.
+            val tmdbMovieTitles = withContext(Dispatchers.IO) {
+                runCatching { repo.tmdbTrending(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+            }
+            val tmdbSeriesTitles = withContext(Dispatchers.IO) {
+                runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+            }
             val computed = withContext(Dispatchers.Default) {
                 val filmPool = frenchFilms(movies)
+                val seriesPool = frenchFilms(series)
+                val topMovies = if (tmdbMovieTitles.isNotEmpty()) {
+                    Charts.ranked(filmPool, tmdbMovieTitles, TOP_LIMIT)
+                        .ifEmpty { topRanked(filmPool) }
+                } else {
+                    topRanked(filmPool)
+                }
+                val topSeries = if (tmdbSeriesTitles.isNotEmpty()) {
+                    Charts.ranked(seriesPool, tmdbSeriesTitles, TOP_LIMIT)
+                        .ifEmpty { topRanked(seriesPool) }
+                } else {
+                    topRanked(seriesPool)
+                }
                 HeavyRails(
-                    topMovies = topRanked(filmPool),
-                    topSeries = topRanked(frenchFilms(series)),
+                    topMovies = topMovies,
+                    topSeries = topSeries,
                     genres = genreRails.associate { it.railId to it.items(filmPool) }
                 )
             }

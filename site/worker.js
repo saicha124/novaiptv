@@ -6,6 +6,10 @@ export default {
     if (url.pathname === "/synopsis" || url.pathname === "/api/synopsis") {
       return handleSynopsis(url, env);
     }
+    // Classement TMDB (top films / top séries du moment).
+    if (url.pathname === "/trending" || url.pathname === "/api/trending") {
+      return handleTrending(url, env);
+    }
 
     if (url.pathname.endsWith(".apk") || url.pathname.endsWith(".zip")) {
       const asset = await env.ASSETS.fetch(request);
@@ -36,6 +40,39 @@ function json(data, status = 200) {
       "Cache-Control": "public, max-age=3600",
     },
   });
+}
+
+async function handleTrending(url, env) {
+  const key = env.TMDB_API_KEY;
+  const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
+  if (!key) return json({ error: "no_key" }, 503);
+  const tmdbType = type === "tv" ? "tv" : "movie";
+  const tmdbUrl = `https://api.themoviedb.org/3/trending/${tmdbType}/week?api_key=${encodeURIComponent(
+    key
+  )}&language=fr-FR`;
+  let res;
+  try {
+    res = await fetch(tmdbUrl);
+  } catch (e) {
+    return json({ error: "network" }, 502);
+  }
+  if (!res.ok) return json({ error: "trending_failed" }, 502);
+  const data = await res.json();
+  const results = Array.isArray(data.results) ? data.results : [];
+  const out = [];
+  const seen = new Set();
+  for (const r of results) {
+    const title = (type === "tv" ? r.name : r.title) || "";
+    const original = (type === "tv" ? r.original_name : r.original_title) || "";
+    const dateStr = (type === "tv" ? r.first_air_date : r.release_date) || "";
+    const year = parseInt(dateStr.slice(0, 4), 10) || 0;
+    if (title && !seen.has(title.toLowerCase())) {
+      seen.add(title.toLowerCase());
+      out.push({ title: title.trim(), original_title: original.trim(), year });
+    }
+    if (out.length >= 40) break;
+  }
+  return json({ results: out });
 }
 
 function cleanTitle(t) {

@@ -185,6 +185,30 @@ object Synopsis {
         }.getOrNull()
     }
 
+    /**
+     * Classement TMDB (top films ou top séries du moment), via le worker.
+     * Renvoie la liste des titres dans l'ordre du classement, ou vide si le
+     * worker ne répond pas ou n'a pas de clé.
+     */
+    fun fetchTrending(client: OkHttpClient, kind: String): List<String> {
+        val type = if (kind == com.novatv.player.model.VodItem.KIND_SERIES) "tv" else "movie"
+        val url = "$WORKER_BASE/trending?type=$type"
+        val body = runCatching { get(quick(client), url) }.getOrNull() ?: return emptyList()
+        return runCatching {
+            val o = org.json.JSONObject(body)
+            val arr = o.optJSONArray("results") ?: return emptyList()
+            val out = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val it = arr.getJSONObject(i)
+                val t = it.optString("title", "").trim()
+                val orig = it.optString("original_title", "").trim()
+                if (t.isNotBlank()) out.add(t)
+                if (orig.isNotBlank() && !orig.equals(t, ignoreCase = true)) out.add(orig)
+            }
+            out.toList()
+        }.getOrDefault(emptyList())
+    }
+
     fun key(name: String, year: Int): String = "$name|$year"
 
     /** Résumé déjà connu sur l'appareil (chaîne vide quand il n'y en a pas). */

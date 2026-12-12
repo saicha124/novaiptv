@@ -1,8 +1,8 @@
 {
-  "versionCode": 296,
-  "versionName": "2.13.198",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.198.apk",
-  "changelog": "2.13.198 : TMDB en premier via le worker (clé côté serveur), puis IMDb, puis Wikipédia. La source du synopsis est affichée sous la fiche et dans le bandeau « À l'affiche ».",
-  "sha256": "670e861570be80a79a26e20d460800182a351e4ac9c702ab44ea52c2bc4a844c",
-  "size": 7347630
+  "versionCode": 297,
+  "versionName": "2.13.199",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.199.apk",
+  "changelog": "2.13.199 : rails « Top film du moment » et « Top séries du moment » alimentés par le classement TMDB (via le worker). Bandeau « À l'affiche » corrigé : les films français sont mieux détectés.",
+  "sha256": "6183096229a732d0e3cc19a4f2e604c79c21b0181f7a6f8577efad46c4ea0564",
+  "size": 7348989
 }

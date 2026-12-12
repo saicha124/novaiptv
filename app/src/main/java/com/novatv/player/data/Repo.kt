@@ -1338,6 +1338,17 @@ class Repo(context: Context) {
         }
 
     /**
+     * Classement TMDB du moment (top films ou top séries), via le worker. Les
+     * titres sont dans l'ordre de popularité TMDB. Renvoie une liste vide si
+     * le worker ne répond pas ou n'a pas de clé : l'accueil retombe alors sur
+     * le classement local.
+     */
+    suspend fun tmdbTrending(kind: String): List<String> =
+        withContext(Dispatchers.IO) {
+            runCatching { Synopsis.fetchTrending(http, kind) }.getOrDefault(emptyList())
+        }
+
+    /**
      * Catégories de films du rail de l'accueil : celles du portail (Stalker) ou,
      * à défaut, les genres déjà connus du catalogue en cache.
      */
