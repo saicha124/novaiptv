@@ -24,6 +24,7 @@ import com.novatv.player.R
 import com.novatv.player.data.Charts
 import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
+import com.novatv.player.data.Synopsis
 import com.novatv.player.data.DailyFrenchMovie
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityMainBinding
@@ -208,6 +209,9 @@ class MainActivity : AppCompatActivity() {
     /** Rails lourds (Top 100, genres) calculés sur le cache, hors du fil principal. */
     private val heavyTop = HashMap<String, List<VodItem>>()
     private val heavyGenres = HashMap<String, List<VodItem>>()
+    /** Rails « récents » alimentés par TMDB, calculés hors du fil principal. */
+    private var heavyRecentMovies: List<VodItem> = emptyList()
+    private var heavyRecentSeries: List<VodItem> = emptyList()
     /** Rangées de genre que le repli sur les catégories du portail a remplies. */
     private val portalFilled = HashSet<String>()
     private var heavyKey = ""
@@ -1129,7 +1133,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         // Films récents : l'année en cours d'abord, sans doublon de titre.
-        val recentMovies = recentVod(films)
+        val recentMovies = heavyRecentMovies.ifEmpty { recentVod(films) }
         if (recentMovies.isNotEmpty()) {
             sections.add(
                 HomeSection(
@@ -1160,7 +1164,7 @@ class MainActivity : AppCompatActivity() {
             ensureGenrePortalFill()
         }
         // Séries récentes : uniquement les séries en français, comme pour les films.
-        val recentSeries = recentVod(frenchFilms(series))
+        val recentSeries = heavyRecentSeries.ifEmpty { recentVod(frenchFilms(series)) }
         if (recentSeries.isNotEmpty()) {
             sections.add(
                 HomeSection(
@@ -2874,6 +2878,21 @@ class MainActivity : AppCompatActivity() {
             val tmdbSeriesTitles = withContext(Dispatchers.IO) {
                 runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
             }
+            // Films et séries récents selon TMDB (découverte sur 24 mois).
+            val tmdbRecentMovieTitles = withContext(Dispatchers.IO) {
+                runCatching {
+                    Synopsis.fetchDiscover(repo.httpClient(), "movie", 5)
+                        .flatMap { listOf(it.title, it.originalTitle) }
+                        .filter { it.isNotBlank() }
+                }.getOrDefault(emptyList())
+            }
+            val tmdbRecentSeriesTitles = withContext(Dispatchers.IO) {
+                runCatching {
+                    Synopsis.fetchDiscover(repo.httpClient(), "series", 5)
+                        .flatMap { listOf(it.title, it.originalTitle) }
+                        .filter { it.isNotBlank() }
+                }.getOrDefault(emptyList())
+            }
             val computed = withContext(Dispatchers.Default) {
                 val filmPool = frenchFilms(movies)
                 val seriesPool = frenchFilms(series)
@@ -2889,17 +2908,31 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     topRanked(seriesPool)
                 }
+                val recentMovies = if (tmdbRecentMovieTitles.isNotEmpty()) {
+                    Charts.ranked(filmPool, tmdbRecentMovieTitles, 20)
+                        .ifEmpty { recentVod(filmPool) }
+                } else {
+                    recentVod(filmPool)
+                }
+                val recentSeries = if (tmdbRecentSeriesTitles.isNotEmpty()) {
+                    Charts.ranked(seriesPool, tmdbRecentSeriesTitles, 20)
+                        .ifEmpty { recentVod(seriesPool) }
+                } else {
+                    recentVod(seriesPool)
+                }
                 HeavyRails(
                     topMovies = topMovies,
                     topSeries = topSeries,
                     genres = genreRails.associate { it.railId to it.items(filmPool) }
-                )
+                ) to Pair(recentMovies, recentSeries)
             }
             if (isFinishing || isDestroyed) return@launch
-            heavyTop[VodItem.KIND_MOVIE] = computed.topMovies
-            heavyTop[VodItem.KIND_SERIES] = computed.topSeries
+            heavyTop[VodItem.KIND_MOVIE] = computed.first.topMovies
+            heavyTop[VodItem.KIND_SERIES] = computed.first.topSeries
             heavyGenres.clear()
-            heavyGenres.putAll(computed.genres)
+            heavyGenres.putAll(computed.first.genres)
+            heavyRecentMovies = computed.second.first
+            heavyRecentSeries = computed.second.second
             portalFilled.clear()
             heavyKey = key
             // Première republication : le cache local est déjà affichable.
@@ -2907,7 +2940,7 @@ class MainActivity : AppCompatActivity() {
             // Puis, seulement si une rangée de genre reste courte, le portail
             // complète : ses catégories « Action », « Comédie »… sont chargées
             // une par une, en arrière-plan, sans bloquer l'accueil.
-            fillGenresFromPortal(computed.genres)
+            fillGenresFromPortal(computed.first.genres)
         }
     }
 

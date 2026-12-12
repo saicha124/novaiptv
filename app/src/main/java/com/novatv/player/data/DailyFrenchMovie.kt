@@ -110,7 +110,7 @@ object DailyFrenchMovie {
         client: OkHttpClient,
         pool: List<VodItem>
     ): DailySelection? {
-        val discover = Synopsis.fetchDiscover(client, 5)
+        val discover = Synopsis.fetchDiscover(client, "movie", 5)
         if (discover.isEmpty()) return null
         val currentYear = Calendar.getInstance().get(Calendar.YEAR)
         val cutoffYear = currentYear - 2

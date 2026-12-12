@@ -208,8 +208,9 @@ object Synopsis {
     /**
      * Films récents pour le film du jour, via le worker /discover (TMDB).
      */
-    fun fetchDiscover(client: OkHttpClient, pages: Int = 5): List<DiscoverMovie> {
-        val url = "$WORKER_BASE/discover?type=movie&pages=$pages"
+    fun fetchDiscover(client: OkHttpClient, kind: String = "movie", pages: Int = 5): List<DiscoverMovie> {
+        val type = if (kind == com.novatv.player.model.VodItem.KIND_SERIES) "tv" else "movie"
+        val url = "$WORKER_BASE/discover?type=$type&pages=$pages"
         val body = runCatching { get(quick(client), url) }.getOrNull() ?: return emptyList()
         return runCatching {
             val o = org.json.JSONObject(body)
