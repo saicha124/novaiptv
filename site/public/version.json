@@ -1,8 +1,8 @@
 {
-  "versionCode": 306,
-  "versionName": "2.13.208",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.208.apk",
-  "changelog": "2.13.208 : rails récents films/séries alimentés aussi par TMDB (découverte 24 mois) en plus de l'IPTV.",
-  "sha256": "ec087aa0ff80f83f4060dfb67a4d202fe397b3c076a63b8f1e373f66d7f8cbcb",
-  "size": 7360841
+  "versionCode": 307,
+  "versionName": "2.13.209",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.209.apk",
+  "changelog": "2.13.209 : film du jour français sélectionné même sur les portails qui ne marquent pas leurs titres (repli sur les titres en lettres latines).",
+  "sha256": "0e48b01d757a8f36fa41dfc9bab856096f68bcee790539efb3f7b970113d5c31",
+  "size": 7361022
 }

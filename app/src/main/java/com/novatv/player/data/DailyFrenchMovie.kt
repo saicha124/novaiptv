@@ -132,7 +132,12 @@ object DailyFrenchMovie {
             if (d.overview.isBlank()) continue
             val iptv = match(d, moviePool) ?: continue
             val frenchOriginal = d.originalLanguage == "fr"
-            val vf = frenchOriginal || hasFrenchAudioIndicator(iptv)
+            // Validation audio par métadonnées IPTV. Quand le portail ne
+            // renseigne aucune étiquette VF ni langue, on retombe sur la règle
+            // du projet : un titre en lettres latines est un film français
+            // (voir MainActivity.isFrench). Cela évite un bandeau vide sur les
+            // portails francophones qui ne marquent pas leurs titres.
+            val vf = frenchOriginal || hasFrenchAudioIndicator(iptv) || isFrenchIptv(iptv)
             if (!vf) continue
             matched.add(Scored(d, iptv, 0.0))
         }
@@ -228,13 +233,14 @@ object DailyFrenchMovie {
                 best = item
             }
         }
-        if (best != null && d.year > 0 && best!!.year.orEmpty().isNotBlank() &&
-            best!!.year != d.year.toString()
+        val chosenBest = best
+        if (chosenBest != null && d.year > 0 && chosenBest.year.orEmpty().isNotBlank() &&
+            chosenBest.year != d.year.toString()
         ) {
             var alt: VodItem? = null
             var altDist = Int.MAX_VALUE
             for (item in pool) {
-                if (item.id == best!!.id) continue
+                if (item.id == chosenBest!!.id) continue
                 val iKey = Charts.matchKey(item.name.orEmpty()).ifBlank { normalizeName(item.name.orEmpty()) }
                 if (iKey.length < 4 || tKey.firstOrNull() != iKey.firstOrNull()) continue
                 val dist = levenshtein(tKey, iKey)
@@ -251,6 +257,24 @@ object DailyFrenchMovie {
             if (alt != null) best = alt
         }
         return best
+    }
+
+    private val FRENCH_LANGS = setOf("fr", "vf", "vff", "vostfr", "french", "français", "francais")
+    private val NON_LATIN = Regex(
+        "[\\u0590-\\u05FF\\u0600-\\u06FF\\u0750-\\u077F\\u0400-\\u04FF" +
+            "\\u0900-\\u097F\\u0E00-\\u0E7F\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7AF]"
+    )
+
+    /**
+     * Un titre du portail est considéré français selon la règle du projet :
+     * marque ou langue française, ou titre en lettres latines. Sert de repli
+     * quand le portail ne renseigne aucune étiquette audio.
+     */
+    private fun isFrenchIptv(item: VodItem): Boolean {
+        val lang = item.language.orEmpty().trim().lowercase()
+        if (lang in FRENCH_LANGS || lang.startsWith("fr")) return true
+        if (lang.isNotBlank()) return false
+        return !NON_LATIN.containsMatchIn(item.name.orEmpty())
     }
 
     private fun hasFrenchAudioIndicator(item: VodItem): Boolean {
