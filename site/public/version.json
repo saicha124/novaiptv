@@ -1,8 +1,8 @@
 {
-  "versionCode": 286,
-  "versionName": "2.13.188",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.188.apk",
-  "changelog": "2.13.188 : le tampon DVR ne sature plus : l'amont est mis en attente quand l'anneau est plein devant le lecteur, pour éviter les sauts en avant (lecteur rattrapé par l'anneau) ; taille de l'anneau revue pour les flux HD.",
-  "sha256": "edc4f19800bcf61480c6cf1407297b21c347c23027b19b88009875ce99aeb2d9",
-  "size": 7332458
+  "versionCode": 287,
+  "versionName": "2.13.189",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.189.apk",
+  "changelog": "2.13.189 : accueil plus simple à la télécommande : ▶ depuis une tuile du menu (Accueil, TV, Films…) entre enfin dans le contenu, même après un retour d'écran ; les onglets de catégories (Auto, Action, Comédie…) gardent le focus une fois choisis ; les rails préfèrent les catégories de films en français.",
+  "sha256": "faba4d4596a750ee77f7829df9fd208d3f793ad5817d55106668f8fb83fd2934",
+  "size": 7333584
 }

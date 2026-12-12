@@ -213,6 +213,9 @@ class MainActivity : AppCompatActivity() {
     /** Rangée de l'accueil qui porte le focus, pour ne faire défiler que sur changement. */
     private var focusedHomeRow = -1
 
+    /** Puce de catégorie choisie, dont le focus doit revenir après reconstruction. */
+    private var pendingChipFocus: Pair<String, Int>? = null
+
     private val handler = Handler(Looper.getMainLooper())
 
     /** Panneau « Téléchargements » affiché dans le contenu, menu principal à gauche. */
@@ -947,15 +950,20 @@ class MainActivity : AppCompatActivity() {
      * sur « Accueil » et ▶ semblait ne rien faire. On réessaie après les passes
      * de layout au lieu d'abandonner au premier essai.
      */
-    private fun focusFirstCard(attempt: Int = 0) {
+    private fun focusFirstCard(attempt: Int = 0, origin: View? = null) {
         if (!homeTab || isFinishing || isDestroyed) return
         // Garde à tous les essais, y compris le premier : quand l'accueil se
         // republie pendant que l'utilisateur lit une vignette ou une puce, le
         // focus déjà posé dans les rails n'est pas ramené sur la première
         // vignette (l'essai 0 repartait de zéro à chaque republication).
         if (focusAlreadyPlaced(zone = binding.homeRows)) return
-        // Un réessai ne reprend pas non plus un focus déplacé entre-temps.
-        if (attempt > 0 && focusAlreadyPlaced()) return
+        // Vue d'où l'utilisateur a demandé l'entrée dans le contenu : le menu
+        // (▶ depuis « Accueil », « TV », « Films »…). Tant que le focus y reste,
+        // on continue d'essayer ; s'il a bougé, l'utilisateur a pris la main et
+        // on s'arrête. Avant, cet arrêt se déclenchait dès que le focus n'était
+        // plus sur « Accueil » : ▶ depuis une autre tuile du menu ne faisait rien.
+        val start = origin ?: currentFocus
+        if (attempt > 0 && currentFocus !== start && focusAlreadyPlaced()) return
         if (attempt == 0) binding.homeRows.scrollToPosition(homeAdapter.sectionStart())
         val rail = binding.homeRows
             .findViewHolderForAdapterPosition(homeAdapter.sectionStart())
@@ -963,8 +971,10 @@ class MainActivity : AppCompatActivity() {
             ?.findViewById<RecyclerView>(R.id.sectionList)
         val first = rail?.findViewHolderForAdapterPosition(0)?.itemView ?: rail?.getChildAt(0)
         if (first?.requestFocus() == true) return
-        // Focus déjà au menu : rien à reprendre, on réessaie simplement plus tard.
-        if (attempt < 4) binding.homeRows.postDelayed({ focusFirstCard(attempt + 1) }, 80L)
+        // Après un retour d'écran, les rangées sont re-liées pendant plus d'une
+        // seconde sur une box : on réessaie plus longtemps au lieu d'abandonner
+        // et de laisser la touche ▶ sans effet.
+        if (attempt < 30) binding.homeRows.postDelayed({ focusFirstCard(attempt + 1, start) }, 120L)
     }
 
     private fun buildHome() {
@@ -1168,6 +1178,12 @@ class MainActivity : AppCompatActivity() {
                 featuredFilm?.let { FeaturedFilm(it, featuredPlot, repo.store.vodPosition(it.id) > 0L) }
             )
             homeAdapter.submit(shown)
+        }
+        // La rangée est reconstruite après un choix de catégorie : le focus
+        // revient sur la puce choisie au lieu de tomber dans le vide.
+        pendingChipFocus?.let { (railId, chipIndex) ->
+            pendingChipFocus = null
+            homeAdapter.focusChip(binding.homeRows, railId, chipIndex)
         }
         val emptyHome = shown.isEmpty() && featuredFilm == null
         binding.homeStatus.visibility =
@@ -2794,6 +2810,7 @@ class MainActivity : AppCompatActivity() {
                     labels = labels,
                     selected = if (index < 0) 0 else index + 1,
                     onSelect = { picked ->
+                        pendingChipFocus = railId to picked
                         saveCategory(if (picked == 0) "" else categories[picked - 1].id)
                         ensure(reset = true)
                     }
@@ -2844,7 +2861,16 @@ class MainActivity : AppCompatActivity() {
                         lastSuccess != null && known.any { it.id == lastSuccess.id } ->
                             known.indexOfFirst { it.id == lastSuccess.id }
                         preferred >= 0 -> preferred
-                        else -> (nextSlot % known.size).toInt()
+                        else -> {
+                            // Rotation automatique : les catégories dont le nom
+                            // marque le français (FR, VF, « films français »…)
+                            // passent d'abord, pour ne pas tomber sur une
+                            // catégorie de films en version originale.
+                            val french = known.withIndex()
+                                .filter { FRENCH_MARK.containsMatchIn(it.value.name) }
+                            if (french.isNotEmpty()) french[(nextSlot % french.size).toInt()].index
+                            else (nextSlot % known.size).toInt()
+                        }
                     }
                     // Une catégorie vide ou cassée ne doit pas vider le rail : on
                     // essaie les suivantes, mais une seule fois hors Stalker pour

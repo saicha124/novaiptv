@@ -139,6 +139,26 @@ class HomeAdapter(
         return true
     }
 
+    /**
+     * Focus sur la puce [index] du rail [railId]. La sélection d'une catégorie
+     * reconstruit les rangées : sans ce retour, le focus tombait dans le vide et
+     * les onglets de catégories semblaient inaccessibles à la télécommande.
+     */
+    fun focusChip(outer: RecyclerView, railId: String, index: Int): Boolean {
+        val section = sections.indexOfFirst { it.id == railId }
+        if (section < 0) return false
+        val position = section + sectionStart()
+        outer.scrollToPosition(position)
+        outer.post {
+            val row = outer.findViewHolderForAdapterPosition(position)?.itemView ?: return@post
+            val chips = row.findViewById<ViewGroup>(R.id.sectionChips) ?: return@post
+            if (chips.childCount == 0) return@post
+            val chip = chips.getChildAt(index.coerceIn(0, chips.childCount - 1))
+            if (!chip.requestFocus()) chip.post { chip.requestFocus() }
+        }
+        return true
+    }
+
     /** Remplace le film à l'affiche, sans toucher aux rangées. */
     fun submitFeatured(value: FeaturedFilm?) {
         if (featured == value) return
