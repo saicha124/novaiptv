@@ -10,6 +10,7 @@ export default {
     if (url.pathname === "/trending" || url.pathname === "/api/trending") {
       return handleTrending(url, env);
     }
+
     // Découverte de films récents pour le film du jour.
     if (url.pathname === "/discover" || url.pathname === "/api/discover") {
       return handleDiscover(url, env);

@@ -267,6 +267,26 @@ object Synopsis {
         }.getOrDefault(emptyList())
     }
 
+    /**
+     * Classement IMDb (films / séries les plus populaires du moment), lu via le
+     * lecteur Jina (IMDb bloque les requêtes directes). Renvoie la liste des
+     * titres dans l'ordre du classement, ou vide si la page ne répond pas.
+     */
+    fun fetchMoviemeter(client: OkHttpClient, kind: String): List<String> {
+        val chartPath = if (kind == com.novatv.player.model.VodItem.KIND_SERIES) "tvmeter" else "moviemeter"
+        val url = "https://r.jina.ai/https://www.imdb.com/fr/chart/$chartPath/"
+        val body = runCatching { get(quick(client), url) }.getOrNull() ?: return emptyList()
+        return runCatching {
+            val out = LinkedHashSet<String>()
+            for (m in Regex("#### \\[(\\s*[^\\]]+?)\\s*\\]").findAll(body)) {
+                val t = m.groupValues[1].trim()
+                if (t.isNotBlank()) out.add(t)
+                if (out.size >= 100) break
+            }
+            out.toList()
+        }.getOrDefault(emptyList())
+    }
+
     fun key(name: String, year: Int): String = "$name|$year"
 
     /** Résumé déjà connu sur l'appareil (chaîne vide quand il n'y en a pas). */

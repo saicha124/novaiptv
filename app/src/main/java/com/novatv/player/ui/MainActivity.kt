@@ -2909,6 +2909,9 @@ class MainActivity : AppCompatActivity() {
             val tmdbMovieTitles = withContext(Dispatchers.IO) {
                 runCatching { repo.tmdbTrending(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
             }
+            val imdbMovieTitles = withContext(Dispatchers.IO) {
+                runCatching { repo.imdbMoviemeterCached(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+            }
             val tmdbSeriesTitles = withContext(Dispatchers.IO) {
                 runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
             }
@@ -2937,8 +2940,10 @@ class MainActivity : AppCompatActivity() {
                 val recentSeriesPool = seriesPool.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
                 val topFilmPool = if (recentFilmPool.isNotEmpty()) recentFilmPool else filmPool
                 val topSeriesPool = if (recentSeriesPool.isNotEmpty()) recentSeriesPool else seriesPool
-                val topMovies = if (tmdbMovieTitles.isNotEmpty()) {
-                    Charts.ranked(topFilmPool, tmdbMovieTitles, TOP_LIMIT)
+                val topChartTitles = if (imdbMovieTitles.isNotEmpty()) imdbMovieTitles
+                else tmdbMovieTitles
+                val topMovies = if (topChartTitles.isNotEmpty()) {
+                    Charts.ranked(topFilmPool, topChartTitles, TOP_LIMIT)
                         .ifEmpty { topRanked(filmPool) }
                 } else {
                     topRanked(filmPool)

@@ -1096,6 +1096,22 @@ class Store(context: Context) {
             .apply()
     }
 
+    /** Titres du classement IMDb (moviemeter) du moment, par type. */
+    fun readMoviemeter(kind: String): List<String> = runCatching {
+        val type = object : TypeToken<List<String>>() {}.type
+        gson.fromJson<List<String>>(str("moviemeter_$kind"), type)
+    }.getOrNull().orEmpty()
+
+    /** Heure de récupération du classement IMDb moviemeter. */
+    fun moviemeterAt(kind: String): Long = long("moviemeterAt_$kind")
+
+    fun writeMoviemeter(kind: String, titles: List<String>) {
+        prefs.edit()
+            .putString(pk("moviemeter_$kind"), gson.toJson(titles))
+            .putLong(pk("moviemeterAt_$kind"), System.currentTimeMillis())
+            .apply()
+    }
+
     fun epgUpdateDue(): Boolean {
         if (epgIntervalHrs <= 0) return false
         val elapsed = System.currentTimeMillis() - lastRefresh

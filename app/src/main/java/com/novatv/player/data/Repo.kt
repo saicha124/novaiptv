@@ -1349,6 +1349,31 @@ class Repo(context: Context) {
         }
 
     /**
+     * Classement IMDb du moment (films / séries les plus populaires), via le
+     * worker, gardé six heures comme le classement AlloCiné.
+     */
+    suspend fun imdbMoviemeter(kind: String): List<String> =
+        withContext(Dispatchers.IO) {
+            runCatching { Synopsis.fetchMoviemeter(http, kind) }.getOrDefault(emptyList())
+        }
+
+    /**
+     * Classement IMDb du moment avec cache six heures, comme [topChart].
+     */
+    suspend fun imdbMoviemeterCached(kind: String, force: Boolean = false): List<String> =
+        withContext(Dispatchers.IO) {
+            val cached = store.readMoviemeter(kind)
+            if (!force && cached.isNotEmpty() &&
+                System.currentTimeMillis() - store.moviemeterAt(kind) < Charts.TTL_MS
+            ) {
+                return@withContext cached
+            }
+            val fetched = runCatching { Synopsis.fetchMoviemeter(http, kind) }.getOrDefault(emptyList())
+            if (fetched.isNotEmpty()) store.writeMoviemeter(kind, fetched)
+            if (fetched.isNotEmpty()) fetched else store.readMoviemeter(kind)
+        }
+
+    /**
      * Catégories de films du rail de l'accueil : celles du portail (Stalker) ou,
      * à défaut, les genres déjà connus du catalogue en cache.
      */
