@@ -1874,6 +1874,9 @@ class MainActivity : AppCompatActivity() {
             val pick = ranked.firstOrNull { it.id != last } ?: ranked.first()
             featuredFilm = pick
             repo.store.featuredFilmId = pick.id
+            // Description déjà reçue pour ce film : elle s'affiche tout de suite,
+            // même sans réseau, au lieu de laisser le bandeau muet.
+            featuredPlot = repo.store.vodPlot(pick.id)
             lifecycleScope.launch {
                 val plot = runCatching { repo.vodDetails(pick).plot }.getOrDefault("")
                 if (isFinishing || isDestroyed) return@launch

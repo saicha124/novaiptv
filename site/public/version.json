@@ -1,8 +1,8 @@
 {
-  "versionCode": 287,
-  "versionName": "2.13.189",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.189.apk",
-  "changelog": "2.13.189 : accueil plus simple à la télécommande : ▶ depuis une tuile du menu (Accueil, TV, Films…) entre enfin dans le contenu, même après un retour d'écran ; les onglets de catégories (Auto, Action, Comédie…) gardent le focus une fois choisis ; les rails préfèrent les catégories de films en français.",
-  "sha256": "faba4d4596a750ee77f7829df9fd208d3f793ad5817d55106668f8fb83fd2934",
-  "size": 7333584
+  "versionCode": 288,
+  "versionName": "2.13.190",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.190.apk",
+  "changelog": "2.13.190 : ▲ depuis n'importe quelle vignette de l'accueil monte d'abord sur les onglets de catégories (Auto, Action, Comédie…) puis sur « Changer » ou « Toutes les chaînes » ; les descriptions de films reçues du portail restent visibles sur le bandeau et la fiche même sans réseau.",
+  "sha256": "9302b485c102391e82174a5e5f6cfc2b55069afe32bd25aa50951eedab38e344",
+  "size": 7334048
 }

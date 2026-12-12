@@ -1470,6 +1470,31 @@ class Store(context: Context) {
         lastEpisode = map
     }
 
+    /**
+     * Descriptions déjà reçues du portail (id du titre → texte). Le bandeau
+     * « À l'affiche » et la fiche du film gardent ainsi leur résumé quand le
+     * réseau est coupé : sans ce cache, la description disparaissait.
+     */
+    var vodPlots: MutableMap<String, String>
+        get() = readStrMap("vodPlots")
+        set(value) = writeStrMap("vodPlots", value)
+
+    fun vodPlot(id: String): String =
+        if (id.isBlank()) "" else vodPlots[id].orEmpty()
+
+    fun setVodPlot(id: String, plot: String) {
+        if (id.isBlank() || plot.isBlank()) return
+        val map = vodPlots
+        if (map[id] == plot) return
+        map[id] = plot
+        // Cache borné : les préférences ne doivent pas grossir sans fin.
+        vodPlots = if (map.size > 400) {
+            map.entries.toList().takeLast(200).associate { it.key to it.value }.toMutableMap()
+        } else {
+            map
+        }
+    }
+
     /** Position de lecture d'un film ou d'un épisode, en millisecondes. */
     var vodPositions: MutableMap<String, Long>
         get() = readStrMap("vodPositions")

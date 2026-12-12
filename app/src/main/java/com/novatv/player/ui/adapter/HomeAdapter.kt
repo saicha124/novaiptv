@@ -445,12 +445,13 @@ class HomeAdapter(
                         }
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                             val inner = v.parent as? RecyclerView ?: return@setOnKeyListener false
-                            // En haut de la rangée, ▲ mène à l'en-tête de la section :
-                            // la puce de catégorie sélectionnée, puis « Changer » ou
-                            // « Tout voir ». Ces deux entrées restaient inatteignables à
-                            // la télécommande quand le focus refusait de s'y poser.
+                            // ▲ depuis n'importe quelle vignette de la rangée mène
+                            // d'abord à son en-tête : la puce de catégorie choisie,
+                            // puis « Changer » ou « Toutes les chaînes ». Avant, seul
+                            // la première vignette y donnait accès : depuis les autres,
+                            // ▲ sautait à la rangée du dessus et les onglets de
+                            // catégories semblaient inaccessibles à la télécommande.
                             if (keyCode == KeyEvent.KEYCODE_DPAD_UP &&
-                                inner.getChildAdapterPosition(v) == 0 &&
                                 focusRowHead(inner)
                             ) return@setOnKeyListener true
                             var rowView: View? = inner.parent as? View

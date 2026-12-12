@@ -1186,6 +1186,9 @@ class Repo(context: Context) {
                 else -> fallbackDetails(item)
             }
         }.getOrElse { fallbackDetails(item) }
+            // Description gardée sur l'appareil : le bandeau et la fiche la
+            // montrent encore quand le réseau est coupé.
+            .also { details -> if (details.plot.isNotBlank()) store.setVodPlot(item.id, details.plot) }
     }
 
     /** Affiches retrouvées depuis la fiche d'un titre (id → adresse). */
@@ -1230,9 +1233,13 @@ class Repo(context: Context) {
         }
     }
 
-    /** Sans fiche du portail : aucune description inventée, seulement les métadonnées. */
+    /**
+     * Sans fiche du portail : aucune description inventée, seulement les
+     * métadonnées — plus la dernière description reçue pour ce titre, gardée
+     * sur l'appareil, pour que la fiche reste lisible hors ligne.
+     */
     private fun fallbackDetails(item: VodItem) = VodDetails(
-        plot = "",
+        plot = store.vodPlot(item.id),
         genre = item.category.orEmpty(),
         released = item.year.orEmpty(),
         rating = item.rating.orEmpty(),
