@@ -1,8 +1,8 @@
 {
-  "versionCode": 291,
-  "versionName": "2.13.193",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.193.apk",
-  "changelog": "2.13.193 : le bandeau « À l'affiche » choisit un film marqué français et le plus récent. La description du bandeau réessaie trois fois quand le portail répond vide au démarrage, et n'est plus effacée par un texte vide.",
-  "sha256": "148b1b328fbc4d29bdee8ac2a847cf5cfbe3bf4e7acf9f7e6ac1f848c3384c66",
-  "size": 7335934
+  "versionCode": 292,
+  "versionName": "2.13.194",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.194.apk",
+  "changelog": "2.13.194 : le bandeau « À l'affiche » choisit dans le catalogue complet, pas dans l'aperçu du portail : il prend un film marqué français et récent. Si le portail ne donne aucun résumé pour ce film, un autre film français le remplace, pour que le bandeau affiche toujours un texte.",
+  "sha256": "2ddf2012c140589c4ae9a47f4a1f7d2b0f3dcd78b37fb9f95658000f535caa6d",
+  "size": 7335823
 }
