@@ -2923,6 +2923,9 @@ class MainActivity : AppCompatActivity() {
                         .filter { it.isNotBlank() }
                 }.getOrDefault(emptyList())
             }
+            val allocineRecentTitles = withContext(Dispatchers.IO) {
+                runCatching { repo.allocineVodNewTop() }.getOrDefault(emptyList())
+            }
             val tmdbRecentSeriesTitles = withContext(Dispatchers.IO) {
                 runCatching {
                     Synopsis.fetchDiscover(repo.httpClient(), "series", 5)
@@ -2954,8 +2957,9 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     topRanked(seriesPool)
                 }
-                val rankedRecentMovies = if (tmdbRecentMovieTitles.isNotEmpty())
-                    Charts.ranked(filmPool, tmdbRecentMovieTitles, 20) else emptyList()
+                val recentChartTitles = (tmdbRecentMovieTitles + allocineRecentTitles).distinct()
+                val rankedRecentMovies = if (recentChartTitles.isNotEmpty())
+                    Charts.ranked(filmPool, recentChartTitles, 20) else emptyList()
                 val recentMovies = if (rankedRecentMovies.size >= MIN_RAIL_CARDS)
                     rankedRecentMovies else recentVod(filmPool)
                 val rankedRecentSeries = if (tmdbRecentSeriesTitles.isNotEmpty())

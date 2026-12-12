@@ -1,8 +1,8 @@
 {
-  "versionCode": 312,
-  "versionName": "2.13.214",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.214.apk",
-  "changelog": "2.13.214 : le rail « Top film du moment » est maintenant alimenté par le classement IMDb des films les plus populaires du moment, croisé avec le catalogue de l'abonnement.",
-  "sha256": "c2c1f74efbd01ea3536482b6bc72cf6fde0988567016b754d0ce0eade00a9b8a",
-  "size": 7362017
+  "versionCode": 313,
+  "versionName": "2.13.215",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.215.apk",
+  "changelog": "2.13.215 : rail « Films récents » enrichi avec AlloCiné (nouveautés VOD) en plus de TMDB, films français uniquement.",
+  "sha256": "ececc3cd0b5d03ff9df49a5b8a8013ae6ad3de4c350cead0d7ac1c922e5f37a2",
+  "size": 7363707
 }

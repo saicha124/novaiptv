@@ -1338,6 +1338,23 @@ class Repo(context: Context) {
         }
 
     /**
+     * Nouveautés VOD les plus populaires sur AlloCiné (films récents), gardées
+     * six heures comme les autres classements.
+     */
+    suspend fun allocineVodNewTop(force: Boolean = false): List<String> =
+        withContext(Dispatchers.IO) {
+            val cached = store.readTopChart("vodnewtop")
+            if (!force && cached.isNotEmpty() &&
+                System.currentTimeMillis() - store.topChartAt("vodnewtop") < Charts.TTL_MS
+            ) {
+                return@withContext cached
+            }
+            val fetched = runCatching { Charts.fetchVodNewTop(http) }.getOrDefault(emptyList())
+            if (fetched.isNotEmpty()) store.writeTopChart("vodnewtop", fetched)
+            if (fetched.isNotEmpty()) fetched else store.readTopChart("vodnewtop")
+        }
+
+    /**
      * Classement TMDB du moment (top films ou top séries), via le worker. Les
      * titres sont dans l'ordre de popularité TMDB. Renvoie une liste vide si
      * le worker ne répond pas ou n'a pas de clé : l'accueil retombe alors sur

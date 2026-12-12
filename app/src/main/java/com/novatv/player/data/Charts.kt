@@ -91,6 +91,32 @@ object Charts {
         "the", "a", "an"
     )
 
+    /**
+     * Nouveautés VOD les plus populaires sur AlloCiné (films récemment sortis
+     * en VOD), dans l'ordre du site. Les titres « … VOD » sont nettoyés.
+     */
+    fun fetchVodNewTop(client: OkHttpClient, pages: Int = 5): List<String> {
+        val entries = LinkedHashSet<String>()
+        for (page in 1..pages) {
+            val url = if (page <= 1)
+                "https://www.allocine.fr/vod/films/new/top/"
+            else
+                "https://www.allocine.fr/vod/films/new/top/?page=$page"
+            val html = runCatching { get(client, url) }.getOrNull() ?: break
+            val found = LINKED_TITLE.findAll(html)
+                .map { it.groupValues[2].trim() }
+                .filter { it.isNotBlank() }
+                .toList()
+            if (found.isEmpty()) break
+            for (title in found) {
+                val cleaned = decode(title).replace(Regex("\\s*VOD\\s*$", RegexOption.IGNORE_CASE), "").trim()
+                if (cleaned.isNotBlank()) entries.add(cleaned)
+            }
+            if (entries.size >= LIMIT) break
+        }
+        return entries.toList()
+    }
+
     /** Titres du classement, dans l'ordre du site (1er = tête de classement).
      *  Contient le titre français affiché ET, quand il diffère, le titre
      *  original récupéré sur la fiche de détail. */
