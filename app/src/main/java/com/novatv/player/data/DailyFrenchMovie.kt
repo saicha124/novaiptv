@@ -113,7 +113,8 @@ object DailyFrenchMovie {
         val discover = Synopsis.fetchDiscover(client, "movie", 5)
         if (discover.isEmpty()) return null
         val currentYear = Calendar.getInstance().get(Calendar.YEAR)
-        val cutoffYear = currentYear - 2
+        // Deux années seulement : l'année en cours et la précédente.
+        val cutoffYear = currentYear - 1
 
         val moviePool = pool.filter { it.kind == VodItem.KIND_MOVIE }
         if (moviePool.isEmpty()) return null

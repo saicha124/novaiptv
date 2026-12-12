@@ -2034,24 +2034,22 @@ class MainActivity : AppCompatActivity() {
         loadFeaturedPlot(ordered, pick)
     }
 
-    /** Candidats du bandeau : affiche présente, année en cours d'abord, puis note. */
+    /** Candidats du bandeau : films français des deux dernières années, affiche
+     *  présente, tirés au hasard (graine par date + playlist) pour varier le
+     *  poster d'un jour à l'autre, en évitant le film précédent. */
     private fun orderFeatured(candidates: List<VodItem>): List<VodItem> {
         val last = repo.store.featuredFilmId
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        return candidates
-            .filter { it.poster.orEmpty().isNotBlank() }
-            .ifEmpty { candidates }
-            .sortedWith(
-                // Un film explicitement marqué français (VF, FR, French…) passe
-                // devant un film dont seul le nom est en lettres latines.
-                compareByDescending<VodItem> { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) ||
-                    FRENCH_MARK.containsMatchIn(it.category.orEmpty()) }
-                    .thenByDescending { vodYear(it) == currentYear }
-                    .thenByDescending { vodYear(it) }
-                    .thenByDescending { ratingValue(it.rating.orEmpty()) }
-            )
-            .filter { it.id != last }
-            .ifEmpty { candidates }
+        val withPoster = candidates.filter { it.poster.orEmpty().isNotBlank() }.ifEmpty { candidates }
+        // Deux années : l'année en cours et la précédente.
+        val recent = withPoster.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
+        val base = (if (recent.isNotEmpty()) recent else withPoster)
+            .distinctBy { "${it.name.trim().lowercase()}|${vodYear(it)}" }
+        val seedStr = "${DailyFrenchMovie.today()}|${repo.store.activePlaylistId}|featured"
+        val rnd = java.util.Random(seedStr.hashCode().toLong())
+        val shuffled = base.shuffled(rnd)
+        val withoutLast = shuffled.filter { it.id != last }
+        return (withoutLast.ifEmpty { shuffled }).ifEmpty { candidates }
     }
 
     /**
@@ -2752,7 +2750,7 @@ class MainActivity : AppCompatActivity() {
         val films = frenchFilms(scoped)
         // Priorité aux titres récents et bien notés : d'abord les films/séries
         // des trois dernières années classés par note, puis les autres.
-        val recent = films.filter { vodYear(it) >= currentYear - 2 }
+        val recent = films.filter { vodYear(it) >= currentYear - 1 }
         val older = films.filter { vodYear(it) < currentYear - 2 }
         return (recent.sortedByDescending { ratingValue(it.rating.orEmpty()) } +
             older.sortedByDescending { ratingValue(it.rating.orEmpty()) })
@@ -2898,16 +2896,23 @@ class MainActivity : AppCompatActivity() {
                 }.getOrDefault(emptyList())
             }
             val computed = withContext(Dispatchers.Default) {
+                val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
                 val filmPool = frenchFilms(movies)
                 val seriesPool = frenchFilms(series)
+                // Top film/série : français des deux dernières années, comparés
+                // d'abord avec le classement TMDB (cross-check), puis repli local.
+                val recentFilmPool = filmPool.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
+                val recentSeriesPool = seriesPool.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
+                val topFilmPool = if (recentFilmPool.isNotEmpty()) recentFilmPool else filmPool
+                val topSeriesPool = if (recentSeriesPool.isNotEmpty()) recentSeriesPool else seriesPool
                 val topMovies = if (tmdbMovieTitles.isNotEmpty()) {
-                    Charts.ranked(filmPool, tmdbMovieTitles, TOP_LIMIT)
+                    Charts.ranked(topFilmPool, tmdbMovieTitles, TOP_LIMIT)
                         .ifEmpty { topRanked(filmPool) }
                 } else {
                     topRanked(filmPool)
                 }
                 val topSeries = if (tmdbSeriesTitles.isNotEmpty()) {
-                    Charts.ranked(seriesPool, tmdbSeriesTitles, TOP_LIMIT)
+                    Charts.ranked(topSeriesPool, tmdbSeriesTitles, TOP_LIMIT)
                         .ifEmpty { topRanked(seriesPool) }
                 } else {
                     topRanked(seriesPool)
