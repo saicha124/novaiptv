@@ -157,7 +157,7 @@ object DailyFrenchMovie {
 
         val historyIds = readHistory(context)
         val eligible = scored.filter { it.tmdb.tmdbId !in historyIds }
-        val finalList = if (eligible.size >= 3) eligible else scored
+        val finalList = if (eligible.isNotEmpty()) eligible else scored
 
         val seedStr = "${today()}|${repo.store.activePlaylistId}|$ALGO_VERSION"
         val rnd = java.util.Random(seedStr.hashCode().toLong())
@@ -195,21 +195,21 @@ object DailyFrenchMovie {
     }
 
     private fun match(d: Synopsis.DiscoverMovie, pool: List<VodItem>): VodItem? {
-        // Index par clés.
-        val byKey = HashMap<String, VodItem>()
-        for (item in pool) {
-            for (k in Charts.keys(item.name.orEmpty())) byKey.putIfAbsent(k, item)
-        }
-        // Correspondance exacte, année identique si elle est connue.
+        // Correspondance exacte, année identique si elle est connue. On préfère
+        // un titre français parmi les correspondances exactes.
+        val exactCandidates = mutableListOf<VodItem>()
         for (key in Charts.keys(d.title) + Charts.keys(d.originalTitle)) {
             val hits = pool.filter { Charts.keys(it.name.orEmpty()).contains(key) }
             for (hit in hits) {
                 if (d.year > 0 && hit.year.orEmpty().isNotBlank() &&
                     hit.year != d.year.toString()
                 ) continue
-                return hit
+                exactCandidates.add(hit)
             }
         }
+        val exactFrench = exactCandidates.firstOrNull { isFrenchIptv(it) || hasFrenchAudioIndicator(it) }
+        if (exactFrench != null) return exactFrench
+        if (exactCandidates.isNotEmpty()) return exactCandidates.first()
         // Repli approximatif.
         val tKey = Charts.matchKey(d.title).ifBlank { normalizeName(d.title) }
         if (tKey.length < 4) return null
@@ -228,7 +228,9 @@ object DailyFrenchMovie {
                 tKey.length >= 10 -> 2
                 else -> 1
             }
-            if (dist <= threshold && dist < bestDist) {
+            val itemFrench = isFrenchIptv(item) || hasFrenchAudioIndicator(item)
+            val bestFrench = best?.let { isFrenchIptv(it) || hasFrenchAudioIndicator(it) } ?: false
+            if (dist <= threshold && (dist < bestDist || (dist == bestDist && itemFrench && !bestFrench))) {
                 bestDist = dist
                 best = item
             }
@@ -240,7 +242,7 @@ object DailyFrenchMovie {
             var alt: VodItem? = null
             var altDist = Int.MAX_VALUE
             for (item in pool) {
-                if (item.id == chosenBest!!.id) continue
+                if (item.id == chosenBest.id) continue
                 val iKey = Charts.matchKey(item.name.orEmpty()).ifBlank { normalizeName(item.name.orEmpty()) }
                 if (iKey.length < 4 || tKey.firstOrNull() != iKey.firstOrNull()) continue
                 val dist = levenshtein(tKey, iKey)
@@ -249,7 +251,10 @@ object DailyFrenchMovie {
                     tKey.length >= 10 -> 2
                     else -> 1
                 }
-                if (dist <= threshold && dist <= altDist && item.year.orEmpty() == d.year.toString()) {
+                val itemFrench = isFrenchIptv(item) || hasFrenchAudioIndicator(item)
+                if (dist <= threshold && dist <= altDist && item.year.orEmpty() == d.year.toString() &&
+                    (dist < altDist || itemFrench)
+                ) {
                     altDist = dist
                     alt = item
                 }

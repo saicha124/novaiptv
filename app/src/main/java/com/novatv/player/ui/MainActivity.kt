@@ -1134,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Films récents : l'année en cours d'abord, sans doublon de titre.
         val recentMovies = heavyRecentMovies.ifEmpty { recentVod(films) }
-        if (recentMovies.isNotEmpty()) {
+        if (recentMovies.size >= MIN_RAIL_CARDS) {
             sections.add(
                 HomeSection(
                     eyebrow = getString(R.string.home_eyebrow_movies),
@@ -1165,7 +1165,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Séries récentes : uniquement les séries en français, comme pour les films.
         val recentSeries = heavyRecentSeries.ifEmpty { recentVod(frenchFilms(series)) }
-        if (recentSeries.isNotEmpty()) {
+        if (recentSeries.size >= MIN_RAIL_CARDS) {
             sections.add(
                 HomeSection(
                     eyebrow = getString(R.string.home_eyebrow_series),
@@ -2912,18 +2912,14 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     topRanked(seriesPool)
                 }
-                val recentMovies = if (tmdbRecentMovieTitles.isNotEmpty()) {
-                    Charts.ranked(filmPool, tmdbRecentMovieTitles, 20)
-                        .ifEmpty { recentVod(filmPool) }
-                } else {
-                    recentVod(filmPool)
-                }
-                val recentSeries = if (tmdbRecentSeriesTitles.isNotEmpty()) {
-                    Charts.ranked(seriesPool, tmdbRecentSeriesTitles, 20)
-                        .ifEmpty { recentVod(seriesPool) }
-                } else {
-                    recentVod(seriesPool)
-                }
+                val rankedRecentMovies = if (tmdbRecentMovieTitles.isNotEmpty())
+                    Charts.ranked(filmPool, tmdbRecentMovieTitles, 20) else emptyList()
+                val recentMovies = if (rankedRecentMovies.size >= MIN_RAIL_CARDS)
+                    rankedRecentMovies else recentVod(filmPool)
+                val rankedRecentSeries = if (tmdbRecentSeriesTitles.isNotEmpty())
+                    Charts.ranked(seriesPool, tmdbRecentSeriesTitles, 20) else emptyList()
+                val recentSeries = if (rankedRecentSeries.size >= MIN_RAIL_CARDS)
+                    rankedRecentSeries else recentVod(seriesPool)
                 HeavyRails(
                     topMovies = topMovies,
                     topSeries = topSeries,
