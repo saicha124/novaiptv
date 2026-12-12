@@ -1898,23 +1898,28 @@ class MainActivity : AppCompatActivity() {
      * « À l'affiche » : un seul film, choisi au démarrage, avec sa description
      * chargée depuis la fiche.
      *
-     * Priorité : le film le mieux noté qui a une affiche, puis le plus récent
-     * avec affiche, puis le premier du catalogue. À qualité égale, on évite le
-     * film du démarrage précédent pour que le bandeau change d'un lancement à
-     * l'autre.
+     * Priorité : un film marqué français, le plus récent d'abord, puis la
+     * note. À égalité, on évite le film du démarrage précédent pour que le
+     * bandeau change d'un lancement à l'autre.
      */
     private fun refreshFeatured(movies: List<VodItem>) {
         // Le bandeau suit le filtre français : un ancien film qui n'est plus
         // dans la liste française est remplacé, sinon une affiche étrangère
         // restait en tête de l'accueil.
-        if (featuredFilm != null && movies.isNotEmpty() &&
-            movies.none { it.id == featuredFilm?.id }
-        ) {
-            featuredFilm = null
-            featuredPlot = ""
+        val pool = movies.filter { it.kind.orEmpty() == VodItem.KIND_MOVIE }
+        val frenchHere = pool.any { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) }
+        if (featuredFilm != null && movies.isNotEmpty()) {
+            val gone = movies.none { it.id == featuredFilm?.id }
+            // Un film non marqué français cède sa place dès qu'un film
+            // français est disponible.
+            val notFrench = frenchHere &&
+                !FRENCH_MARK.containsMatchIn(featuredFilm?.name.orEmpty())
+            if (gone || notFrench) {
+                featuredFilm = null
+                featuredPlot = ""
+            }
         }
         if (featuredFilm == null) {
-            val pool = movies.filter { it.kind.orEmpty() == VodItem.KIND_MOVIE }
             if (pool.isEmpty()) return
             val last = repo.store.featuredFilmId
             val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
@@ -1922,9 +1927,10 @@ class MainActivity : AppCompatActivity() {
                 .filter { it.poster.orEmpty().isNotBlank() }
                 .ifEmpty { pool }
                 .sortedWith(
-                    compareByDescending<VodItem> { vodYear(it) == currentYear }
-                        .thenByDescending { ratingValue(it.rating.orEmpty()) }
+                    compareByDescending<VodItem> { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) }
+                        .thenByDescending { vodYear(it) == currentYear }
                         .thenByDescending { vodYear(it) }
+                        .thenByDescending { ratingValue(it.rating.orEmpty()) }
                 )
             val pick = ranked.firstOrNull { it.id != last } ?: ranked.first()
             featuredFilm = pick
@@ -1933,9 +1939,18 @@ class MainActivity : AppCompatActivity() {
             // même sans réseau, au lieu de laisser le bandeau muet.
             featuredPlot = repo.store.vodPlot(pick.id)
             lifecycleScope.launch {
-                val plot = runCatching { repo.vodDetails(pick).plot }.getOrDefault("")
+                // Le portail répond parfois avant que la session soit prête :
+                // le résumé revient vide au premier essai. On réessaie, et on
+                // ne remplace jamais un résumé connu par un texte vide.
+                var plot = featuredPlot
+                var attempt = 0
+                while (plot.isBlank() && attempt < 3 && !isFinishing && !isDestroyed) {
+                    if (attempt > 0) kotlinx.coroutines.delay(1_500L)
+                    plot = runCatching { repo.vodDetails(pick).plot }.getOrDefault("").trim()
+                    attempt++
+                }
                 if (isFinishing || isDestroyed) return@launch
-                featuredPlot = plot
+                if (plot.isNotBlank()) featuredPlot = plot
                 bindFeatured()
             }
         }
