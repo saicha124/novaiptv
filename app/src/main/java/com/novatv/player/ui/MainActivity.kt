@@ -1115,7 +1115,10 @@ class MainActivity : AppCompatActivity() {
             )
         }
         // « À l'affiche » est un film seul, avec sa description, en tête de liste.
-        refreshDailyFeatured(films)
+        // Le bandeau ne propose qu'un film déjà présent dans l'un des rails de
+        // l'accueil, pour rester cohérent avec ce qui est affiché.
+        val railMovieIds = linkedRailMovieIds(films)
+        refreshDailyFeatured(films, railMovieIds)
         // Chaînes en direct : rail placé juste sous le film à l'affiche.
         val tLive = System.currentTimeMillis()
         val live = liveHomeChannels()
@@ -1956,12 +1959,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
+     * Identifiants des films actuellement présents dans les rails de l'accueil
+     * (films récents, top films, genres, catégorie). Le bandeau ne choisit
+     * qu'au sein de cet ensemble, pour rester cohérent avec les rails affichés.
+     */
+    private fun linkedRailMovieIds(filmPool: List<VodItem>): Set<String> {
+        val ids = LinkedHashSet<String>()
+        val recentRail = heavyRecentMovies.ifEmpty { recentVod(filmPool) }
+        if (recentRail.size >= MIN_RAIL_CARDS) ids += recentRail.map { it.id }
+        val topRail = if (heavyTop[VodItem.KIND_MOVIE].orEmpty().size >= MIN_RAIL_CARDS)
+            heavyTop[VodItem.KIND_MOVIE].orEmpty()
+        else topRanked(filmPool.filter { it.kind == VodItem.KIND_MOVIE })
+        if (topRail.size >= MIN_RAIL_CARDS) ids += topRail.map { it.id }
+        val genres = heavyGenres
+        if (genres.isNotEmpty()) {
+            genres.values.forEach { ids += it.map { v -> v.id } }
+        } else {
+            genreRails.forEach { rail -> ids += rail.items(filmPool).map { it.id } }
+        }
+        ids += movieRail.currentMovies().map { it.id }
+        return ids
+    }
+
+    /**
      * Film du jour : sélection quotidienne TMDB + correspondance IPTV. Repli
      * sur l'ancienne sélection si TMDB ou le catalogue ne répondent pas.
      */
-    private fun refreshDailyFeatured(movies: List<VodItem>) {
+    private fun refreshDailyFeatured(movies: List<VodItem>, allowedIds: Set<String> = emptySet()) {
         lifecycleScope.launch {
-            val pool = cachedMovies.ifEmpty { movies }
+            val basePool = cachedMovies.ifEmpty { movies }
+            val pool = if (allowedIds.isNotEmpty())
+                basePool.filter { it.id in allowedIds }.ifEmpty { basePool }
+            else basePool
             val sel = runCatching {
                 DailyFrenchMovie.ensureDaily(this@MainActivity, repo, repo.httpClient(), pool)
             }.getOrNull()
@@ -1972,7 +2001,7 @@ class MainActivity : AppCompatActivity() {
                 repo.store.featuredFilmId = sel.iptvItem.id
                 bindFeatured()
             } else {
-                refreshFeatured(movies)
+                refreshFeatured(movies, allowedIds)
             }
         }
     }
@@ -1985,7 +2014,7 @@ class MainActivity : AppCompatActivity() {
      * note. À égalité, on évite le film du démarrage précédent pour que le
      * bandeau change d'un lancement à l'autre.
      */
-    private fun refreshFeatured(movies: List<VodItem>) {
+    private fun refreshFeatured(movies: List<VodItem>, allowedIds: Set<String> = emptySet()) {
         // Le catalogue complet connaît les films français ; l'aperçu du portail
         // ne montre que les premières vignettes, souvent toutes tunisiennes.
         val all = cachedMovies.ifEmpty { movies }
@@ -1994,8 +2023,11 @@ class MainActivity : AppCompatActivity() {
             bindFeatured()
             return
         }
+        // On ne garde que les films déjà présents dans les rails de l'accueil.
+        val railPool = if (allowedIds.isNotEmpty())
+            pool.filter { it.id in allowedIds }.ifEmpty { pool } else pool
         // Films en français d'abord ; tout le catalogue à défaut.
-        val candidates = frenchFilms(pool)
+        val candidates = frenchFilms(railPool)
         if (candidates.isEmpty()) {
             bindFeatured()
             return
@@ -3074,6 +3106,9 @@ class MainActivity : AppCompatActivity() {
             reload = false
             lastFailure = 0L
         }
+
+        /** Titres actuellement retenus par le rail, pour réutilisation (bandeau). */
+        fun currentMovies(): List<VodItem> = items
 
         /** Section d'accueil, ou null tant qu'aucun titre n'est disponible. */
         fun section(): HomeSection? {
