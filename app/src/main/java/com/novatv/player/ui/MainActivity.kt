@@ -308,6 +308,7 @@ class MainActivity : AppCompatActivity() {
             movieRail.maybeRotate()
             seriesRail.maybeRotate()
             maybeRefreshEvening()
+            maybeRefreshFeatured()
             preview.refresh()
             handler.postDelayed(this, 60_000L)
         }
@@ -1295,6 +1296,10 @@ class MainActivity : AppCompatActivity() {
         if (FRENCH_MARK.containsMatchIn(category)) return true
         if (lang in FRENCH_LANGS) return true
         if (lang.isNotBlank() && !lang.startsWith("fr") && !lang.contains("fran")) return false
+        // Code d'origine étranger ([TN], |DZ|…) : le titre est exclu, même s'il
+        // est écrit en lettres latines (le code dit l'origine du film).
+        val origin = originCode(item)
+        if (origin.isNotBlank() && origin != "fr" && origin in FOREIGN_CODES) return false
         // Titre en lettres latines : français (le code de pays dit l'origine,
         // pas la langue).
         if (!NON_LATIN.containsMatchIn(name)) return true
@@ -1988,11 +1993,12 @@ class MainActivity : AppCompatActivity() {
     private fun refreshDailyFeatured(movies: List<VodItem>, allowedIds: Set<String> = emptySet()) {
         lifecycleScope.launch {
             val basePool = cachedMovies.ifEmpty { movies }
-            val pool = if (allowedIds.isNotEmpty())
+            val filtered = if (allowedIds.isNotEmpty())
                 basePool.filter { it.id in allowedIds }.ifEmpty { basePool }
             else basePool
+            val pool = filtered
             val sel = runCatching {
-                DailyFrenchMovie.ensureDaily(this@MainActivity, repo, repo.httpClient(), pool)
+                DailyFrenchMovie.ensureDaily(this@MainActivity, repo, repo.httpClient(), pool, basePool)
             }.getOrNull()
             if (sel != null) {
                 featuredFilm = sel.iptvItem
@@ -2164,6 +2170,17 @@ class MainActivity : AppCompatActivity() {
     private fun maybeRefreshEvening() {
         if (!homeTab || eveningKey.isEmpty()) return
         if (eveningSlotKey() != eveningKey || System.currentTimeMillis() >= eveningEndsAt) {
+            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
+        }
+    }
+
+    /**
+     * Le film à l'affiche est choisi pour une journée : à minuit, la date
+     * change et l'affiche est renouvelée (film du jour suivant).
+     */
+    private fun maybeRefreshFeatured() {
+        if (!homeTab) return
+        if (DailyFrenchMovie.storedDate(this) != DailyFrenchMovie.today()) {
             lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
         }
     }
@@ -2912,6 +2929,9 @@ class MainActivity : AppCompatActivity() {
             val imdbMovieTitles = withContext(Dispatchers.IO) {
                 runCatching { repo.imdbMoviemeterCached(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
             }
+            val imdbSeriesTitles = withContext(Dispatchers.IO) {
+                runCatching { repo.imdbMoviemeterCached(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+            }
             val tmdbSeriesTitles = withContext(Dispatchers.IO) {
                 runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
             }
@@ -2951,8 +2971,9 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     topRanked(filmPool)
                 }
-                val topSeries = if (tmdbSeriesTitles.isNotEmpty()) {
-                    Charts.ranked(topSeriesPool, tmdbSeriesTitles, TOP_LIMIT)
+                val seriesChartTitles = if (imdbSeriesTitles.isNotEmpty()) imdbSeriesTitles else tmdbSeriesTitles
+                val topSeries = if (seriesChartTitles.isNotEmpty()) {
+                    Charts.ranked(topSeriesPool, seriesChartTitles, TOP_LIMIT)
                         .ifEmpty { topRanked(seriesPool) }
                 } else {
                     topRanked(seriesPool)

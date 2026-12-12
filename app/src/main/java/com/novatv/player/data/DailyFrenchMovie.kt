@@ -47,6 +47,9 @@ object DailyFrenchMovie {
         )
     }
 
+    fun storedDate(context: Context): String =
+        prefs(context).getString(KEY_DATE, "").orEmpty()
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -60,7 +63,8 @@ object DailyFrenchMovie {
         context: Context,
         repo: Repo,
         client: OkHttpClient,
-        pool: List<VodItem>
+        pool: List<VodItem>,
+        fallbackPool: List<VodItem> = emptyList()
     ): DailySelection? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val p = prefs(context)
         val now = today()
@@ -68,6 +72,7 @@ object DailyFrenchMovie {
         if (p.getString(KEY_DATE, "").orEmpty() == now) {
             val iptvId = p.getString(KEY_IPTV, "").orEmpty()
             val item = pool.firstOrNull { it.id == iptvId }
+                ?: fallbackPool.firstOrNull { it.id == iptvId }
             if (item != null) {
                 return@withContext DailySelection(
                     tmdbId = p.getInt(KEY_TMDB, 0),
@@ -270,6 +275,8 @@ object DailyFrenchMovie {
         "[\\u0590-\\u05FF\\u0600-\\u06FF\\u0750-\\u077F\\u0400-\\u04FF" +
             "\\u0900-\\u097F\\u0E00-\\u0E7F\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7AF]"
     )
+    private val ORIGIN_TAG = Regex("(?i)[\\[(|]([a-z]{2})[\\])|]")
+    private val FRENCH_ORIGIN_CODES = setOf("fr", "be", "ch", "ca", "lu", "mc")
 
     /**
      * Un titre du portail est considéré français selon la règle du projet :
@@ -280,6 +287,10 @@ object DailyFrenchMovie {
         val lang = item.language.orEmpty().trim().lowercase()
         if (lang in FRENCH_LANGS || lang.startsWith("fr")) return true
         if (lang.isNotBlank()) return false
+        // Code d'origine étranger : titre exclu, même en lettres latines.
+        val origin = ORIGIN_TAG.find(item.name.orEmpty())?.groupValues?.getOrNull(1)?.lowercase()
+            ?: ORIGIN_TAG.find(item.category.orEmpty())?.groupValues?.getOrNull(1)?.lowercase()
+        if (origin != null && origin !in FRENCH_ORIGIN_CODES) return false
         return !NON_LATIN.containsMatchIn(item.name.orEmpty())
     }
 
