@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.191</h1>
-     <p class="lead">versionCode 289, minSdk 21, cible Android 14. 2.13.191 : les rails et le bandeau de l'accueil ne gardent que les films français, d'après l'origine affichée par le portail.</p>
-         <a class="dl" href="/NovaTV-2.13.191.apk" download>⬇ Télécharger l'APK (7,2 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.191.apk</span><span>7 335 702 octets</span></div>
+        <h1>NovaTV 2.13.192</h1>
+     <p class="lead">versionCode 290, minSdk 21, cible Android 14. 2.13.192 : le bandeau « À l'affiche » revient, et l'accueil écarte seulement les titres écrits en arabe.</p>
+         <a class="dl" href="/NovaTV-2.13.192.apk" download>⬇ Télécharger l'APK (7,2 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.192.apk</span><span>7 335 450 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,8 +74,14 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.191.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.192.apk</code></li>
 
+  <h2>Nouveautés 2.13.192</h2>
+  <ul>
+    <li><strong>Bandeau « À l'affiche » de retour.</strong> Le code de pays du portail (« |TN| », « [DZ] »…) ne sert plus à écarter un film : il dit l'origine du film, pas sa langue. Un film tunisien au titre français reste donc affiché.</li>
+    <li><strong>Titres arabes écartés.</strong> Un titre écrit en arabe, en cyrillique ou en chinois, sans marque française, ne passe plus dans les rails ni dans le bandeau.</li>
+    <li><strong>Accueil jamais vide.</strong> Si aucun titre n'est en français, tout le catalogue reste affiché.</li>
+  </ul>
   <h2>Nouveautés 2.13.191</h2>
   <ul>
     <li><strong>Rails et affiche en français seulement.</strong> L'accueil lit l'origine que le portail affiche dans le titre (« [TN] », « |DZ| », « [MA] »…) et la langue du titre. Un film marqué d'un autre pays, écrit en arabe ou en cyrillique, ou annoncé dans une autre langue est écarté des rails, du Top et du bandeau « À l'affiche ». Les titres sans aucune indication restent affichés, pour ne pas vider un portail muet.</li>

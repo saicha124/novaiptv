@@ -1239,18 +1239,12 @@ class MainActivity : AppCompatActivity() {
         return code in FOREIGN_CODES || NON_LATIN.containsMatchIn(name)
     }
 
-    /** Le portail dit quelque chose sur la langue ou l'origine de ce titre. */
-    private fun hasOriginInfo(item: VodItem): Boolean =
-        item.language.orEmpty().isNotBlank() ||
-            originCode(item).isNotBlank() ||
-            NON_LATIN.containsMatchIn(item.name.orEmpty())
-
     /**
-     * Film en français. Le portail indique souvent l'origine dans le titre
-     * (« [TN] », « |FR| ») ou dans la langue du titre. Un titre marqué d'un
-     * autre pays, écrit en arabe, en cyrillique ou en chinois est donc écarté.
-     * Sans aucune indication, le titre est gardé : on ne devine pas à la place
-     * du portail.
+     * Film en français. Le portail écrit les titres non français en arabe, en
+     * cyrillique ou en chinois : ces titres sont écartés, sauf s'ils portent
+     * une marque française (VF, VOSTFR, FR…). Un titre écrit en lettres
+     * latines garde sa place, même si le portail y ajoute un code de pays
+     * (« |TN| ») : ce code dit l'origine du film, pas sa langue.
      */
     private fun isFrench(item: VodItem): Boolean {
         val name = item.name.orEmpty()
@@ -1258,22 +1252,17 @@ class MainActivity : AppCompatActivity() {
         if (FRENCH_MARK.containsMatchIn(name)) return true
         if (FRENCH_MARK.containsMatchIn(item.category.orEmpty())) return true
         if (lang in FRENCH_LANGS) return true
-        val code = originCode(item)
-        if (code in FOREIGN_CODES) return false
         if (lang.isNotBlank() && !lang.startsWith("fr") && !lang.contains("fran")) return false
         return !NON_LATIN.containsMatchIn(name)
     }
 
     /**
-     * Films en français pour les rails et le bandeau de l'accueil. Un portail
-     * qui ne donne aucune indication de langue garde tout son catalogue ; dès
-     * qu'il en donne, seuls les titres français (et ceux d'origine inconnue)
-     * restent.
+     * Films en français pour les rails et le bandeau de l'accueil. Si aucun
+     * titre n'est en français, tout le catalogue est gardé : un accueil vide
+     * n'apprend rien à l'utilisateur.
      */
-    private fun frenchFilms(items: List<VodItem>): List<VodItem> {
-        val french = items.filter { isFrench(it) }
-        return if (french.isEmpty() && items.none { hasOriginInfo(it) }) items else french
-    }
+    private fun frenchFilms(items: List<VodItem>): List<VodItem> =
+        items.filter { isFrench(it) }.ifEmpty { items }
 
     /** Chaînes françaises ; si aucune n'est marquée, on garde tout le catalogue. */
     private fun frenchChannels(items: List<Channel>): List<Channel> =

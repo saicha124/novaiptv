@@ -1,8 +1,8 @@
 {
-  "versionCode": 289,
-  "versionName": "2.13.191",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.191.apk",
-  "changelog": "2.13.191 : les rails et le bandeau « À l'affiche » de l'accueil ne gardent que les films français. Un titre marqué d'un autre pays ([TN], |DZ|, [MA]…), écrit en arabe ou en cyrillique, ou dont la langue n'est pas le français, est écarté ; les titres sans indication restent affichés.",
-  "sha256": "23514439d1f98c63923cf7d0b88ba065c112af8d4aafa80a4b1e244ea4605807",
-  "size": 7335702
+  "versionCode": 290,
+  "versionName": "2.13.192",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.192.apk",
+  "changelog": "2.13.192 : le bandeau « À l'affiche » revient. Le code de pays du portail ([TN], |DZ|…) ne sert plus à exclure un film : il indique l'origine, pas la langue. Les titres écrits en arabe ou en cyrillique sont toujours écartés, et l'accueil garde tout le catalogue si aucun titre français n'existe.",
+  "sha256": "7cb73af83b3b367622634663c8ce97226b906681530066cfa482f2dd3bf4e7da",
+  "size": 7335450
 }
