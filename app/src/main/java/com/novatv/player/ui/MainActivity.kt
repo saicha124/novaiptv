@@ -1265,8 +1265,7 @@ class MainActivity : AppCompatActivity() {
     /**
      * Un film est français si son titre ou sa catégorie porte une marque
      * française (VF, FR…), si sa langue est le français, ou si son titre est
-     * en lettres latines avec une origine qui n'est pas tunisienne, algérienne
-     * ou marocaine (le code de pays dit l'origine, pas la langue).
+     * en lettres latines (le code de pays dit l'origine, pas la langue).
      * Les titres en écriture non latine (arabe…) ne sont pas français, sauf
      * marque ou langue française explicite.
      */
@@ -1278,10 +1277,8 @@ class MainActivity : AppCompatActivity() {
         if (FRENCH_MARK.containsMatchIn(category)) return true
         if (lang in FRENCH_LANGS) return true
         if (lang.isNotBlank() && !lang.startsWith("fr") && !lang.contains("fran")) return false
-        // Origine tunisienne, algérienne ou marocaine : pas français.
-        val origin = originCode(item)
-        if (origin == "tn" || origin == "dz" || origin == "ma") return false
-        // Titre en lettres latines : français.
+        // Titre en lettres latines : français (le code de pays dit l'origine,
+        // pas la langue).
         if (!NON_LATIN.containsMatchIn(name)) return true
         // Titre en écriture non latine : pas français.
         return false
