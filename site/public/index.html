@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-        <h1>NovaTV 2.13.195</h1>
-     <p class="lead">versionCode 293, minSdk 21, cible Android 14. 2.13.195 : description des films même quand le portail n'en donne aucune, et bandeau « À l'affiche » toujours sur un film français.</p>
-         <a class="dl" href="/NovaTV-2.13.195.apk" download>⬇ Télécharger l'APK (7,2 Mo)</a>
-       <div class="meta"><span>NovaTV-2.13.195.apk</span><span>7 339 003 octets</span></div>
+        <h1>NovaTV 2.13.196</h1>
+     <p class="lead">versionCode 294, minSdk 21, cible Android 14. 2.13.196 : le synopsis vient d'abord d'IMDb, puis de Wikipédia quand IMDb ne trouve pas le film.</p>
+         <a class="dl" href="/NovaTV-2.13.196.apk" download>⬇ Télécharger l'APK (7,2 Mo)</a>
+       <div class="meta"><span>NovaTV-2.13.196.apk</span><span>7 340 744 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,13 +74,13 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.195.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.196.apk</code></li>
 
-  <h2>Nouveautés 2.13.195</h2>
+  <h2>Nouveautés 2.13.196</h2>
   <ul>
-    <li><strong>Description de secours.</strong> Quand le portail n'envoie aucun résumé pour un film, NovaTV lit le synopsis sur Wikipédia en français et le garde sur l'appareil : la fiche et le bandeau affichent enfin un texte.</li>
-    <li><strong>Bandeau vraiment français.</strong> Un film choisi faute de titre français dans l'aperçu du portail est remplacé dès que le catalogue complet arrive. Le bandeau ne garde plus un titre non français.</li>
-    <li><strong>Description du bandeau retentée.</strong> Le bandeau redemande la description tant qu'elle manque, puis passe au film suivant s'il n'y en a pas, sans relancer le réseau en boucle.</li>
+    <li><strong>IMDb en premier.</strong> Quand le portail n'envoie aucun résumé, NovaTV cherche le film sur IMDb, sans clé ni compte, et lit son synopsis. Le catalogue IMDb est bien plus large que Wikipédia pour les films récents et les séries.</li>
+    <li><strong>Wikipédia en secours.</strong> Si IMDb ne trouve pas le film, ou si sa page refuse la lecture, le synopsis vient de Wikipédia en français, comme avant. Rien n'est inventé : sans correspondance de titre, aucune description n'est affichée.</li>
+    <li><strong>Fiche rapide.</strong> La recherche de résumé abandonne au bout de douze secondes pour passer à la source suivante : une fiche ne reste plus bloquée quand un site ne répond pas.</li>
   </ul>
   <h2>Nouveautés 2.13.194</h2>
   <ul>

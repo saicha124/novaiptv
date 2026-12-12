@@ -1,8 +1,8 @@
 {
-  "versionCode": 293,
-  "versionName": "2.13.195",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.195.apk",
-  "changelog": "2.13.195 : description des films même quand le portail n'en donne aucune (synopsis lu sur Wikipédia en français et gardé sur l'appareil). Le bandeau « À l'affiche » remplace un film non français choisi faute de mieux dès que le catalogue complet arrive, et redemande la description tant qu'elle manque.",
-  "sha256": "14ac53569daebffe5ff2967a1f6769082bfb2f0a9f153d09243ab3078f82afba",
-  "size": 7339003
+  "versionCode": 294,
+  "versionName": "2.13.196",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.196.apk",
+  "changelog": "2.13.196 : le synopsis d'un film vient d'abord d'IMDb (recherche publique, sans clé), puis de Wikipédia en français quand IMDb ne trouve pas le film ou refuse la page. Chaque tentative est coupée au bout de douze secondes.",
+  "sha256": "7144b2087d644a0ffeb89a8b72d4a5d67f51b919433704f81f2f1a914be56314",
+  "size": 7340744
 }

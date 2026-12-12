@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.novatv.player.util.normalizeName
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -11,7 +12,12 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Beaucoup de portails remplissent la fiche d'un film sans le champ
  * description (ou y écrivent « N/A ») : la fiche et le bandeau restaient alors
- * muets. Le résumé est lu sur Wikipédia en français, sans clé ni compte.
+ * muets. Le résumé est lu sans clé ni compte, dans cet ordre :
+ *
+ * 1. IMDb (recherche publique puis page « plotsummary ») : le catalogue le
+ *    plus large, y compris les films récents et les séries ;
+ * 2. Wikipédia en français, pour les films absents d'IMDb ou quand IMDb ne
+ *    répond pas (défi anti-robot, réseau coupé).
  *
  * Rien n'est inventé : sans correspondance de titre crédible, la fonction
  * rend une chaîne vide.
@@ -24,8 +30,48 @@ object Synopsis {
 
     private const val API = "https://fr.wikipedia.org/w/api.php"
 
+    /** Recherche publique d'IMDb : titre, année, identifiant `tt…`, sans clé. */
+    private const val SUGGEST = "https://v2.sg.media-imdb.com/suggestion/x/"
+    private const val TITLE_PAGE = "https://www.imdb.com/title/"
+
+    /** Résumé dans la page « plotsummary » d'IMDb (JSON intégré). */
+    private val IMDB_PLOT = Regex(
+        "\"plotText\"\\s*:\\s*\\{\\s*\"plainText\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""
+    )
+    /** Repli : la description du bloc JSON-LD de la page du film. */
+    private val IMDB_DESCRIPTION = Regex(
+        "\"description\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""
+    )
+    /** Défi anti-robot d'IMDb (Amazon WAF) : la page ne contient aucun film. */
+    private val IMDB_CHALLENGE = Regex("awsWafCookieDomainList|gokuProps")
+    private val ESCAPED = Regex("\\\\u([0-9a-fA-F]{4})|\\\\(.)")
+    private val HTML_TAG = Regex("<[^>]*>")
+
     /** Résultats déjà obtenus, y compris les échecs (valeur vide). */
     private val memory = ConcurrentHashMap<String, String>()
+
+    /**
+     * Le client du catalogue attend jusqu'à trois minutes un portail lent : trop
+     * long pour une simple recherche de résumé, qui doit rendre la main vite
+     * quand IMDb est bloqué et passer à Wikipédia. Pool et DNS sont partagés.
+     */
+    @Volatile
+    private var quickClient: OkHttpClient? = null
+
+    @Volatile
+    private var quickOwner: OkHttpClient? = null
+
+    private fun quick(client: OkHttpClient): OkHttpClient {
+        val cached = quickClient
+        if (cached != null && quickOwner === client) return cached
+        val built = client.newBuilder()
+            .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        quickOwner = client
+        quickClient = built
+        return built
+    }
 
     /** Code d'origine du portail : [TN], |FR|, (DZ). */
     private val ORIGIN = Regex("(?i)[\\[(|]([a-z]{2,3})[\\])|]")
@@ -68,11 +114,93 @@ object Synopsis {
             memory[key] = ""
             return ""
         }
-        val page = runCatching { pageFor(client, title, year) }.getOrNull()
-        val plot = page?.let { runCatching { plotOf(client, it) }.getOrNull() }.orEmpty()
+        // IMDb d'abord ; Wikipédia prend le relais quand IMDb ne donne rien.
+        val net = quick(client)
+        var plot = runCatching { imdbPlot(net, title, year) }.getOrNull().orEmpty()
+        if (plot.isBlank()) {
+            val page = runCatching { pageFor(net, title, year) }.getOrNull()
+            plot = page?.let { runCatching { plotOf(net, it) }.getOrNull() }.orEmpty()
+        }
         if (memory.size > 400) memory.clear()
         memory[key] = plot
         return plot
+    }
+
+    /**
+     * Résumé lu sur IMDb : recherche du titre exact, puis page « plotsummary ».
+     * Une chaîne vide signifie « IMDb n'a rien donné », et Wikipédia est alors
+     * interrogé par [fetch].
+     */
+    private fun imdbPlot(client: OkHttpClient, title: String, year: Int): String {
+        val id = imdbId(client, title, year) ?: return ""
+        val html = get(client, "$TITLE_PAGE$id/plotsummary/")
+        // Défi anti-robot : aucun résumé à lire sur cette réponse.
+        if (html.length < 2000 || IMDB_CHALLENGE.containsMatchIn(html)) return ""
+        return plotFromImdb(html).ifEmpty {
+            runCatching { plotFromImdb(get(client, "$TITLE_PAGE$id/")) }.getOrDefault("")
+        }
+    }
+
+    /** Identifiant IMDb du film le plus proche du titre, ou null. */
+    private fun imdbId(client: OkHttpClient, title: String, year: Int): String? {
+        val query = if (year > 0) "$title $year" else title
+        val url = SUGGEST + java.net.URLEncoder.encode(query, "UTF-8")
+        val json = JsonParser.parseString(get(client, url)).asJsonObject
+        val results = json.getAsJsonArray("d") ?: return null
+        val target = normalizeName(title)
+        var best: String? = null
+        var bestScore = 0
+        for (element in results) {
+            if (!element.isJsonObject) continue
+            val entry = element.asJsonObject
+            val id = runCatching { entry.get("id").asString }.getOrNull().orEmpty()
+            val label = runCatching { entry.get("l").asString }.getOrNull().orEmpty()
+            if (!id.startsWith("tt") || label.isBlank()) continue
+            val base = normalizeName(label)
+            var score = when {
+                base == target -> 100
+                target.length >= 4 && (base.startsWith(target) || target.startsWith(base)) -> 60
+                else -> 0
+            }
+            // Une personne ou une société ne porte pas le résumé du film.
+            val isTitle = runCatching { entry.get("q").asString }.getOrNull()
+                ?.lowercase(Locale.ROOT)
+                ?.let { it.contains("feature") || it.contains("tv") || it.contains("video") }
+                ?: false
+            if (!isTitle) score = 0
+            val found = runCatching { entry.get("y").asInt }.getOrNull() ?: 0
+            if (year > 0 && found == year) score += 5
+            if (score > bestScore) {
+                bestScore = score
+                best = id
+            }
+        }
+        return if (bestScore >= 60) best else null
+    }
+
+    /** Texte de la page IMDb : résumé intégré, sinon description JSON-LD. */
+    private fun plotFromImdb(html: String): String {
+        val match = IMDB_PLOT.find(html) ?: IMDB_DESCRIPTION.find(html) ?: return ""
+        if (match.groupValues.size < 2) return ""
+        val text = unescape(match.groupValues[1]).trim()
+        if (text.length < 40) return ""
+        return shorten(text, 700)
+    }
+
+    /** Décode les séquences d'un texte JSON et retire les balises HTML. */
+    private fun unescape(raw: String): String {
+        val decoded = ESCAPED.replace(raw) { found ->
+            val hex = found.groupValues[1]
+            if (hex.length == 4) {
+                runCatching { hex.toInt(16).toChar().toString() }.getOrDefault(" ")
+            } else {
+                when (found.groupValues[2]) {
+                    "n", "r", "t" -> " "
+                    else -> found.groupValues[2]
+                }
+            }
+        }
+        return HTML_TAG.replace(decoded, " ").replace(Regex("\\s+"), " ").trim()
     }
 
     /** Page Wikipédia la plus proche du titre, ou null. */
