@@ -1191,23 +1191,46 @@ class Repo(context: Context) {
                     store.setVodPlot(item.id, details.plot)
                     details
                 } else {
-                    // Le portail n'envoie aucun résumé : le lire sur IMDb, puis
-                    // sur Wikipédia, sinon la fiche et le bandeau restent muets.
+                    // Le portail n'envoie aucun résumé : TMDB d'abord (via le
+                    // worker, clé côté serveur), puis IMDb, puis Wikipédia.
                     val year = Regex("(?:19|20)\\d{2}")
                         .find(item.year.orEmpty())
                         ?.value
                         ?.toIntOrNull()
                         ?: 0
-                    val found = runCatching {
-                        Synopsis.resolve(http, item.name.orEmpty(), year)
-                    }.getOrDefault(Synopsis.Text())
-                    if (found.text.isBlank()) details
-                    else {
-                        // Description gardée sur l'appareil, avec son origine :
-                        // le bandeau et la fiche la montrent encore quand le
-                        // réseau est coupé, et disent d'où vient le texte.
-                        store.setVodPlot(item.id, found.text, found.label)
-                        details.copy(plot = found.text, plotSource = found.label)
+                    val isSeries = item.kind == VodItem.KIND_SERIES ||
+                        (item.category.orEmpty().lowercase().contains("série") ||
+                            item.category.orEmpty().lowercase().contains("series"))
+                    val remote = runCatching {
+                        Synopsis.fetchRemote(http, item.name.orEmpty(), year, isSeries)
+                    }.getOrNull()
+                    if (remote != null && remote.hasPlot) {
+                        store.setVodPlot(item.id, remote.plot, remote.source)
+                        // Compléter seulement ce qui manque : ne pas écraser les
+                        // bonnes données du portail.
+                        details.copy(
+                            plot = remote.plot,
+                            plotSource = remote.source,
+                            genre = details.genre.ifBlank { remote.genres.joinToString(", ") },
+                            released = details.released.ifBlank { if (remote.year > 0) remote.year.toString() else "" },
+                            duration = details.duration.ifBlank { remote.duration },
+                            rating = details.rating.ifBlank { remote.rating },
+                            backdrop = details.backdrop.ifBlank { remote.backdrop },
+                            cast = details.cast.ifBlank { remote.cast.joinToString(", ") },
+                            director = details.director.ifBlank { remote.director }
+                        )
+                    } else {
+                        val found = runCatching {
+                            Synopsis.resolve(http, item.name.orEmpty(), year)
+                        }.getOrDefault(Synopsis.Text())
+                        if (found.text.isBlank()) details
+                        else {
+                            // Description gardée sur l'appareil, avec son origine :
+                            // le bandeau et la fiche la montrent encore quand le
+                            // réseau est coupé, et disent d'où vient le texte.
+                            store.setVodPlot(item.id, found.text, found.label)
+                            details.copy(plot = found.text, plotSource = found.label)
+                        }
                     }
                 }
             }

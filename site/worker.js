@@ -1,6 +1,12 @@
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    // Point d'entrée pour les synopsis TMDB (clé côté serveur uniquement).
+    if (url.pathname === "/synopsis" || url.pathname === "/api/synopsis") {
+      return handleSynopsis(url, env);
+    }
+
     if (url.pathname.endsWith(".apk") || url.pathname.endsWith(".zip")) {
       const asset = await env.ASSETS.fetch(request);
       const headers = new Headers(asset.headers);
@@ -18,3 +24,163 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
+const TMDB_IMG = "https://image.tmdb.org/t/p/";
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+}
+
+function cleanTitle(t) {
+  return String(t || "")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\b(4K|UHD|FHD|HD|HEVC|H265|H\.265)\b/gi, " ")
+    .replace(/\b(19|20)\d{2}\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function handleSynopsis(url, env) {
+  const key = env.TMDB_API_KEY;
+  const title = (url.searchParams.get("title") || "").trim();
+  const year = parseInt(url.searchParams.get("year") || "0", 10) || 0;
+  const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
+
+  if (!title) return json({ error: "missing_title" }, 400);
+  if (!key) return json({ error: "no_key" }, 503);
+
+  const cleaned = cleanTitle(title);
+  if (cleaned.length < 2) return json({ error: "bad_title" }, 400);
+
+  const endpoint = type === "tv" ? "tv" : "movie";
+  const yearParam = type === "tv" ? "first_air_date_year" : "year";
+
+  // 1. Recherche TMDB.
+  let searchUrl = `https://api.themoviedb.org/3/search/${endpoint}?api_key=${encodeURIComponent(
+    key
+  )}&query=${encodeURIComponent(cleaned)}&language=fr-FR`;
+  if (year) searchUrl += `&${yearParam}=${year}`;
+
+  let searchRes;
+  try {
+    searchRes = await fetch(searchUrl);
+  } catch (e) {
+    return json({ error: "network" }, 502);
+  }
+  if (!searchRes.ok) return json({ error: "search_failed" }, 502);
+  const searchData = await searchRes.json();
+  const results = Array.isArray(searchData.results) ? searchData.results : [];
+  if (results.length === 0) return json({ error: "not_found" }, 404);
+
+  // Choisir le résultat le plus sûr : même année si possible, titre proche.
+  let pick = results[0];
+  if (year) {
+    const sameYear = results.find((r) => {
+      const d = type === "tv" ? r.first_air_date : r.release_date;
+      return d && parseInt(d.slice(0, 4), 10) === year;
+    });
+    if (sameYear) pick = sameYear;
+  }
+  const resultTitle = (type === "tv" ? pick.name : pick.title) || "";
+  const resultTitleLc = resultTitle.toLowerCase();
+  const cleanedLc = cleaned.toLowerCase();
+  // Refuser une correspondance trop lâche quand l'année ne colle pas.
+  const resultYear = parseInt(
+    ((type === "tv" ? pick.first_air_date : pick.release_date) || "").slice(0, 4),
+    10
+  );
+  const titleMatches =
+    resultTitleLc === cleanedLc || resultTitleLc.includes(cleanedLc) || cleanedLc.includes(resultTitleLc);
+  if (year && resultYear && Math.abs(resultYear - year) > 1 && !titleMatches) {
+    return json({ error: "not_found" }, 404);
+  }
+
+  const id = pick.id;
+  if (!id) return json({ error: "not_found" }, 404);
+
+  // 2. Détails + crédits en français.
+  const detailUrl = `https://api.themoviedb.org/3/${endpoint}/${id}?api_key=${encodeURIComponent(
+    key
+  )}&language=fr-FR&append_to_response=credits`;
+  let detailRes;
+  try {
+    detailRes = await fetch(detailUrl);
+  } catch (e) {
+    return json({ error: "network" }, 502);
+  }
+  if (!detailRes.ok) return json({ error: "details_failed" }, 502);
+  const d = await detailRes.json();
+
+  let overview = (d.overview || "").trim();
+  let french = true;
+  // Dernier recours : anglais, annoncé comme tel.
+  if (!overview) {
+    const enUrl = `https://api.themoviedb.org/3/${endpoint}/${id}?api_key=${encodeURIComponent(
+      key
+    )}&language=en-US&append_to_response=credits`;
+    try {
+      const enRes = await fetch(enUrl);
+      if (enRes.ok) {
+        const enD = await enRes.json();
+        overview = (enD.overview || "").trim();
+        french = false;
+        if (enD.credits) d.credits = enD.credits;
+      }
+    } catch (e) {}
+  }
+  if (!overview) return json({ error: "no_plot" }, 404);
+
+  // Métadonnées.
+  const titleOut = (type === "tv" ? d.name : d.title) || resultTitle;
+  const originalTitle = (type === "tv" ? d.original_name : d.original_title) || "";
+  const dateStr = (type === "tv" ? d.first_air_date : d.release_date) || "";
+  const yearOut = parseInt(dateStr.slice(0, 4), 10) || year || 0;
+  const genres = Array.isArray(d.genres) ? d.genres.map((g) => g.name).filter(Boolean) : [];
+  const duration =
+    type === "tv"
+      ? (d.number_of_seasons ? `${d.number_of_seasons} saison(s)` : "")
+      : d.runtime
+      ? `${d.runtime} min`
+      : "";
+  const rating = typeof d.vote_average === "number" ? d.vote_average.toFixed(1) : "";
+  const poster = d.poster_path ? `${TMDB_IMG}w500${d.poster_path}` : "";
+  const backdrop = d.backdrop_path ? `${TMDB_IMG}w1280${d.backdrop_path}` : "";
+
+  let cast = [];
+  let director = "";
+  if (d.credits) {
+    if (Array.isArray(d.credits.cast)) {
+      cast = d.credits.cast.slice(0, 8).map((c) => c.name).filter(Boolean);
+    }
+    if (Array.isArray(d.credits.crew)) {
+      const dir = d.credits.crew.find(
+        (c) => c.job === "Director" || c.job === "Creator" || c.department === "Directing"
+      );
+      if (dir) director = dir.name || "";
+    }
+  }
+
+  return json({
+    plot: overview,
+    source: french ? "TMDB en français" : "TMDB en anglais",
+    french,
+    title: titleOut,
+    original_title: originalTitle,
+    year: yearOut,
+    genres,
+    duration,
+    rating,
+    poster,
+    backdrop,
+    cast,
+    director,
+  });
+}

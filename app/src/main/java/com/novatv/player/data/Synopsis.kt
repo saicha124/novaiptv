@@ -24,6 +24,27 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object Synopsis {
 
+    /** Adresse du worker qui lit TMDB avec la clé côté serveur. */
+    private const val WORKER_BASE =
+        "https://novatv-telechargement-zo7mrp.freebuff.site"
+
+    /** Métadonnées récupérées depuis TMDB via le worker. */
+    data class Remote(
+        val plot: String = "",
+        val source: String = "",
+        val french: Boolean = false,
+        val poster: String = "",
+        val backdrop: String = "",
+        val genres: List<String> = emptyList(),
+        val duration: String = "",
+        val rating: String = "",
+        val cast: List<String> = emptyList(),
+        val director: String = "",
+        val year: Int = 0
+    ) {
+        val hasPlot: Boolean get() = plot.isNotBlank()
+    }
+
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -116,6 +137,53 @@ object Synopsis {
     private val SYNONYM_SECTION =
         Regex("(?im)^=+\\s*(synopsis|intrigue|résumé|resume|histoire)\\s*=+$")
     private val ANY_HEADING = Regex("(?m)^=+\\s*[^=\\n]+\\s*=+$")
+
+    /**
+     * Lit TMDB via le worker (clé côté serveur). Renvoie null si le worker ne
+     * répond pas ou n'a pas de clé : l'app retombe alors sur IMDb et
+     * Wikipédia, sans rien casser.
+     */
+    fun fetchRemote(
+        client: OkHttpClient,
+        name: String,
+        year: Int,
+        isSeries: Boolean
+    ): Remote? {
+        val title = cleanTitle(name)
+        if (title.length < 2) return null
+        val net = quick(client)
+        val type = if (isSeries) "tv" else "movie"
+        val url = buildString {
+            append(WORKER_BASE)
+            append("/synopsis?title=")
+            append(java.net.URLEncoder.encode(title, "UTF-8"))
+            if (year > 0) append("&year=").append(year)
+            append("&type=").append(type)
+        }
+        val body = runCatching { get(net, url) }.getOrNull() ?: return null
+        return runCatching {
+            val o = org.json.JSONObject(body)
+            val plot = o.optString("plot", "").trim()
+            if (plot.isBlank()) return null
+            Remote(
+                plot = plot,
+                source = o.optString("source", "TMDB").trim().ifBlank { "TMDB" },
+                french = o.optBoolean("french", true),
+                poster = o.optString("poster", "").trim(),
+                backdrop = o.optString("backdrop", "").trim(),
+                genres = o.optJSONArray("genres")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf { it.isNotBlank() } }
+                } ?: emptyList(),
+                duration = o.optString("duration", "").trim(),
+                rating = o.optString("rating", "").trim(),
+                cast = o.optJSONArray("cast")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf { it.isNotBlank() } }
+                } ?: emptyList(),
+                director = o.optString("director", "").trim(),
+                year = o.optInt("year", year)
+            )
+        }.getOrNull()
+    }
 
     fun key(name: String, year: Int): String = "$name|$year"
 
