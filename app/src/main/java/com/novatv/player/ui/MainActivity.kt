@@ -105,6 +105,25 @@ class MainActivity : AppCompatActivity() {
         const val MAX_PANE_LEVEL = 2
         /** Marqueur de langue française en mot entier : VF, VOSTFR, FRENCH, FRANÇAIS, FR. */
         val FRENCH_MARK = Regex("(?i)(?<!\\p{L})(vf|vff|vostfr|french|fran[cç]ais|fr)(?!\\p{L})")
+        /** Code d'origine du portail entre crochets, barres ou parenthèses : [TN], |FR|, (DZ). */
+        val ORIGIN_TAG = Regex("(?i)[\\[(|]([a-z]{2})[\\])|]")
+        /** Écritures non latines : un titre sans marque française vient d'ailleurs. */
+        val NON_LATIN = Regex(
+            "[\\u0590-\\u05FF\\u0600-\\u06FF\\u0750-\\u077F\\u0400-\\u04FF" +
+                "\\u0900-\\u097F\\u0E00-\\u0E7F\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7AF]"
+        )
+        /** Code d'origine qui n'est pas la France (Tunisie, Algérie, Maroc, Égypte…). */
+        val FOREIGN_CODES = setOf(
+            "tn", "dz", "ma", "eg", "sy", "lb", "jo", "iq", "sa", "ae", "kw", "qa", "bh",
+            "om", "ye", "ps", "tr", "en", "us", "uk", "gb", "es", "it", "de", "pt", "nl",
+            "be", "ch", "ru", "pl", "ro", "gr", "in", "pk", "bd", "ir", "af", "cn", "hk",
+            "tw", "jp", "kr", "th", "vn", "id", "my", "ph", "mx", "br", "cl", "co", "pe",
+            "ve", "au", "ca", "se", "no", "dk", "fi", "cz", "hu", "bg", "hr", "rs", "si",
+            "sk", "ua", "lt", "lv", "ee", "is", "ie", "za", "ng", "ke", "sn", "ci", "cm",
+            "ht", "al", "mk", "ba", "me", "by", "kz", "uz", "az", "ge", "am", "ar"
+        )
+        /** Langues françaises déjà rencontrées dans le champ langue du portail. */
+        val FRENCH_LANGS = setOf("fr", "vf", "vff", "vostfr", "french", "français", "francais")
         /** Année d'un titre : précompilée pour éviter une compilation par carte. */
         val YEAR_REGEX = Regex("(?:19|20)\\d{2}")
         /** « Sport FR (8) » → « Sport FR » : compte déjà dans l'en-tête. */
@@ -1205,18 +1224,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Film en français : marqueur VF, VOSTFR, FRENCH ou FRANÇAIS dans le titre, la catégorie ou la langue. */
-    private fun isFrench(item: VodItem): Boolean {
-        if (FRENCH_MARK.containsMatchIn(item.name.orEmpty())) return true
-        if (FRENCH_MARK.containsMatchIn(item.category.orEmpty())) return true
-        val lang = item.language.orEmpty().trim().lowercase()
-        return lang == "fr" || lang == "vf" || lang == "vff" || lang == "vostfr" ||
-            lang == "french" || lang == "français" || lang == "francais"
+    /** Code d'origine affiché par le portail (« [TN] », « |FR| »), en minuscules. */
+    private fun originCode(item: VodItem): String =
+        (ORIGIN_TAG.find(item.name.orEmpty())
+            ?: ORIGIN_TAG.find(item.category.orEmpty()))
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.lowercase()
+            .orEmpty()
+
+    /** Catégorie du portail qui annonce une autre origine que la France. */
+    private fun isForeignCategory(name: String): Boolean {
+        val code = ORIGIN_TAG.find(name)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
+        return code in FOREIGN_CODES || NON_LATIN.containsMatchIn(name)
     }
 
-    /** Films en français ; un portail qui ne marque aucune langue garde tout son catalogue. */
-    private fun frenchFilms(items: List<VodItem>): List<VodItem> =
-        items.filter { isFrench(it) }.ifEmpty { items }
+    /** Le portail dit quelque chose sur la langue ou l'origine de ce titre. */
+    private fun hasOriginInfo(item: VodItem): Boolean =
+        item.language.orEmpty().isNotBlank() ||
+            originCode(item).isNotBlank() ||
+            NON_LATIN.containsMatchIn(item.name.orEmpty())
+
+    /**
+     * Film en français. Le portail indique souvent l'origine dans le titre
+     * (« [TN] », « |FR| ») ou dans la langue du titre. Un titre marqué d'un
+     * autre pays, écrit en arabe, en cyrillique ou en chinois est donc écarté.
+     * Sans aucune indication, le titre est gardé : on ne devine pas à la place
+     * du portail.
+     */
+    private fun isFrench(item: VodItem): Boolean {
+        val name = item.name.orEmpty()
+        val lang = item.language.orEmpty().trim().lowercase()
+        if (FRENCH_MARK.containsMatchIn(name)) return true
+        if (FRENCH_MARK.containsMatchIn(item.category.orEmpty())) return true
+        if (lang in FRENCH_LANGS) return true
+        val code = originCode(item)
+        if (code in FOREIGN_CODES) return false
+        if (lang.isNotBlank() && !lang.startsWith("fr") && !lang.contains("fran")) return false
+        return !NON_LATIN.containsMatchIn(name)
+    }
+
+    /**
+     * Films en français pour les rails et le bandeau de l'accueil. Un portail
+     * qui ne donne aucune indication de langue garde tout son catalogue ; dès
+     * qu'il en donne, seuls les titres français (et ceux d'origine inconnue)
+     * restent.
+     */
+    private fun frenchFilms(items: List<VodItem>): List<VodItem> {
+        val french = items.filter { isFrench(it) }
+        return if (french.isEmpty() && items.none { hasOriginInfo(it) }) items else french
+    }
 
     /** Chaînes françaises ; si aucune n'est marquée, on garde tout le catalogue. */
     private fun frenchChannels(items: List<Channel>): List<Channel> =
@@ -1858,6 +1915,15 @@ class MainActivity : AppCompatActivity() {
      * l'autre.
      */
     private fun refreshFeatured(movies: List<VodItem>) {
+        // Le bandeau suit le filtre français : un ancien film qui n'est plus
+        // dans la liste française est remplacé, sinon une affiche étrangère
+        // restait en tête de l'accueil.
+        if (featuredFilm != null && movies.isNotEmpty() &&
+            movies.none { it.id == featuredFilm?.id }
+        ) {
+            featuredFilm = null
+            featuredPlot = ""
+        }
         if (featuredFilm == null) {
             val pool = movies.filter { it.kind.orEmpty() == VodItem.KIND_MOVIE }
             if (pool.isEmpty()) return
@@ -2587,8 +2653,7 @@ class MainActivity : AppCompatActivity() {
                 .distinctBy { it.name.orEmpty().trim().lowercase() }
             // Un portail qui ne marque aucune langue garde son catalogue,
             // sinon la rangée resterait vide.
-            val french = films.filter { isFrench(it) }
-            val scoped = if (french.isNotEmpty()) french else films
+            val scoped = films.filter { isFrench(it) }
             return scoped
                 .filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") }
                 .shuffled(java.util.Random(seed))
@@ -2872,7 +2937,11 @@ class MainActivity : AppCompatActivity() {
                             val french = known.withIndex()
                                 .filter { FRENCH_MARK.containsMatchIn(it.value.name) }
                             if (french.isNotEmpty()) french[(nextSlot % french.size).toInt()].index
-                            else (nextSlot % known.size).toInt()
+                            else known.withIndex()
+                                .filterNot { isForeignCategory(it.value.name) }
+                                .takeIf { it.isNotEmpty() }
+                                ?.let { it[(nextSlot % it.size).toInt()].index }
+                                ?: (nextSlot % known.size).toInt()
                         }
                     }
                     // Une catégorie vide ou cassée ne doit pas vider le rail : on

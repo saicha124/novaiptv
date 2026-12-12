@@ -1,8 +1,8 @@
 {
-  "versionCode": 288,
-  "versionName": "2.13.190",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.190.apk",
-  "changelog": "2.13.190 : ▲ depuis n'importe quelle vignette de l'accueil monte d'abord sur les onglets de catégories (Auto, Action, Comédie…) puis sur « Changer » ou « Toutes les chaînes » ; les descriptions de films reçues du portail restent visibles sur le bandeau et la fiche même sans réseau.",
-  "sha256": "9302b485c102391e82174a5e5f6cfc2b55069afe32bd25aa50951eedab38e344",
-  "size": 7334048
+  "versionCode": 289,
+  "versionName": "2.13.191",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.191.apk",
+  "changelog": "2.13.191 : les rails et le bandeau « À l'affiche » de l'accueil ne gardent que les films français. Un titre marqué d'un autre pays ([TN], |DZ|, [MA]…), écrit en arabe ou en cyrillique, ou dont la langue n'est pas le français, est écarté ; les titres sans indication restent affichés.",
+  "sha256": "23514439d1f98c63923cf7d0b88ba065c112af8d4aafa80a4b1e244ea4605807",
+  "size": 7335702
 }
