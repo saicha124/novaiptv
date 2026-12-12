@@ -1,8 +1,8 @@
 {
-  "versionCode": 298,
-  "versionName": "2.13.200",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.200.apk",
-  "changelog": "2.13.200 : bandeau « À l'affiche » privilégie les films explicitement marqués français (VF, FR…). Seuil d'affichage des rails abaissé à 2 films.",
-  "sha256": "26f8b6cda9b630a02c1364bbeb0cacdb5d7643487b4de2754caa430e8334b27c",
-  "size": 7349327
+  "versionCode": 299,
+  "versionName": "2.13.201",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.201.apk",
+  "changelog": "2.13.201 : le bandeau bascule sur un film explicitement français dès qu'il en existe un (un film tunisien cède la place). Rails « Nouveautés » et « Top » calculés sur tout le catalogue en cache, pas seulement l'aperçu du portail.",
+  "sha256": "2c1f165b78cf30cd5311a4c20aca43a38a27a7de968279d9d0beae7e77dda0f1",
+  "size": 7349556
 }

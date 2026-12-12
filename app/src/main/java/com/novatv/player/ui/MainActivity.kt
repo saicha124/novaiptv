@@ -1056,13 +1056,9 @@ class MainActivity : AppCompatActivity() {
         homeMovies = movies
         homeSeries = series
         val sections = ArrayList<HomeSection>()
-        // Rails et bandeau ne proposent que des films en français.
-        val films = frenchFilms(movies)
-        val recent = repo.store.vodRecent
-        // Ne garder que les titres appartenant à la source IPTV sélectionnée :
-        // un changement de source ne doit pas laisser l'ancien « Reprendre ».
-        // Calcul hors du fil principal : la lecture disque des catalogues peut
-        // être lourde sur un grand portail, et bloquerait l'accueil.
+        // Catalogue complet d'abord : le bandeau et les rails « récents »
+        // doivent montrer les films français de tout le portail, pas seulement
+        // les premières vignettes de l'aperçu (souvent tunisiennes).
         val cached = withContext(Dispatchers.IO) {
             val films = repo.cachedVod(VodItem.KIND_MOVIE)
             val series = repo.cachedVod(VodItem.KIND_SERIES)
@@ -1070,6 +1066,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (cached.first.isNotEmpty()) cachedMovies = cached.first
         if (cached.second.isNotEmpty()) cachedSeries = cached.second
+        // Rails et bandeau ne proposent que des films en français.
+        val films = frenchFilms(cached.first.ifEmpty { movies })
+        val recent = repo.store.vodRecent
         // Rails Top et genres : le calcul repart dès que le cache change.
         ensureHeavyRails()
         val knownIds = cached.third
@@ -1934,7 +1933,15 @@ class MainActivity : AppCompatActivity() {
         val candidates = french.ifEmpty { pool }
         val current = featuredFilm
         val ordered = orderFeatured(candidates)
-        if (current != null && (french.isEmpty() || french.any { it.id == current.id })) {
+        // On ne garde le film déjà affiché que s'il est explicitement marqué
+        // français (VF, FR…) ou s'il n'existe aucun film marqué français.
+        // Un film tunisien (lettre latine seulement) cède la place à un film
+        // français dès qu'il en existe un.
+        val currentMarked = current != null &&
+            FRENCH_MARK.containsMatchIn(current.name.orEmpty())
+        val anyMarked = candidates.any { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) }
+        if (current != null && (!anyMarked || currentMarked) &&
+            (french.isEmpty() || french.any { it.id == current.id })) {
             // Le film affiché est déjà français : on ne le change pas à chaque
             // republication de l'accueil. Sa description, elle, est redemandée
             // tant qu'elle manque.
@@ -2784,8 +2791,8 @@ class MainActivity : AppCompatActivity() {
      * à chaque changement de catalogue ou de quart d'heure.
      */
     private fun ensureHeavyRails() {
-        val movies = cachedMovies
-        val series = cachedSeries
+        val movies = cachedMovies.ifEmpty { homeMovies }
+        val series = cachedSeries.ifEmpty { homeSeries }
         if (movies.isEmpty() && series.isEmpty()) return
         val key = "${repo.store.activePlaylistId}|${System.currentTimeMillis() / RAIL_SLOT_MS}" +
             "|${movies.size}|${series.size}"
