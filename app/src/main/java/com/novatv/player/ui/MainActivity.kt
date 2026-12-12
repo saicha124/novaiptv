@@ -24,6 +24,7 @@ import com.novatv.player.R
 import com.novatv.player.data.Charts
 import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
+import com.novatv.player.data.DailyFrenchMovie
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityMainBinding
 import com.novatv.player.databinding.DialogSourcePickerBinding
@@ -1110,7 +1111,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         // « À l'affiche » est un film seul, avec sa description, en tête de liste.
-        refreshFeatured(films)
+        refreshDailyFeatured(films)
         // Chaînes en direct : rail placé juste sous le film à l'affiche.
         val tLive = System.currentTimeMillis()
         val live = liveHomeChannels()
@@ -1947,6 +1948,28 @@ class MainActivity : AppCompatActivity() {
             "jeunesse" in category || "animation" in category -> "Jeunesse"
             "info" in category -> "Info"
             else -> "Émission"
+        }
+    }
+
+    /**
+     * Film du jour : sélection quotidienne TMDB + correspondance IPTV. Repli
+     * sur l'ancienne sélection si TMDB ou le catalogue ne répondent pas.
+     */
+    private fun refreshDailyFeatured(movies: List<VodItem>) {
+        lifecycleScope.launch {
+            val pool = cachedMovies.ifEmpty { movies }
+            val sel = runCatching {
+                DailyFrenchMovie.ensureDaily(this@MainActivity, repo, repo.httpClient(), pool)
+            }.getOrNull()
+            if (sel != null) {
+                featuredFilm = sel.iptvItem
+                featuredPlot = sel.overview
+                featuredPlotSource = sel.source
+                repo.store.featuredFilmId = sel.iptvItem.id
+                bindFeatured()
+            } else {
+                refreshFeatured(movies)
+            }
         }
     }
 

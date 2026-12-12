@@ -10,6 +10,10 @@ export default {
     if (url.pathname === "/trending" || url.pathname === "/api/trending") {
       return handleTrending(url, env);
     }
+    // Découverte de films récents pour le film du jour.
+    if (url.pathname === "/discover" || url.pathname === "/api/discover") {
+      return handleDiscover(url, env);
+    }
 
     if (url.pathname.endsWith(".apk") || url.pathname.endsWith(".zip")) {
       const asset = await env.ASSETS.fetch(request);
@@ -40,6 +44,70 @@ function json(data, status = 200) {
       "Cache-Control": "public, max-age=3600",
     },
   });
+}
+
+function monthsAgoDate(months) {
+  const d = new Date();
+  d.setMonth(d.getMonth() - months);
+  return d.toISOString().slice(0, 10);
+}
+
+async function handleDiscover(url, env) {
+  const key = env.TMDB_API_KEY;
+  const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
+  if (!key) return json({ error: "no_key" }, 503);
+  const pages = Math.min(
+    Math.max(parseInt(url.searchParams.get("pages") || "5", 10) || 5, 1),
+    10
+  );
+  const start = monthsAgoDate(24);
+  const end = new Date().toISOString().slice(0, 10);
+  const endpoint = type === "tv" ? "tv" : "movie";
+  const dateParamGte = type === "tv" ? "first_air_date.gte" : "primary_release_date.gte";
+  const dateParamLte = type === "tv" ? "first_air_date.lte" : "primary_release_date.lte";
+  const results = [];
+  const seen = new Set();
+  for (let p = 1; p <= pages; p++) {
+    let tmdbUrl = `https://api.themoviedb.org/3/discover/${endpoint}?api_key=${encodeURIComponent(
+      key
+    )}&language=fr-FR&include_adult=false&include_video=false&sort_by=popularity.desc&vote_average.gte=6&vote_count.gte=100&${dateParamGte}=${start}&${dateParamLte}=${end}&page=${p}`;
+    if (type === "movie") tmdbUrl += `&with_release_type=2|3`;
+    let res;
+    try {
+      res = await fetch(tmdbUrl);
+    } catch (e) {
+      return json({ error: "network" }, 502);
+    }
+    if (!res.ok) return json({ error: "discover_failed" }, 502);
+    const data = await res.json();
+    const list = Array.isArray(data.results) ? data.results : [];
+    for (const r of list) {
+      const id = r.id;
+      const title = (type === "tv" ? r.name : r.title) || "";
+      const original = (type === "tv" ? r.original_name : r.original_title) || "";
+      const dateStr = (type === "tv" ? r.first_air_date : r.release_date) || "";
+      if (!title || seen.has(id)) continue;
+      seen.add(id);
+      results.push({
+        tmdbId: id,
+        title: String(title).trim(),
+        originalTitle: String(original).trim(),
+        originalLanguage: r.original_language || "",
+        overview: (r.overview || "").trim(),
+        releaseDate: String(dateStr).trim(),
+        poster: r.poster_path ? `${TMDB_IMG}w500${r.poster_path}` : "",
+        backdrop: r.backdrop_path ? `${TMDB_IMG}w1280${r.backdrop_path}` : "",
+        popularity: typeof r.popularity === "number" ? r.popularity : 0,
+        voteAverage: typeof r.vote_average === "number" ? r.vote_average : 0,
+        voteCount: typeof r.vote_count === "number" ? r.vote_count : 0,
+        genreIds: Array.isArray(r.genre_ids) ? r.genre_ids : [],
+      });
+      if (results.length >= 200) break;
+    }
+    if (results.length >= 200) break;
+    if (list.length === 0) break;
+  }
+  return json({ results });
 }
 
 async function handleTrending(url, env) {
@@ -205,12 +273,14 @@ async function handleSynopsis(url, env) {
   // Métadonnées.
   const titleOut = (type === "tv" ? d.name : d.title) || resultTitle;
   const originalTitle = (type === "tv" ? d.original_name : d.original_title) || "";
-  const dateStr = (type === "tv" ? d.first_air_date : d.release_date) || "";
-  const yearOut = parseInt(dateStr.slice(0, 4), 10) || year || 0;
+  const dateStr2 = (type === "tv" ? d.first_air_date : d.release_date) || "";
+  const yearOut = parseInt(dateStr2.slice(0, 4), 10) || year || 0;
   const genres = Array.isArray(d.genres) ? d.genres.map((g) => g.name).filter(Boolean) : [];
   const duration =
     type === "tv"
-      ? (d.number_of_seasons ? `${d.number_of_seasons} saison(s)` : "")
+      ? d.number_of_seasons
+        ? `${d.number_of_seasons} saison(s)`
+        : ""
       : d.runtime
       ? `${d.runtime} min`
       : "";

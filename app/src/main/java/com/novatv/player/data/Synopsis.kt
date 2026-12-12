@@ -45,6 +45,25 @@ object Synopsis {
         val hasPlot: Boolean get() = plot.isNotBlank()
     }
 
+    /** Film candidat renvoyé par le worker /discover (TMDB). */
+    data class DiscoverMovie(
+        val tmdbId: Int = 0,
+        val title: String = "",
+        val originalTitle: String = "",
+        val originalLanguage: String = "",
+        val overview: String = "",
+        val releaseDate: String = "",
+        val poster: String = "",
+        val backdrop: String = "",
+        val popularity: Double = 0.0,
+        val voteAverage: Double = 0.0,
+        val voteCount: Int = 0,
+        val genreIds: List<Int> = emptyList()
+    ) {
+        val year: Int get() = releaseDate.take(4).toIntOrNull() ?: 0
+        val hasPoster: Boolean get() = poster.isNotBlank()
+    }
+
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -183,6 +202,42 @@ object Synopsis {
                 year = o.optInt("year", year)
             )
         }.getOrNull()
+    }
+
+    /**
+     * Films récents pour le film du jour, via le worker /discover (TMDB).
+     */
+    fun fetchDiscover(client: OkHttpClient, pages: Int = 5): List<DiscoverMovie> {
+        val url = "$WORKER_BASE/discover?type=movie&pages=$pages"
+        val body = runCatching { get(quick(client), url) }.getOrNull() ?: return emptyList()
+        return runCatching {
+            val o = org.json.JSONObject(body)
+            val arr = o.optJSONArray("results") ?: return emptyList()
+            val out = ArrayList<DiscoverMovie>(arr.length())
+            for (i in 0 until arr.length()) {
+                val it = arr.getJSONObject(i)
+                val genres = it.optJSONArray("genreIds")
+                val genreIds = if (genres == null) emptyList<Int>()
+                else (0 until genres.length()).mapNotNull { genres.optInt(it).takeIf { v -> v > 0 } }
+                out.add(
+                    DiscoverMovie(
+                        tmdbId = it.optInt("tmdbId", 0),
+                        title = it.optString("title", "").trim(),
+                        originalTitle = it.optString("originalTitle", "").trim(),
+                        originalLanguage = it.optString("originalLanguage", "").trim(),
+                        overview = it.optString("overview", "").trim(),
+                        releaseDate = it.optString("releaseDate", "").trim(),
+                        poster = it.optString("poster", "").trim(),
+                        backdrop = it.optString("backdrop", "").trim(),
+                        popularity = it.optDouble("popularity", 0.0),
+                        voteAverage = it.optDouble("voteAverage", 0.0),
+                        voteCount = it.optInt("voteCount", 0),
+                        genreIds = genreIds
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
     }
 
     /**

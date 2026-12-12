@@ -1,8 +1,8 @@
 {
-  "versionCode": 303,
-  "versionName": "2.13.205",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.205.apk",
-  "changelog": "2.13.205 : le bandeau et les rails Top se remplissent depuis une catégorie française quand le catalogue global ne contient que des films en arabe.",
-  "sha256": "1b600ff2ffd653a0981d76aee8b364db6dc7409093fb81b505c5e55d75870105",
-  "size": 7350113
+  "versionCode": 304,
+  "versionName": "2.13.206",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.206.apk",
+  "changelog": "2.13.206 : film du jour quotidien (TMDB + correspondance IPTV + version française confirmée par métadonnées).",
+  "sha256": "e6d2af155ce7ea0d5ac643ce4bd6d7a3da37f68144a113ba857ad93d756adcf1",
+  "size": 7359243
 }
