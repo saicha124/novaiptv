@@ -74,8 +74,8 @@ class MainActivity : AppCompatActivity() {
         const val RAIL_RETRY_MS = 60 * 1000L
         /** Une rangée d'accueil montre au moins trois vignettes, sinon elle disparaît. */
         const val MIN_RAIL_CARDS = 2
-        /** Nombre de titres du « Top 100 du moment ». */
-        const val TOP_LIMIT = 100
+        /** Nombre de titres affichés dans les rails « Top film/série du moment ». */
+        const val TOP_LIMIT = 20
         /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
         const val GENRE_FILL = 20
         /** Rails de l'accueil, dans l'ordre d'affichage, pour la personnalisation. */
@@ -2932,6 +2932,12 @@ class MainActivity : AppCompatActivity() {
             val imdbSeriesTitles = withContext(Dispatchers.IO) {
                 runCatching { repo.imdbMoviemeterCached(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
             }
+            val allocineTopMovieTitles = withContext(Dispatchers.IO) {
+                runCatching { repo.topChart(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+            }
+            val allocineTopSeriesTitles = withContext(Dispatchers.IO) {
+                runCatching { repo.topChart(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+            }
             val tmdbSeriesTitles = withContext(Dispatchers.IO) {
                 runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
             }
@@ -2964,6 +2970,7 @@ class MainActivity : AppCompatActivity() {
                 val topFilmPool = if (recentFilmPool.isNotEmpty()) recentFilmPool else filmPool
                 val topSeriesPool = if (recentSeriesPool.isNotEmpty()) recentSeriesPool else seriesPool
                 val topChartTitles = if (imdbMovieTitles.isNotEmpty()) imdbMovieTitles
+                else if (allocineTopMovieTitles.isNotEmpty()) allocineTopMovieTitles
                 else tmdbMovieTitles
                 val topMovies = if (topChartTitles.isNotEmpty()) {
                     Charts.ranked(topFilmPool, topChartTitles, TOP_LIMIT)
@@ -2971,7 +2978,9 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     topRanked(filmPool)
                 }
-                val seriesChartTitles = if (imdbSeriesTitles.isNotEmpty()) imdbSeriesTitles else tmdbSeriesTitles
+                val seriesChartTitles = if (imdbSeriesTitles.isNotEmpty()) imdbSeriesTitles
+                else if (allocineTopSeriesTitles.isNotEmpty()) allocineTopSeriesTitles
+                else tmdbSeriesTitles
                 val topSeries = if (seriesChartTitles.isNotEmpty()) {
                     Charts.ranked(topSeriesPool, seriesChartTitles, TOP_LIMIT)
                         .ifEmpty { topRanked(seriesPool) }
@@ -2981,12 +2990,24 @@ class MainActivity : AppCompatActivity() {
                 val recentChartTitles = (tmdbRecentMovieTitles + allocineRecentTitles).distinct()
                 val rankedRecentMovies = if (recentChartTitles.isNotEmpty())
                     Charts.ranked(filmPool, recentChartTitles, 20) else emptyList()
-                val recentMovies = if (rankedRecentMovies.size >= MIN_RAIL_CARDS)
+                val recentMoviesBase = if (rankedRecentMovies.size >= MIN_RAIL_CARDS)
                     rankedRecentMovies else recentVod(filmPool)
+                // Les rails « récents » ne reprennent pas les titres déjà dans
+                // le rail « Top », pour ne pas afficher les mêmes séries/films.
+                val topMovieIds = topMovies.map { it.id }.toSet()
+                val recentMovies = if (recentMoviesBase.size > MIN_RAIL_CARDS) {
+                    val deduped = recentMoviesBase.filter { it.id !in topMovieIds }
+                    if (deduped.size >= MIN_RAIL_CARDS) deduped else recentMoviesBase
+                } else recentMoviesBase
                 val rankedRecentSeries = if (tmdbRecentSeriesTitles.isNotEmpty())
                     Charts.ranked(seriesPool, tmdbRecentSeriesTitles, 20) else emptyList()
-                val recentSeries = if (rankedRecentSeries.size >= MIN_RAIL_CARDS)
+                val recentSeriesBase = if (rankedRecentSeries.size >= MIN_RAIL_CARDS)
                     rankedRecentSeries else recentVod(seriesPool)
+                val topSeriesIds = topSeries.map { it.id }.toSet()
+                val recentSeries = if (recentSeriesBase.size > MIN_RAIL_CARDS) {
+                    val deduped = recentSeriesBase.filter { it.id !in topSeriesIds }
+                    if (deduped.size >= MIN_RAIL_CARDS) deduped else recentSeriesBase
+                } else recentSeriesBase
                 HeavyRails(
                     topMovies = topMovies,
                     topSeries = topSeries,

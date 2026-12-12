@@ -1,8 +1,8 @@
 {
-  "versionCode": 314,
-  "versionName": "2.13.216",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.216.apk",
-  "changelog": "2.13.216 : films tunisiens/arabes exclus des rails, top films et top séries selon IMDb (moviemeter/tvmeter), affiche stable sur une journée (changement à 00:00).",
-  "sha256": "3de4f9c1c8818f85ada752dcf34eb9f9367a21411e876874f4277553d7c6dd42",
-  "size": 7365235
+  "versionCode": 315,
+  "versionName": "2.13.217",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.217.apk",
+  "changelog": "2.13.217 : top film/top série limités à 20 titres, classements de plusieurs sites (IMDb, AlloCiné, TMDB) fusionnés avec les films disponibles, séries récentes distinctes des top séries, affiche stable sur une journée (changement à 00:00).",
+  "sha256": "cc5204eb3e86f1e6f655ce237f7bef533b3ad2bce9a443f4d148848770df7dc9",
+  "size": 7366930
 }
