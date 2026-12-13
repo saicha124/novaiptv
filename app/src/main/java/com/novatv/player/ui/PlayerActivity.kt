@@ -2361,7 +2361,13 @@ class PlayerActivity : AppCompatActivity() {
         // disque, et ExoPlayer ne joint plus le serveur directement. En cas
         // d'échec du proxy, la lecture garde l'adresse d'origine.
         if (directMode && downloaded == null && dvrLocalUrl.isBlank() && repo.store.vodCache) {
-            val popcorn = PopcornProxy.start(this, playbackUrl, resume = resume)
+            val cacheKey = if (vodId.isNotBlank()) "vod:$vodId" else playbackUrl
+            val popcorn = PopcornProxy.start(
+                this,
+                playbackUrl,
+                resume = resume,
+                cacheKey = cacheKey
+            )
             if (popcorn != null) {
                 popcornSourceUrl = playbackUrl
                 popcornFallbackDone = false

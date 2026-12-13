@@ -88,6 +88,9 @@ object PopcornProxy {
     @Volatile private var lastUpstreamAt = 0L
     /** Échecs consécutifs du téléchargement. */
     @Volatile private var downloadFailures = 0
+    /** Vrai si le serveur ignore les plages : on arrête le téléchargement pour
+     * ne pas écraser le cache déjà écrit. */
+    @Volatile private var rangeIgnored = false
     @Volatile var lastHttpStatus = 0
         private set
 
@@ -174,7 +177,8 @@ object PopcornProxy {
             context: Context,
             url: String,
             durationSec: Double = 0.0,
-            resume: Boolean = false
+            resume: Boolean = false,
+            cacheKey: String = url
         ): Session? {
         stop()
         if (url.isBlank()) return null
@@ -183,7 +187,8 @@ object PopcornProxy {
         client = app.repo.mediaClient()
         buffer.reset(0.0)
         lastHttpStatus = 0
-        VodBlockCache.pruneOtherSessions(context, url)
+        rangeIgnored = false
+        VodBlockCache.pruneOtherSessions(context, cacheKey)
         finished = false
         rangeSupported = true
         parallelBoostDisabled = false
@@ -191,7 +196,8 @@ object PopcornProxy {
         lastResetAt = 0L
         lastUpstreamAt = System.currentTimeMillis()
         downloadFailures = 0
-        val blockCache = VodBlockCache.forUrl(context, url, 0L)
+        // Clé stable : le cache survit à un nouveau lien signé (Stalker).
+        val blockCache = VodBlockCache.forUrl(context, cacheKey, 0L)
         // Reprise : on garde les blocs déjà sur le disque et on continue le
         // téléchargement là où le cache s'arrête, au lieu de tout reprendre.
         val cachedAhead = if (resume) blockCache.getAvailableBytesFrom(0L) else 0L
@@ -397,6 +403,7 @@ object PopcornProxy {
         val http = client ?: return
         var failures = 0
         while (!stopped) {
+            if (rangeIgnored) return
             val blockCache = cache ?: return
             val maxAhead = blockCache.maxCacheBytes
             // Rate-limiter Popcorn : on met le téléchargement en attente.
@@ -421,9 +428,13 @@ object PopcornProxy {
                         parallelBoostDisabled = true
                     }
                     if (response.code == 200 && downOffset > 0L) {
-                        // Le serveur ignore la plage : on repart du début.
-                        downOffset = 0L
-                        viewerOffset = 0L
+                        // Le serveur ignore la plage : on n'écrase pas le cache,
+                        // on arrête le téléchargement et on laisse le lecteur
+                        // utiliser les octets déjà sur le disque.
+                        rangeIgnored = true
+                        rangeSupported = false
+                        Log.w(TAG, "serveur ignore les plages · téléchargement arrêté, cache conservé")
+                        return@use
                     }
                     readTotal(response)
                     failures = 0

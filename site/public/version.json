@@ -1,7 +1,7 @@
 {
-  "versionCode": 332,
-  "versionName": "2.13.234",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.234.apk",
-  "changelog": "2.13.234 : reprise depuis le cache Popcorn apres coupure (pas de retelechargement depuis le debut), recharge du tampon apres coupure longue, substitution 4K vers FHD, piste audio auto DTS vers AAC, prechargement a 75 %.",
+  "versionCode": 333,
+  "versionName": "2.13.235",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.235.apk",
+  "changelog": "2.13.235 : reprise cache durcie (serveur qui ignore les plages, clé cache stable pour Stalker, coupure de 30 s).",
   "minSdk": 21
 }
