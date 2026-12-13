@@ -1,7 +1,7 @@
 {
-  "versionCode": 325,
-  "versionName": "2.13.227",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.227.apk",
-  "changelog": "2.13.227 : les genres Comédie et Drame lisent jusqu'à 8 catégories du portail (30 au total, les catégories de genre d'abord) et gardent leurs films français jusqu'à 20, sans film d'un autre genre.",
+  "versionCode": 326,
+  "versionName": "2.13.228",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.228.apk",
+  "changelog": "2.13.228 : nouvel écran « Diagnostic des rails de genre » dans les Réglages. Il liste les catégories du portail et, pour Comédie et Drame, les films lus, les films français et les films gardés.",
   "minSdk": 21
 }

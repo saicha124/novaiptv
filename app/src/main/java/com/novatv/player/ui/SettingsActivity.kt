@@ -179,6 +179,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnImageDiag.setOnClickListener {
             startActivity(ImageDiagActivity.intent(this))
         }
+        binding.btnGenreDiag.setOnClickListener {
+            startActivity(GenreDiagActivity.intent(this))
+        }
         binding.btnExportLog.setOnClickListener { exportLog() }
         binding.btnHealth.setOnClickListener { showHealth() }
         binding.btnViewLog.setOnClickListener { showJournal() }

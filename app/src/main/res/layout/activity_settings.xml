@@ -408,6 +408,12 @@
                 android:text="@string/image_diag_title" />
 
             <TextView
+                android:id="@+id/btnGenreDiag"
+                style="@style/TvButton"
+                android:layout_marginTop="10dp"
+                android:text="@string/genre_diag_title" />
+
+            <TextView
                 android:id="@+id/btnExportLog"
                 style="@style/TvButton"
                 android:layout_marginTop="10dp"

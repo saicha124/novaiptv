@@ -22,6 +22,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
 import com.novatv.player.data.Charts
+import com.novatv.player.data.FrenchFilter
+import com.novatv.player.data.GenreProbe
 import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Synopsis
@@ -385,13 +387,7 @@ class MainActivity : AppCompatActivity() {
                 "genre_action", "Action",
                 listOf("action", "guerre", "aventure", "أكشن", "اكشن", "مغامرة", "حرب")
             ),
-            GenreRail(
-                "genre_comedy", "Comédie",
-                listOf(
-                    "comédie", "comedie", "comed", "comedy", "humour", "humor",
-                    "كوميديا", "كوميدي", "كوميد", "ضحك"
-                )
-            ),
+            GenreRail("genre_comedy", "Comédie", GenreProbe.COMEDY_WORDS),
             GenreRail(
                 "genre_thriller", "Thriller",
                 listOf(
@@ -413,10 +409,7 @@ class MainActivity : AppCompatActivity() {
                     "خيال علمي"
                 )
             ),
-            GenreRail(
-                "genre_drama", "Drame",
-                listOf("drame", "drama", "dram", "dramatique", "دراما", "درامي")
-            )
+            GenreRail("genre_drama", "Drame", GenreProbe.DRAMA_WORDS)
         )
 
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -1310,15 +1303,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Code d'origine affiché par le portail (« [TN] », « |FR| »), en minuscules. */
-    private fun originCode(item: VodItem): String =
-        (ORIGIN_TAG.find(item.name.orEmpty())
-            ?: ORIGIN_TAG.find(item.category.orEmpty()))
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.lowercase()
-            .orEmpty()
-
     /** Catégorie du portail qui annonce une autre origine que la France. */
     private fun isForeignCategory(name: String): Boolean {
         val code = ORIGIN_TAG.find(name)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
@@ -1340,24 +1324,7 @@ class MainActivity : AppCompatActivity() {
      * Les titres en écriture non latine (arabe…) ne sont pas français, sauf
      * marque ou langue française explicite.
      */
-    private fun isFrench(item: VodItem): Boolean {
-        val name = item.name.orEmpty()
-        val category = item.category.orEmpty()
-        val lang = item.language.orEmpty().trim().lowercase()
-        if (FRENCH_MARK.containsMatchIn(name)) return true
-        if (FRENCH_MARK.containsMatchIn(category)) return true
-        if (lang in FRENCH_LANGS) return true
-        if (lang.isNotBlank() && !lang.startsWith("fr") && !lang.contains("fran")) return false
-        // Code d'origine étranger ([TN], |DZ|…) : le titre est exclu, même s'il
-        // est écrit en lettres latines (le code dit l'origine du film).
-        val origin = originCode(item)
-        if (origin.isNotBlank() && origin != "fr" && origin in FOREIGN_CODES) return false
-        // Titre en lettres latines : français (le code de pays dit l'origine,
-        // pas la langue).
-        if (!NON_LATIN.containsMatchIn(name)) return true
-        // Titre en écriture non latine : pas français.
-        return false
-    }
+    private fun isFrench(item: VodItem): Boolean = FrenchFilter.isFrench(item)
 
     /**
      * Films en français pour les rails et le bandeau de l'accueil. Si aucun
