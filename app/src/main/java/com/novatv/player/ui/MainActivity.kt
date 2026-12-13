@@ -76,6 +76,15 @@ class MainActivity : AppCompatActivity() {
         const val MIN_RAIL_CARDS = 2
         /** Nombre de titres affichés dans les rails « Top film/série du moment ». */
         const val TOP_LIMIT = 20
+
+        /** Signes ajoutés aux lettres accentuées, retirés pour comparer les genres. */
+        val DIACRITICS = Regex("\\p{M}+")
+
+        /** Texte sans accents ni majuscules, pour comparer les noms de genre. */
+        fun foldAccents(text: String): String =
+            java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+                .replace(DIACRITICS, "")
+                .lowercase()
         /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
         const val GENRE_FILL = 20
         /** Catégories du portail lues au plus pour les rails de genre. */
@@ -375,8 +384,8 @@ class MainActivity : AppCompatActivity() {
             GenreRail(
                 "genre_comedy", "Comédie",
                 listOf(
-                    "comédie", "comedie", "comedy", "humour",
-                    "كوميديا", "كوميدي", "ضحك"
+                    "comédie", "comedie", "comed", "comedy", "humour", "humor",
+                    "كوميديا", "كوميدي", "كوميد", "ضحك"
                 )
             ),
             GenreRail(
@@ -402,7 +411,7 @@ class MainActivity : AppCompatActivity() {
             ),
             GenreRail(
                 "genre_drama", "Drame",
-                listOf("drame", "drama", "dramatique", "دراما")
+                listOf("drame", "drama", "dram", "dramatique", "دراما", "درامي")
             )
         )
 
@@ -2854,17 +2863,24 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showRailPicker() {
         val hidden = repo.store.homeHiddenRails
-        val labels = HOME_RAILS.map { it.second }.toTypedArray()
-        val checked = HOME_RAILS.map { it.first !in hidden }.toBooleanArray()
+        // Les rangées venues des catégories du portail sont proposées elles
+        // aussi : leur nom n'est connu qu'après la lecture du portail.
+        val options = HOME_RAILS + portalGenreRails.map {
+            it.railId to "🎲 ${it.label} (catégorie du portail)"
+        }
+        val labels = options.map { it.second }.toTypedArray()
+        val checked = options.map { it.first !in hidden }.toBooleanArray()
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.home_customize))
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                 checked[which] = isChecked
             }
             .setPositiveButton("Enregistrer") { _, _ ->
-                repo.store.homeHiddenRails = HOME_RAILS
-                    .filterIndexed { index, _ -> !checked[index] }
+                // Les choix des rangées encore affichées sont repris ; un rail
+                // disparu garde son état coché, sans quoi il reviendrait coché.
+                val chosen = options.filterIndexed { index, _ -> !checked[index] }
                     .mapTo(HashSet()) { it.first }
+                repo.store.homeHiddenRails = chosen
                 lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
             }
             .setNeutralButton("Tout afficher") { _, _ ->
@@ -2955,9 +2971,13 @@ class MainActivity : AppCompatActivity() {
             if (portalCategory != null) {
                 return text.trim().equals(portalCategory.trim(), ignoreCase = true)
             }
-            val lower = text.lowercase()
-            return keywords.any { lower.contains(it) }
+            // Les accents ne changent pas le genre : « Comedie » vaut « Comédie ».
+            val lower = foldAccents(text)
+            return foldedKeywords.any { lower.contains(it) }
         }
+
+        /** Mots-clés du genre, sans accents ni majuscules. */
+        private val foldedKeywords = keywords.map { foldAccents(it) }
 
         /** Vrai si le film est rangé par le portail dans la catégorie du rail. */
         private fun owns(item: VodItem): Boolean {
@@ -3256,7 +3276,7 @@ class MainActivity : AppCompatActivity() {
             var tried = 0
             for ((_, entry) in loaded) {
                 val category = entry.first
-                if (tried >= 3 || picked.size >= GENRE_FILL) break
+                if (tried >= 5 || picked.size >= GENRE_FILL) break
                 if (!rail.matches(category.name)) continue
                 tried++
                 // La catégorie prouve le genre : un titre sans catégorie

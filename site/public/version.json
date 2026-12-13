@@ -1,7 +1,7 @@
 {
-  "versionCode": 323,
-  "versionName": "2.13.225",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.225.apk",
-  "changelog": "2.13.225 : le bouton « Tout voir » des genres fixes (Action, Comédie, Thriller…) ouvre la liste des films filtrée sur ce genre, au lieu de tous les films.",
+  "versionCode": 324,
+  "versionName": "2.13.226",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.226.apk",
+  "changelog": "2.13.226 : « Personnaliser les rails » liste aussi les rangées venues des catégories du portail. Les genres Comédie et Drame reconnaissent plus de noms de catégories, avec ou sans accents, et lisent jusqu'à 5 catégories du portail pour se remplir.",
   "minSdk": 21
 }
