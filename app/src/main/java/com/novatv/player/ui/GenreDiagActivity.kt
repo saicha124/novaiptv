@@ -71,6 +71,7 @@ class GenreDiagActivity : AppCompatActivity() {
         report.genres.forEach { genre ->
             body.addView(title(genre.name, accent = true))
             body.addView(line(summary(genre)))
+            body.addView(line(discarded(genre)))
             advice(genre).let { body.addView(line(it, dim = true)) }
         }
 
@@ -90,18 +91,23 @@ class GenreDiagActivity : AppCompatActivity() {
     }
 
     private fun summary(genre: GenreProbe.Genre): String =
-        "${genre.categories} catégorie(s) · ${genre.read} films lus · " +
-            "${genre.french} français · ${genre.unique} titres uniques · ${genre.kept} gardés"
+        "${genre.categories} catégorie(s) du portail · cache ${genre.cacheGenre} films · " +
+            "portail ${genre.portalRead} films · ${genre.read} lus · ${genre.french} français · " +
+            "${genre.kept} gardés sur ${GenreProbe.KEEP}"
+
+    private fun discarded(genre: GenreProbe.Genre): String =
+        "Écartés : ${genre.nonFrench} non français · ${genre.duplicates} doublons · " +
+            "${genre.noGenre} sans le genre (cache)"
 
     private fun advice(genre: GenreProbe.Genre): String = when {
+        genre.read == 0 ->
+            "Aucun film lu : ni le cache ni les catégories du portail ne portent ce genre."
         genre.categories == 0 ->
             "Aucune catégorie du portail ne porte ce genre : la rangée ne lit que le cache local."
         genre.fallback ->
-            "Aucun film français dans ces catégories : la rangée garde tout le catalogue."
-        genre.french == 0 ->
-            "Les films de ces catégories ne sont pas reconnus comme français."
-        genre.unique < GenreProbe.KEEP ->
-            "Il manque des films français : ${genre.unique} seulement dans les catégories lues."
+            "Aucun film français reconnu : la rangée garde tout le catalogue lu, sans filtre."
+        genre.french < GenreProbe.KEEP ->
+            "Il manque des films français : ${genre.french} seulement après les écartés."
         else ->
             "Assez de films français : la rangée se remplit à ${genre.kept}."
     }
