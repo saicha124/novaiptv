@@ -584,6 +584,10 @@ class PlayerActivity : AppCompatActivity() {
     private var popcornSourceUrl = ""
     /** Vrai quand la lecture est déjà repassée sur l'adresse d'origine. */
     private var popcornFallbackDone = false
+    /** Piste audio choisie à la main : le choix automatique s'arrête. */
+    private var audioPickedByUser = false
+    /** Piste audio retenue par le choix automatique, pour ce flux. */
+    private var autoAudioKey = ""
     /**
      * L'attente de départ a déjà eu lieu pour ce titre : une reconnexion ne la
      * refait pas, sinon chaque tentative ajoute jusqu'à 15 s d'attente.
@@ -1212,7 +1216,7 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                if (repo.store.selectSurround) selectSurroundTrack()
+                selectAutoAudio()
                 updateVideoFrameRate()
                 applyPreferredSubtitle()
                 applyEveningLightTrack(tracks)
@@ -1531,30 +1535,65 @@ class PlayerActivity : AppCompatActivity() {
         surface.setFrameRate(target, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
     }
 
-    private fun selectSurroundTrack() {
+    /**
+     * Choix automatique de la piste audio (guide anti-coupure : DTS → AAC).
+     *
+     * Une piste DTS, TrueHD ou E-AC3 reste souvent muette sur un téléviseur ou
+     * une box. On préfère donc une piste que l'appareil décode simplement
+     * (AAC, MP3, Opus, FLAC). À codec égal, la piste française, puis celle qui
+     * a le plus de canaux, gagne. Un choix fait à la main dans « Pistes »
+     * n'est jamais remplacé.
+     */
+    private fun selectAutoAudio() {
+        if (audioPickedByUser) return
         val exo = player ?: return
-        val group = exo.currentTracks.groups
-            .filter { it.type == C.TRACK_TYPE_AUDIO }
-            .maxByOrNull { candidate ->
-                val index = (0 until candidate.length).maxByOrNull { candidate.isTrackSupported(it) } ?: 0
-                val format = candidate.getTrackFormat(index)
-                format.channelCount
-            } ?: return
-        var best = 0
-        var bestChannels = 0
-        for (trackIndex in 0 until group.length) {
-            if (!group.isTrackSupported(trackIndex)) continue
-            val channels = group.getTrackFormat(trackIndex).channelCount
-            if (channels > bestChannels) {
-                bestChannels = channels
-                best = trackIndex
+        val groups = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (groups.isEmpty()) return
+        var bestGroup: androidx.media3.common.Tracks.Group? = null
+        var bestIndex = -1
+        var bestScore = Int.MIN_VALUE
+        var bestLabel = ""
+        var bestKey = ""
+        val channelWeight = if (repo.store.selectSurround) 20 else 2
+        for (group in groups) {
+            for (index in 0 until group.length) {
+                if (!group.isTrackSupported(index)) continue
+                val format = group.getTrackFormat(index)
+                val mime = format.sampleMimeType.orEmpty().lowercase(java.util.Locale.ROOT)
+                val easy = mime.contains("aac") || mime.contains("mp4a") ||
+                    mime.contains("mpeg") || mime.contains("opus") ||
+                    mime.contains("vorbis") || mime.contains("flac")
+                val hard = mime.contains("dts") || mime.contains("truehd") ||
+                    mime.contains("ac3") || mime.contains("eac3") || mime.contains("ac-3")
+                var score = when {
+                    easy -> 200
+                    hard -> 0
+                    else -> 100
+                }
+                val language = format.language.orEmpty().lowercase(java.util.Locale.ROOT)
+                if (language.startsWith("fr")) score += 30
+                score += format.channelCount.coerceAtMost(8) * channelWeight
+                if (score > bestScore) {
+                    bestScore = score
+                    bestGroup = group
+                    bestIndex = index
+                    bestLabel = buildString {
+                        append(if (easy) "codec simple" else if (hard) "codec lourd" else "codec courant")
+                        if (format.channelCount > 0) append(" · ${format.channelCount} canaux")
+                        if (language.isNotBlank()) append(" · $language")
+                    }
+                    bestKey = "${group.mediaTrackGroup.id}|$index|${format.sampleMimeType}|$language"
+                }
             }
         }
-        if (bestChannels >= 6) {
-            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, best))
-                .build()
-        }
+        val group = bestGroup ?: return
+        if (bestIndex < 0 || bestKey == autoAudioKey) return
+        autoAudioKey = bestKey
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, bestIndex))
+            .build()
+        TimingLog.log("lecture: piste audio auto · $bestLabel · «$streamLabel»")
     }
 
     private fun setupDrawer() {
@@ -2253,6 +2292,8 @@ class PlayerActivity : AppCompatActivity() {
         if (!directMode) PopcornProxy.stop()
         popcornSourceUrl = ""
         popcornFallbackDone = false
+        audioPickedByUser = false
+        autoAudioKey = ""
         dvrSourceUrl = ""
         dvrLocalUrl = ""
         dvrBufferingStart = 0L
@@ -2762,8 +2803,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * Prépare l'épisode suivant 20 s avant la fin : le lien est demandé une
-     * seule fois et déjà prêt, donc l'enchaînement se fait sans écran noir.
+     * Prépare et précharge l'épisode suivant (guide anti-coupure : à 75 % de
+     * l'épisode en cours). Le lien est demandé une seule fois, puis les
+     * premières secondes de l'épisode descendent sur le disque :
+     * l'enchaînement se fait sans écran noir ni coupure.
      */
     private fun maybePrefetchNext() {
         if (nextPrepared || nextCmd.isBlank()) return
@@ -2772,10 +2815,14 @@ class PlayerActivity : AppCompatActivity() {
         val duration = exo.duration
         if (duration <= 0L) return
         val remaining = duration - exo.currentPosition
-        // Stalker : un appel de trop peut invalider le lien en cours, on attend
-        // la fin. Les autres sources n'ont pas ce risque : on prépare plus tôt.
-        val window = if (repo.store.sourceMode != Store.MODE_STALKER) 120_000L else 20_000L
-        if (remaining <= 1_000L || remaining > window) return
+        if (remaining <= 1_000L) return
+        // Stalker : un appel de trop peut invalider le lien en cours, on
+        // garde la fenêtre courte de 20 s. Les autres sources préparent plus
+        // tôt, et de toute façon à 75 % de l'épisode.
+        val reached75 = exo.currentPosition * 4L >= duration * 3L
+        val sourceRisk = repo.store.sourceMode == Store.MODE_STALKER
+        val ready = if (sourceRisk) remaining <= 20_000L else reached75 || remaining <= 20_000L
+        if (!ready) return
         nextPrepared = true
         TimingLog.log("lecture: préparation de l'épisode suivant · reste ${remaining / 1000}s")
         lifecycleScope.launch {
@@ -2784,6 +2831,16 @@ class PlayerActivity : AppCompatActivity() {
             if (url.isNotBlank() && nextCmd == cmd) {
                 nextUrl = url
                 TimingLog.log("lecture: lien de l'épisode suivant prêt")
+                if (repo.store.vodCache && !LiveDvr.isHls(url)) {
+                    withContext(Dispatchers.IO) {
+                        VodCache.prefetch(
+                            applicationContext,
+                            url,
+                            24L * 1024L * 1024L
+                        )
+                    }
+                    TimingLog.log("lecture: 24 Mo de l'épisode suivant préchargés")
+                }
             }
         }
     }
@@ -3656,6 +3713,8 @@ class PlayerActivity : AppCompatActivity() {
                 if (!group.isTrackSupported(trackIndex)) continue
                 labels.add("Audio · ${trackLabel(group.getTrackFormat(trackIndex), trackIndex)}")
                 actions.add {
+                    // Choix manuel : le choix automatique ne le remplace plus.
+                    audioPickedByUser = true
                     exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                         .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))

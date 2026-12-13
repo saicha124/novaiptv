@@ -1,7 +1,7 @@
 {
-  "versionCode": 330,
-  "versionName": "2.13.232",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.232.apk",
-  "changelog": "2.13.232 : repli automatique du cache Popcorn. Si le proxy ne livre plus d'octets pendant 10 s ou renvoie une erreur, le lecteur repasse tout seul sur l'adresse d'origine du film, a la position atteinte, sans relancer.",
+  "versionCode": 331,
+  "versionName": "2.13.233",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.233.apk",
+  "changelog": "2.13.233 : substitution 4K vers FHD quand la meme fiche existe en FHD, choix automatique de la piste audio (DTS vers AAC), prechargement du prochain episode a 75 % avec mise en cache des premiers 24 Mo.",
   "minSdk": 21
 }

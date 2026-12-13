@@ -1,6 +1,7 @@
 package com.novatv.player.data
 
 import android.content.Context
+import android.util.Log
 import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
 import com.novatv.player.model.Program
@@ -525,15 +526,61 @@ class Repo(context: Context) {
 
     /** URL réellement lisible d'un film / d'une série Stalker. */
     suspend fun vodUrl(item: VodItem): String = withContext(Dispatchers.IO) {
-        if (store.sourceMode != Store.MODE_STALKER || item.cmd.orEmpty().isBlank()) {
-            return@withContext item.url.orEmpty()
+        // Guide anti-coupure : une fiche 4K joue sa version FHD quand elle
+        // existe. Un flux 4K demande trop de débit le soir et coupe.
+        val chosen = fhdAlternative(item) ?: item
+        if (chosen !== item) {
+            Log.i("Repo", "vod: version FHD choisie à la place de 4K · «${item.name}»")
+        }
+        if (store.sourceMode != Store.MODE_STALKER || chosen.cmd.orEmpty().isBlank()) {
+            return@withContext chosen.url.orEmpty()
         }
         val session = runCatching { ensureStalker() }.getOrNull()
-            ?: return@withContext item.url.orEmpty()
-        val link = runCatching { Stalker.vodLink(http, session, item.cmd.orEmpty()) }.getOrNull()
+            ?: return@withContext chosen.url.orEmpty()
+        val link = runCatching { Stalker.vodLink(http, session, chosen.cmd.orEmpty()) }.getOrNull()
         link?.let { rememberStream(it) }
-        link?.url?.takeIf { it.isNotBlank() } ?: item.url.orEmpty()
+        link?.url?.takeIf { it.isNotBlank() } ?: chosen.url.orEmpty()
     }
+
+    /**
+     * Version FHD du même film quand la fiche choisie est en 4K (guide
+     * anti-coupure). Renvoie null si le catalogue n'a pas de version FHD.
+     */
+    fun fhdAlternative(item: VodItem): VodItem? {
+        if (!UHD_MARK.containsMatchIn(item.name)) return null
+        val key = titleKey(item.name)
+        if (key.isBlank()) return null
+        val kind = if (item.kind == VodItem.KIND_SERIES) {
+            VodItem.KIND_SERIES
+        } else {
+            VodItem.KIND_MOVIE
+        }
+        return store.loadVod(kind).firstOrNull { candidate ->
+            candidate.id != item.id &&
+                (candidate.url.orEmpty().isNotBlank() || candidate.cmd.orEmpty().isNotBlank()) &&
+                FHD_MARK.containsMatchIn(candidate.name) &&
+                titleKey(candidate.name) == key &&
+                (item.year.orEmpty().isBlank() || candidate.year.orEmpty().isBlank() ||
+                    candidate.year == item.year)
+        }
+    }
+
+    /** Marqueurs 4K dans un titre de film. */
+    private val UHD_MARK = Regex("(?i)\\b(4K|UHD|2160P?)\\b")
+    /** Marqueurs FHD dans un titre de film. */
+    private val FHD_MARK = Regex("(?i)\\b(FHD|1080P?)\\b")
+
+    /** Titre sans marqueur de qualité, pour comparer deux versions du même film. */
+    private fun titleKey(name: String): String = name
+        .replace(
+            Regex(
+                "(?i)\\b(4K|UHD|2160P?|FHD|1080P?|1080I|720P?|HD|H265|H264|HEVC|X265|X264)\\b"
+            ),
+            " "
+        )
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+        .lowercase(Locale.ROOT)
 
     /**
      * Lien d'un épisode, joué immédiatement : comme pour un film, un seul
