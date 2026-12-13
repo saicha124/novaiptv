@@ -82,6 +82,8 @@ class MainActivity : AppCompatActivity() {
         const val PORTAL_CATEGORY_LIMIT = 10
         /** Rails de genre ajoutés depuis les catégories du portail, au plus. */
         const val PORTAL_GENRE_RAILS = 8
+        /** Films gardés par rangée venue du portail, pour le calcul suivant. */
+        const val PORTAL_ITEMS_KEEP = 300
         /** Rails de l'accueil, dans l'ordre d'affichage, pour la personnalisation. */
         val HOME_RAILS = listOf(
             "resume" to "Reprendre la lecture",
@@ -2990,6 +2992,29 @@ class MainActivity : AppCompatActivity() {
         /** Films du genre trouvés dans le pool donné (aperçu ou cache complet). */
         fun items(pool: List<VodItem>): List<VodItem> = pick(pool)
 
+        /** Films de la catégorie du portail, gardés d'un calcul à l'autre. */
+        private var portalItems: List<VodItem> = emptyList()
+
+        /** Garde les films lus dans la catégorie du portail pour les slots suivants. */
+        fun remember(items: List<VodItem>) {
+            if (portalCategory != null) portalItems = items.take(PORTAL_ITEMS_KEEP)
+        }
+
+        /**
+         * Titres à publier pour ce pool. Le catalogue est cherché d'abord ;
+         * s'il ne rend rien (le cache ne porte pas le nom de la catégorie), les
+         * films gardés du portail prennent le relais : la rangée ne disparaît
+         * pas au recalcul des rails lourds.
+         */
+        fun stableItems(pool: List<VodItem>): List<VodItem> {
+            val fresh = items(pool)
+            if (portalCategory == null || fresh.size >= MIN_RAIL_CARDS) return fresh
+            if (portalItems.size < MIN_RAIL_CARDS) return fresh
+            // Le nom de catégorie peut manquer sur les films gardés : dans ce
+            // cas la liste gardée sert telle quelle, sans filtre.
+            return items(portalItems).ifEmpty { portalItems.take(GENRE_FILL) }
+        }
+
         /** Nombre de films que la rangée affichera (0 si elle reste masquée). */
         fun shownCount(preview: List<VodItem>, ready: List<VodItem>): Int {
             val films = ready.ifEmpty { items(preview) }
@@ -3141,7 +3166,7 @@ class MainActivity : AppCompatActivity() {
                 val genres = LinkedHashMap<String, List<VodItem>>()
                 genreRails.forEach { genres[it.railId] = it.items(filmPool) }
                 portalGenreRails.forEach { rail ->
-                    val items = rail.items(filmPool)
+                    val items = rail.stableItems(filmPool)
                     if (items.size >= MIN_RAIL_CARDS) genres[rail.railId] = items
                 }
                 HeavyRails(
@@ -3248,7 +3273,13 @@ class MainActivity : AppCompatActivity() {
                 emptyList(),
                 category.name
             )
-            val picked = rail.pick(items)
+            // La catégorie est la preuve du genre : un titre sans catégorie
+            // enregistrée prend le nom de la catégorie lue.
+            val pool = items.map {
+                if (it.category.isNullOrBlank()) it.copy(category = category.name) else it
+            }
+            rail.remember(pool)
+            val picked = rail.pick(pool)
             if (picked.size < MIN_RAIL_CARDS) continue
             dynamic.add(rail)
             filled[rail.railId] = picked

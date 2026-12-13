@@ -1,7 +1,7 @@
 {
-  "versionCode": 320,
-  "versionName": "2.13.222",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.222.apk",
-  "changelog": "2.13.222 : une rangée de genre est créée pour chaque catégorie du portail (Action, Aventure…), sans doublon avec les genres fixes. Le film du jour utilise le fond large TMDB et affiche la note TMDB quand le portail n'en donne pas.",
+  "versionCode": 321,
+  "versionName": "2.13.223",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.223.apk",
+  "changelog": "2.13.223 : les rangées de genre venues des catégories du portail gardent leurs films d'un calcul à l'autre et ne disparaissent plus au recalcul des rails lourds. Elles tournent toujours toutes les 15 minutes.",
   "minSdk": 21
 }
