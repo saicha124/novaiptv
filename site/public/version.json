@@ -1,7 +1,7 @@
 {
-  "versionCode": 335,
-  "versionName": "2.13.237",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.237.apk",
-  "changelog": "2.13.237 : images (affiches) et menu de navigation ajoutés à la page d'accueil Compose (HomeActivity).",
+  "versionCode": 336,
+  "versionName": "2.13.238",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.238.apk",
+  "changelog": "2.13.238 : page d'accueil Compose — menu comme l'app (14 destinations), fiches cliquables vers la fiche détaillée, sous-titres/descriptions sur les vignettes. Écran TV Compose relié aux chaînes et bouquets réels de l'IPTV, sélection de bouquet filtre les chaînes, clic lance la lecture.",
   "minSdk": 21
 }

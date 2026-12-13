@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.novatv.player.App
 import com.novatv.player.data.FrenchFilter
 import com.novatv.player.data.Repo
+import com.novatv.player.model.Channel
 import com.novatv.player.model.VodItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,7 +64,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 .filter { FrenchFilter.isFrench(it) }
                 .take(15)
             if (recents.isNotEmpty()) {
-                rails.add(HomeRail("⏱️ Reprendre", recents.map { RailCard(it.name, imageUrl = it.poster) }))
+                rails.add(HomeRail("⏱️ Reprendre", recents.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
             }
 
             // Hero featured selection order
@@ -74,31 +75,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 ?: top15.firstOrNull()
                 ?: newMovies.firstOrNull()
                 ?: films.firstOrNull()
-            val featured = featuredItem?.let { HomeFeatured(it.name, "", it.poster) }
+            val featured = featuredItem?.let { HomeFeatured(it.name, it.category ?: it.rating ?: it.year ?: "", it.poster) }
 
             // Nouveautés
             if (newMovies.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Films", newMovies.take(20).map { RailCard(it.name, imageUrl = it.poster) }))
+                rails.add(HomeRail("🆕 Nouveautés Films", newMovies.take(20).map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
             }
             val newSeries = recentByYear(seriesFr).take(30)
             if (newSeries.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Séries", newSeries.take(20).map { RailCard(it.name, imageUrl = it.poster) }))
+                rails.add(HomeRail("🆕 Nouveautés Séries", newSeries.take(20).map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
             }
 
             // Top 100 by rating (local) - TMDB cross-match not ported
             val topFilms = films.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
             if (topFilms.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top film du moment", topFilms.map { RailCard(it.name, imageUrl = it.poster) }))
+                rails.add(HomeRail("🔥 Top film du moment", topFilms.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
             }
             val topSeries = seriesFr.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
             if (topSeries.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top séries du moment", topSeries.map { RailCard(it.name, imageUrl = it.poster) }))
+                rails.add(HomeRail("🔥 Top séries du moment", topSeries.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
             }
 
             // Random rails with 15-min rotation
             val randomFilms = seededShuffle(films, rotationSeed).take(20)
             if (randomFilms.isNotEmpty()) {
-                rails.add(HomeRail("🎲 20 films au hasard", randomFilms.map { RailCard(it.name, imageUrl = it.poster) }))
+                rails.add(HomeRail("🎲 20 films au hasard", randomFilms.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
             }
             // Genre rails
             listOf("Action", "Comédie", "Thriller", "Animation", "Science", "Drame", "Horreur", "Romance").forEach { g ->
@@ -106,7 +107,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val deduped = dedupVods(picks).take(20)
                 if (deduped.size >= 2) {
                     val shuffled = seededShuffle(deduped, rotationSeed xor g.lowercase().hashCode().toLong()).take(20)
-                    rails.add(HomeRail(g, shuffled.map { RailCard(it.name, imageUrl = it.poster) }))
+                    rails.add(HomeRail(g, shuffled.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
                 }
             }
 
@@ -125,7 +126,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc") && !n.contains("afrique")
         }.distinctBy { normalizeChannel(it.name) }.take(25)
         if (french.isNotEmpty()) {
-            out.add(HomeRail("📺 En ce moment à la TV", french.map { RailCard(it.name, imageUrl = it.logo.takeIf { l -> l.isNotBlank() }) }))
+            out.add(HomeRail("📺 En ce moment à la TV", french.map { RailCard(it.name, subtitle = it.group, imageUrl = it.logo.takeIf { l -> l.isNotBlank() }, channel = it) }))
         }
         val sport = channels.filter { ch ->
             val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
@@ -135,11 +136,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc")
         }.distinctBy { normalizeChannel(it.name) }.take(20)
         if (sport.isNotEmpty()) {
-            out.add(HomeRail("⚽ Chaînes Sport en direct", sport.map { RailCard(it.name, imageUrl = it.logo.takeIf { l -> l.isNotBlank() }) }))
+            out.add(HomeRail("⚽ Chaînes Sport en direct", sport.map { RailCard(it.name, subtitle = it.group, imageUrl = it.logo.takeIf { l -> l.isNotBlank() }, channel = it) }))
         }
         val recent = repo.store.vodRecent.take(15)
         if (recent.isNotEmpty()) {
-            out.add(HomeRail("🕒 Chaînes récentes", recent.map { RailCard(it.name, imageUrl = it.poster) }))
+            out.add(HomeRail("🕒 Chaînes récentes", recent.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
         }
         return out
     }

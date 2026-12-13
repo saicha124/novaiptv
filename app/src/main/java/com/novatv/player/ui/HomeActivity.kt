@@ -25,12 +25,37 @@ class HomeActivity : ComponentActivity() {
                 Surface(color = HomeColors.Bg) {
                     HomeScreen(
                         state = state,
-                        onHomeClick = {},
-                        onTvClick = { startActivity(Intent(this, TvActivity::class.java)) },
-                        onMoviesClick = { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", VodItem.KIND_MOVIE)) },
-                        onSeriesClick = { startActivity(Intent(this, VodActivity::class.java).putExtra("kind", VodItem.KIND_SERIES)) },
-                        onDownloadsClick = { startActivity(Intent(this, MainActivity::class.java)) },
-                        onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                        onNavigate = { key ->
+                            when (key) {
+                                "home" -> { /* already here */ }
+                                "tv" -> startActivity(Intent(this, TvActivity::class.java))
+                                "guide" -> startActivity(Intent(this, GuideActivity::class.java))
+                                "movies" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE))
+                                "series" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_SERIES))
+                                "myList" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE).putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_MYLIST))
+                                "replay" -> startActivity(Intent(this, ReplayActivity::class.java))
+                                "multi" -> startActivity(Intent(this, MultiScreenActivity::class.java))
+                                "recordings" -> startActivity(Intent(this, RecordingsActivity::class.java))
+                                "downloads" -> startActivity(Intent(this, MainActivity::class.java))
+                                "sources" -> startActivity(Intent(this, PlaylistsActivity::class.java))
+                                "search" -> startActivity(Intent(this, SearchActivity::class.java))
+                                "discovery" -> startActivity(Intent(this, DiscoveryActivity::class.java))
+                                "settings" -> startActivity(Intent(this, PreferencesActivity::class.java))
+                            }
+                        },
+                        onCardClick = { card ->
+                            card.vodItem?.let { item ->
+                                val intent = Intent(this, VodDetailActivity::class.java)
+                                intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
+                                startActivity(intent)
+                            }
+                            card.channel?.let { ch ->
+                                val intent = Intent(this, PlayerActivity::class.java)
+                                intent.putExtra(PlayerActivity.EXTRA_URL, ch.url)
+                                intent.putExtra(PlayerActivity.EXTRA_TITLE, ch.name)
+                                startActivity(intent)
+                            }
+                        },
                         onBack = { finish() }
                     )
                 }

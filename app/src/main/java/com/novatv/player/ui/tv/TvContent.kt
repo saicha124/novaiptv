@@ -1,6 +1,9 @@
 package com.novatv.player.ui.tv
 
+import com.novatv.player.model.Channel
+
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,18 +44,16 @@ data class ChannelRow(val id: String, val name: String, val number: Int, val qua
 fun ContentColumn(
     modifier: Modifier = Modifier,
     activeFocusArea: String,
-    onFocusAreaChange: (String) -> Unit
+    onFocusAreaChange: (String) -> Unit,
+    channels: List<Channel> = emptyList(),
+    onChannelClick: (Channel) -> Unit = {}
 ) {
-    val channels = remember {
-        listOf(
-            ChannelRow("1", "TF1", 1, "FHD"),
-            ChannelRow("2", "France 2", 2, "HD"),
-            ChannelRow("3", "France 3", 3, "HD"),
-            ChannelRow("4", "Canal+", 4, "4K"),
-            ChannelRow("5", "M6", 5, "FHD")
-        )
+    val rows = remember(channels) {
+        channels.mapIndexed { index, ch ->
+            ChannelRow(ch.id, ch.name, if (ch.number > 0) ch.number else index + 1, qualityOf(ch.name))
+        }
     }
-    var focusedChannel by remember { mutableStateOf(channels.firstOrNull()) }
+    var focusedChannel by remember(channels) { mutableStateOf(rows.firstOrNull()) }
 
     Column(
         modifier = modifier
@@ -62,11 +63,13 @@ fun ContentColumn(
         TopInfoSection(focusedChannel = focusedChannel)
         TimelineHeader(channelCount = channels.size)
         LazyColumn(modifier = Modifier.weight(1f)) {
-            items(channels) { ch ->
+            items(rows) { row ->
+                val ch = channels.firstOrNull { it.id == row.id }
                 ChannelEpgRow(
-                    channel = ch,
-                    isFocused = ch.id == focusedChannel?.id,
-                    onFocus = { focusedChannel = ch; onFocusAreaChange("CHANNELS_LIST") }
+                    channel = row,
+                    isFocused = row.id == focusedChannel?.id,
+                    onFocus = { focusedChannel = row; onFocusAreaChange("CHANNELS_LIST") },
+                    onClick = { if (ch != null) onChannelClick(ch) }
                 )
             }
         }
@@ -239,7 +242,7 @@ fun TimelineHeader(channelCount: Int) {
 }
 
 @Composable
-fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit) {
+fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit, onClick: () -> Unit = {}) {
     val bg = when {
         isFocused -> Color(0xFF193552)
         else -> TvColors.RowAlt1
@@ -255,6 +258,7 @@ fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit) 
                 RoundedCornerShape(0.dp)
             )
             .focusable()
+            .clickable { onClick() }
             .onFocusChanged { if (it.isFocused) onFocus() }
     ) {
         // Channel cell
@@ -364,6 +368,14 @@ fun QualityBadge(quality: String) {
     ) {
         Text(quality, color = color, fontSize = 8.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+fun qualityOf(name: String): String = when {
+    name.contains("4K", true) -> "4K"
+    name.contains("HEVC", true) -> "HEVC"
+    name.contains("FHD", true) || name.contains("1080", true) -> "FHD"
+    name.contains("HD", true) -> "HD"
+    else -> "HD"
 }
 
 fun qualityColor(q: String): Color = when (q) {

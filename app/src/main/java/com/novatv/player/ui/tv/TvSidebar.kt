@@ -88,7 +88,8 @@ fun SidebarColumn(
     width: androidx.compose.ui.unit.Dp,
     activeFocusArea: String,
     onFocusAreaChange: (String) -> Unit,
-    onHomeClick: () -> Unit
+    onHomeClick: () -> Unit,
+    onNavigate: (String) -> Unit = {}
 ) {
     val compact = width.value <= 70f
     Column(
@@ -114,8 +115,14 @@ fun SidebarColumn(
                 selected = item.key == "tv",
                 onFocus = { onFocusAreaChange("CATEGORIES") },
                 onClick = {
-                    if (item.key == "home") onHomeClick()
-                    else onFocusAreaChange("GROUPS")
+                    when (item.key) {
+                        "home" -> onHomeClick()
+                        "movies" -> onNavigate("movies")
+                        "series" -> onNavigate("series")
+                        "downloads" -> onNavigate("downloads")
+                        "settings" -> onNavigate("settings")
+                        else -> onFocusAreaChange("GROUPS")
+                    }
                 }
             )
         }

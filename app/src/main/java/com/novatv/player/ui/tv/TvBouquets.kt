@@ -1,5 +1,7 @@
 package com.novatv.player.ui.tv
 
+import com.novatv.player.model.GroupItem
+
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -44,18 +46,21 @@ data class BouquetItem(val key: String, val title: String, val count: Int = 0)
 fun BouquetsColumn(
     width: androidx.compose.ui.unit.Dp,
     activeFocusArea: String,
-    onFocusAreaChange: (String) -> Unit
+    onFocusAreaChange: (String) -> Unit,
+    groups: List<GroupItem> = emptyList(),
+    selectedKey: String = "all",
+    onGroupSelect: (String) -> Unit = {}
 ) {
-    val groups = remember {
-        listOf(
-            BouquetItem("history", "Historique"),
-            BouquetItem("favorites", "Favoris"),
-            BouquetItem("fr", "France"),
-            BouquetItem("sport", "Sport"),
-            BouquetItem("news", "Infos")
-        )
+    val bouquetItems = remember(groups) {
+        if (groups.isEmpty()) {
+            listOf(
+                BouquetItem("all", "Toutes les chaînes", 0)
+            )
+        } else {
+            groups.map { BouquetItem(it.key, it.title, it.count) }
+        }
     }
-    var selectedKey by remember { mutableStateOf("fr") }
+    var selectedKeyState by remember(selectedKey) { mutableStateOf(selectedKey) }
 
     Box(
         modifier = Modifier
@@ -96,7 +101,7 @@ fun BouquetsColumn(
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "${groups.size}",
+                        text = "${bouquetItems.size}",
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
@@ -110,12 +115,13 @@ fun BouquetsColumn(
                     .background(Color.White.copy(alpha = 0.06f))
             )
             LazyColumn(modifier = Modifier.fillMaxHeight()) {
-                items(groups) { g ->
+                items(bouquetItems) { g ->
                     BouquetRow(
                         item = g,
-                        selected = g.key == selectedKey,
+                        selected = g.key == selectedKeyState,
                         onClick = {
-                            selectedKey = g.key
+                            selectedKeyState = g.key
+                            onGroupSelect(g.key)
                             onFocusAreaChange("CHANNELS_LIST")
                         },
                         onFocus = { onFocusAreaChange("GROUPS") }

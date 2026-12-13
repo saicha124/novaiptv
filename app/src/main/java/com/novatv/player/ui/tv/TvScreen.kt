@@ -7,17 +7,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.novatv.player.model.Channel
+import com.novatv.player.ui.tv.TvUiState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 
 @Composable
 fun TvScreen(
+    state: TvUiState = TvUiState(),
+    onGroupSelect: (String) -> Unit = {},
+    onChannelClick: (com.novatv.player.model.Channel) -> Unit = {},
+    onNavigate: (String) -> Unit = {},
     onHomeClick: () -> Unit = {},
     onBack: () -> Unit = {}
 ) {
@@ -65,21 +72,34 @@ fun TvScreen(
                     width = sidebarWidth,
                     activeFocusArea = activeFocusArea,
                     onFocusAreaChange = { activeFocusArea = it },
-                    onHomeClick = onHomeClick
+                    onHomeClick = onHomeClick,
+                    onNavigate = onNavigate
                 )
             }
             if (bouquetsWidth > 0.dp) {
                 BouquetsColumn(
                     width = bouquetsWidth,
                     activeFocusArea = activeFocusArea,
-                    onFocusAreaChange = { activeFocusArea = it }
+                    onFocusAreaChange = { activeFocusArea = it },
+                    groups = state.groups,
+                    selectedKey = state.selectedGroupKey,
+                    onGroupSelect = onGroupSelect
                 )
             }
             ContentColumn(
                 modifier = Modifier.weight(1f),
                 activeFocusArea = activeFocusArea,
-                onFocusAreaChange = { activeFocusArea = it }
+                onFocusAreaChange = { activeFocusArea = it },
+                channels = if (state.selectedChannels.isNotEmpty()) state.selectedChannels else state.channels,
+                onChannelClick = onChannelClick
             )
         }
     }
+}
+
+private fun filterChannels(state: TvUiState): List<Channel> = when {
+    state.selectedGroupKey == "all" -> state.channels
+    state.selectedGroupKey.startsWith("g:") -> state.channels.filter { it.group == state.selectedGroupKey.removePrefix("g:") }
+    state.selectedGroupKey == "fav" -> state.channels.filter { /* favorites resolved by caller */ true }
+    else -> state.channels
 }

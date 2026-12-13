@@ -21,9 +21,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.LocalMovies
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,8 +49,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.novatv.player.model.Channel
+import com.novatv.player.model.VodItem
 
-data class RailCard(val title: String, val subtitle: String = "", val imageUrl: String? = null)
+data class RailCard(
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null,
+    val vodItem: VodItem? = null,
+    val channel: Channel? = null
+)
 
 data class HomeRail(val title: String, val cards: List<RailCard>)
 
@@ -51,21 +67,25 @@ data class HomeNavItem(val label: String, val icon: ImageVector, val key: String
 val HOME_NAV_ITEMS = listOf(
     HomeNavItem("Accueil", Icons.Default.Home, "home"),
     HomeNavItem("TV", Icons.Default.Tv, "tv"),
+    HomeNavItem("Guide", Icons.Default.DateRange, "guide"),
     HomeNavItem("Films", Icons.Default.Movie, "movies"),
     HomeNavItem("Séries", Icons.Default.LocalMovies, "series"),
+    HomeNavItem("Ma liste", Icons.Default.BookmarkBorder, "myList"),
+    HomeNavItem("Replay", Icons.Default.History, "replay"),
+    HomeNavItem("Mosaïque", Icons.Default.Dashboard, "multi"),
+    HomeNavItem("Enregistrements", Icons.Default.FiberManualRecord, "recordings"),
     HomeNavItem("Téléchargements", Icons.Default.Download, "downloads"),
+    HomeNavItem("Sources IPTV", Icons.Default.PlaylistAdd, "sources"),
+    HomeNavItem("Recherche", Icons.Default.Search, "search"),
+    HomeNavItem("Découverte", Icons.Default.Explore, "discovery"),
     HomeNavItem("Paramètres", Icons.Default.Settings, "settings")
 )
 
 @Composable
 fun HomeScreen(
     state: HomeUiState,
-    onHomeClick: () -> Unit = {},
-    onTvClick: () -> Unit = {},
-    onMoviesClick: () -> Unit = {},
-    onSeriesClick: () -> Unit = {},
-    onDownloadsClick: () -> Unit = {},
-    onSettingsClick: () -> Unit = {},
+    onNavigate: (String) -> Unit = {},
+    onCardClick: (RailCard) -> Unit = {},
     onBack: () -> Unit = {}
 ) {
     Row(modifier = Modifier.fillMaxSize().background(HomeColors.Bg)) {
@@ -83,16 +103,7 @@ fun HomeScreen(
                         .size(56.dp)
                         .padding(4.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            when (item.key) {
-                                "home" -> onHomeClick()
-                                "tv" -> onTvClick()
-                                "movies" -> onMoviesClick()
-                                "series" -> onSeriesClick()
-                                "downloads" -> onDownloadsClick()
-                                "settings" -> onSettingsClick()
-                            }
-                        },
+                        .clickable { onNavigate(item.key) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -177,7 +188,8 @@ fun HomeScreen(
                                             .width(140.dp)
                                             .height(200.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(HomeColors.CardBg),
+                                            .background(HomeColors.CardBg)
+                                            .clickable { onCardClick(card) },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         card.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
@@ -198,14 +210,25 @@ fun HomeScreen(
                                                 ),
                                             contentAlignment = Alignment.BottomStart
                                         ) {
-                                            Text(
-                                                card.title,
-                                                color = HomeColors.White,
-                                                fontSize = 12.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(8.dp)
-                                            )
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text(
+                                                    card.title,
+                                                    color = HomeColors.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (card.subtitle.isNotBlank()) {
+                                                    Text(
+                                                        card.subtitle,
+                                                        color = HomeColors.White.copy(alpha = 0.7f),
+                                                        fontSize = 10.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
