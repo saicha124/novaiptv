@@ -89,10 +89,23 @@ class MainActivity : AppCompatActivity() {
                 .lowercase()
         /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
         const val GENRE_FILL = 20
-        /** Catégories du portail lues au plus pour les rails de genre. */
+        /** Catégories du portail lues au plus hors genre, pour les rails de genre. */
         const val PORTAL_CATEGORY_LIMIT = 30
-        /** Catégories du même genre lues au plus pour remplir une rangée. */
-        const val GENRE_CATEGORY_TRIES = 8
+        /** Essais du repli portail par quart d'heure, tant qu'une rangée reste courte. */
+        const val PORTAL_FILL_TRIES = 3
+        /**
+         * Genres réels, sans accents ni majuscules : seule une catégorie du
+         * portail qui en porte un peut devenir une rangée de genre. « 4K »,
+         * « BOLLYWOOD » ou « |FR| AFRICAIN » n'en sont pas.
+         */
+        val GENRE_WORDS = listOf(
+            "action", "animation", "arts martiaux", "aventure", "biopic",
+            "catastrophe", "comedie", "crime", "documentaire", "drame",
+            "espionnage", "famille", "familial", "fantastique", "fantasy",
+            "guerre", "histoire", "historique", "horreur", "musical",
+            "mystere", "peplum", "policier", "romance", "science fiction",
+            "sci fi", "thriller", "western"
+        )
         /** Durée maximale de la lecture des catégories du portail (2 minutes). */
         const val PORTAL_LOAD_MS = 120_000L
         /** Rails de genre ajoutés depuis les catégories du portail, au plus. */
@@ -237,8 +250,12 @@ class MainActivity : AppCompatActivity() {
     private val portalFilled = HashSet<String>()
     private var heavyKey = ""
     private var heavyJob: Job? = null
-    /** Source et quart d'heure du dernier repli des genres sur le portail. */
+    /** Source et quart d'heure du repli des genres sur le portail. */
     private var genrePortalKey = ""
+    /** Essais du repli portail déjà faits dans ce quart d'heure. */
+    private var genrePortalTries = 0
+    /** Lecture du portail des genres en cours. */
+    private var portalFillJob: Job? = null
 
     /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
     private var featuredFilm: VodItem? = null
@@ -1827,6 +1844,10 @@ class MainActivity : AppCompatActivity() {
         heavyKey = ""
         heavyJob?.cancel()
         heavyJob = null
+        portalFillJob?.cancel()
+        portalFillJob = null
+        genrePortalKey = ""
+        genrePortalTries = 0
         homeBuilt = false
         homeSeeded = false
         homeVodAttemptAt = 0L
@@ -3186,24 +3207,32 @@ class MainActivity : AppCompatActivity() {
             portalFilled.clear()
             heavyKey = key
             // Première republication : le cache local est déjà affichable.
+            // Si une rangée de genre reste courte, publishHome lance le repli
+            // sur le portail, catégories de genre d'abord.
             publishHome(homeMovies, homeSeries)
-            // Puis, seulement si une rangée de genre reste courte, le portail
-            // complète : ses catégories « Action », « Comédie »… sont chargées
-            // une par une, en arrière-plan, sans bloquer l'accueil.
-            fillGenresFromPortal(computed.first.genres)
         }
     }
 
     /**
-     * Repli de secours des genres sur le portail, quand le cache local ne donne
-     * aucun film : une seule tentative par source et par quart d'heure.
+     * Repli de secours des genres sur le portail. Il part dès qu'une rangée est
+     * sous 20 films, sans attendre la fin du calcul des rails lourds. Il est
+     * relancé tant qu'une rangée reste courte, dans la limite de
+     * [PORTAL_FILL_TRIES] essais par source et par quart d'heure.
      */
     private fun ensureGenrePortalFill() {
         if (!repo.store.hasSource) return
+        if (portalFillJob?.isActive == true) return
+        // Rien à faire quand toutes les rangées ont déjà 20 films.
+        val someShort = allGenreRails().any { heavyGenres[it.railId].orEmpty().size < GENRE_FILL }
+        if (!someShort && portalGenreRails.isNotEmpty()) return
         val key = "${repo.store.activePlaylistId}|${System.currentTimeMillis() / RAIL_SLOT_MS}"
-        if (key == genrePortalKey || heavyJob?.isActive == true) return
-        genrePortalKey = key
-        lifecycleScope.launch { fillGenresFromPortal(heavyGenres.toMap()) }
+        if (key != genrePortalKey) {
+            genrePortalKey = key
+            genrePortalTries = 0
+        }
+        if (genrePortalTries >= PORTAL_FILL_TRIES) return
+        genrePortalTries++
+        portalFillJob = lifecycleScope.launch { fillGenresFromPortal(heavyGenres.toMap()) }
     }
 
     /**
@@ -3214,6 +3243,10 @@ class MainActivity : AppCompatActivity() {
      * puis sert d'abord aux genres fixes, ensuite aux rangées du portail.
      */
     private suspend fun fillGenresFromPortal(local: Map<String, List<VodItem>>) {
+        // Le calcul des rails lourds ne doit pas effacer ce que le portail
+        // remplit : il est annulé, puis repart au prochain publishHome.
+        heavyJob?.cancel()
+        heavyJob = null
         val sourceId = repo.store.activePlaylistId
         val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
             .getOrElse { error ->
@@ -3231,7 +3264,10 @@ class MainActivity : AppCompatActivity() {
         val loaded = LinkedHashMap<String, Pair<VodCategory, List<VodItem>>>()
         val loadStart = System.currentTimeMillis()
         for (category in ordered) {
-            if (loaded.size >= PORTAL_CATEGORY_LIMIT) break
+            // Toutes les catégories de genre sont lues, même loin dans la liste
+            // du portail ; le plafond ne vaut que pour les autres.
+            val isGenreCat = genreCats.any { it.id == category.id }
+            if (!isGenreCat && loaded.size >= PORTAL_CATEGORY_LIMIT) break
             if (System.currentTimeMillis() - loadStart > PORTAL_LOAD_MS) break
             if (portalStopped(sourceId)) return
             val items = runCatching { repo.moviesOfCategory(category) }
@@ -3248,20 +3284,16 @@ class MainActivity : AppCompatActivity() {
         for (rail in genreRails) {
             val pool = ArrayList<VodItem>()
             local[rail.railId]?.let { pool.addAll(it) }
-            var picked = rail.pick(pool)
-            // Chaque catégorie du même genre est lue jusqu'à remplir 20 films.
-            var tried = 0
+            // Chaque catégorie du même genre est lue, sans arrêt avant la fin :
+            // une rangée courte ne vient pas d'un manque de catégories lues.
+            // La catégorie prouve le genre : ses films gardent son nom, même si
+            // le portail en note un autre. Aucun film d'un autre genre n'entre.
             for ((_, entry) in loaded) {
                 val category = entry.first
-                if (tried >= GENRE_CATEGORY_TRIES || picked.size >= GENRE_FILL) break
                 if (!rail.matches(category.name)) continue
-                tried++
-                // La catégorie prouve le genre : ses films français gardent le
-                // nom de cette catégorie, même si le portail en note une autre.
-                // Aucun film d'un autre genre n'est ainsi ajouté.
                 pool.addAll(entry.second.map { it.copy(category = category.name) })
-                picked = rail.pick(pool)
             }
+            val picked = rail.pick(pool)
             if (picked.size > (local[rail.railId]?.size ?: 0)) filled[rail.railId] = picked
         }
         // Puis une rangée par catégorie du portail qui n'alimente aucun genre fixe.
@@ -3302,15 +3334,32 @@ class MainActivity : AppCompatActivity() {
         publishHome(homeMovies, homeSeries)
     }
 
-    /** Vrai si la catégorie du portail peut porter un rail de genre. */
+    /**
+     * Vrai si la catégorie du portail nomme un vrai genre ([GENRE_WORDS]).
+     * « 4K », « BOLLYWOOD », « |FR| AFRICAIN » ou une plateforme ne passent pas.
+     */
     private fun isGenreCategoryName(name: String): Boolean {
         if (TOP_CATEGORY.containsMatchIn(name)) return false
-        val lower = name.lowercase()
-        val skip = listOf(
-            "nouveaut", "nouveaute", "nouveauté", "new", "recent", "récents", "dernier",
-            "adult", "xxx", "porn", "erotic", "18+"
-        )
-        return skip.none { lower.contains(it) }
+        // Un nom avec un chiffre (« 4K », « HDR10+ », « 18+ ») n'est pas un genre.
+        if (name.any { it.isDigit() }) return false
+        // Lettres seulement, sans accents : « Comédie » devient « comedie ».
+        val words = foldAccents(name)
+            .replace(Regex("[^a-z]+"), " ")
+            .trim()
+            .split(" ")
+            .filter { it.isNotEmpty() }
+        if (words.isEmpty()) return false
+        val skip = listOf("nouveaut", "new", "recent", "dernier", "adult", "xxx", "porn")
+        val joined = words.joinToString(" ")
+        if (skip.any { joined.contains(it) }) return false
+        // Un genre est présent quand ses mots forment une suite du nom.
+        return GENRE_WORDS.any { genre ->
+            val want = genre.split(" ")
+            if (want.size > words.size) return@any false
+            (0..words.size - want.size).any { start ->
+                words.subList(start, start + want.size) == want
+            }
+        }
     }
 
     /** Nom de rail lisible : le compte du portail (« Action (120) ») est retiré. */

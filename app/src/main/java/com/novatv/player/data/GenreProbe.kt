@@ -7,8 +7,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Mesure des rangées Comédie et Drame, avec les mêmes règles que l'accueil :
- * cache local d'abord, puis jusqu'à 8 catégories du portail qui portent le
- * genre. Le rapport dit aussi pourquoi des films sont écartés : non français,
+ * cache local d'abord, puis toutes les catégories du portail qui portent le
+ * genre : Le rapport dit aussi pourquoi des films sont écartés : non français,
  * doublons de titre, ou sans le genre.
  * Sert à l'écran « Diagnostic des rails de genre ».
  */
@@ -19,9 +19,6 @@ object GenreProbe {
 
     /** Catégories du portail lues au plus, comme à l'accueil. */
     const val CATEGORY_LIMIT = 30
-
-    /** Catégories du même genre lues au plus pour remplir une rangée. */
-    const val CATEGORY_TRIES = 8
 
     /** Mots-clés du genre Comédie. */
     val COMEDY_WORDS = listOf(
@@ -152,12 +149,11 @@ object GenreProbe {
         val genres = GENRES.map { (name, words) ->
             // Cache : films qui portent le genre dans leur nom ou leur catégorie.
             val local = cache.filter { matches(words, "${it.name.orEmpty()} ${it.category.orEmpty()}") }
-            // Portail : les 8 premières catégories du même genre, dans l'ordre
-            // de lecture. La catégorie prouve le genre, donc ses films prennent
+            // Portail : toutes les catégories du même genre, dans l'ordre de
+            // lecture. La catégorie prouve le genre, donc ses films prennent
             // son nom de catégorie.
             val portalCats = loaded
                 .filter { (category, _) -> matches(words, category.name) }
-                .take(CATEGORY_TRIES)
             val portalItems = portalCats.flatMap { (category, items) ->
                 items.map { it.copy(category = category.name) }
             }

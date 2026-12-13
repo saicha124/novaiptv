@@ -1,7 +1,7 @@
 {
-  "versionCode": 327,
-  "versionName": "2.13.229",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.229.apk",
-  "changelog": "2.13.229 : le diagnostic des rails de genre mesure la rangée réelle : cache local et jusqu'à 8 catégories du portail par genre. Il montre aussi les films écartés, non français, doublons de titre ou sans le genre.",
+  "versionCode": 328,
+  "versionName": "2.13.230",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.230.apk",
+  "changelog": "2.13.230 : les rails de genre se remplissent mieux. Le repli sur le portail part dès qu'une rangée est sous 20 films, et toutes les catégories du genre sont lues. Une rangée n'est ajoutée que pour un vrai genre : plus de 4K, BOLLYWOOD ou AFRICAIN.",
   "minSdk": 21
 }
