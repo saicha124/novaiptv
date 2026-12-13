@@ -63,7 +63,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 .filter { FrenchFilter.isFrench(it) }
                 .take(15)
             if (recents.isNotEmpty()) {
-                rails.add(HomeRail("⏱️ Reprendre", recents.map { RailCard(it.name) }))
+                rails.add(HomeRail("⏱️ Reprendre", recents.map { RailCard(it.name, imageUrl = it.poster) }))
             }
 
             // Hero featured selection order
@@ -78,27 +78,27 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
             // Nouveautés
             if (newMovies.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Films", newMovies.take(20).map { RailCard(it.name) }))
+                rails.add(HomeRail("🆕 Nouveautés Films", newMovies.take(20).map { RailCard(it.name, imageUrl = it.poster) }))
             }
             val newSeries = recentByYear(seriesFr).take(30)
             if (newSeries.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Séries", newSeries.take(20).map { RailCard(it.name) }))
+                rails.add(HomeRail("🆕 Nouveautés Séries", newSeries.take(20).map { RailCard(it.name, imageUrl = it.poster) }))
             }
 
             // Top 100 by rating (local) - TMDB cross-match not ported
             val topFilms = films.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
             if (topFilms.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top film du moment", topFilms.map { RailCard(it.name) }))
+                rails.add(HomeRail("🔥 Top film du moment", topFilms.map { RailCard(it.name, imageUrl = it.poster) }))
             }
             val topSeries = seriesFr.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
             if (topSeries.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top séries du moment", topSeries.map { RailCard(it.name) }))
+                rails.add(HomeRail("🔥 Top séries du moment", topSeries.map { RailCard(it.name, imageUrl = it.poster) }))
             }
 
             // Random rails with 15-min rotation
             val randomFilms = seededShuffle(films, rotationSeed).take(20)
             if (randomFilms.isNotEmpty()) {
-                rails.add(HomeRail("🎲 20 films au hasard", randomFilms.map { RailCard(it.name) }))
+                rails.add(HomeRail("🎲 20 films au hasard", randomFilms.map { RailCard(it.name, imageUrl = it.poster) }))
             }
             // Genre rails
             listOf("Action", "Comédie", "Thriller", "Animation", "Science", "Drame", "Horreur", "Romance").forEach { g ->
@@ -106,7 +106,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val deduped = dedupVods(picks).take(20)
                 if (deduped.size >= 2) {
                     val shuffled = seededShuffle(deduped, rotationSeed xor g.lowercase().hashCode().toLong()).take(20)
-                    rails.add(HomeRail(g, shuffled.map { RailCard(it.name) }))
+                    rails.add(HomeRail(g, shuffled.map { RailCard(it.name, imageUrl = it.poster) }))
                 }
             }
 
@@ -125,7 +125,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc") && !n.contains("afrique")
         }.distinctBy { normalizeChannel(it.name) }.take(25)
         if (french.isNotEmpty()) {
-            out.add(HomeRail("📺 En ce moment à la TV", french.map { RailCard(it.name) }))
+            out.add(HomeRail("📺 En ce moment à la TV", french.map { RailCard(it.name, imageUrl = it.logo.takeIf { l -> l.isNotBlank() }) }))
         }
         val sport = channels.filter { ch ->
             val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
@@ -135,11 +135,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc")
         }.distinctBy { normalizeChannel(it.name) }.take(20)
         if (sport.isNotEmpty()) {
-            out.add(HomeRail("⚽ Chaînes Sport en direct", sport.map { RailCard(it.name) }))
+            out.add(HomeRail("⚽ Chaînes Sport en direct", sport.map { RailCard(it.name, imageUrl = it.logo.takeIf { l -> l.isNotBlank() }) }))
         }
         val recent = repo.store.vodRecent.take(15)
         if (recent.isNotEmpty()) {
-            out.add(HomeRail("🕒 Chaînes récentes", recent.map { RailCard(it.name) }))
+            out.add(HomeRail("🕒 Chaînes récentes", recent.map { RailCard(it.name, imageUrl = it.poster) }))
         }
         return out
     }

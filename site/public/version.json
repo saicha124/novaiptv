@@ -1,7 +1,7 @@
 {
-  "versionCode": 334,
-  "versionName": "2.13.236",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.236.apk",
-  "changelog": "2.13.236 : écran TV en Compose (TvActivity) et page d'accueil en Compose (HomeActivity) ajoutés ; MainActivity démarre sur l'écran TV et l'accueil XML est nettoyé ; redirections navHome→HomeActivity, navLive→TvActivity.",
+  "versionCode": 335,
+  "versionName": "2.13.237",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.237.apk",
+  "changelog": "2.13.237 : images (affiches) et menu de navigation ajoutés à la page d'accueil Compose (HomeActivity).",
   "minSdk": 21
 }
