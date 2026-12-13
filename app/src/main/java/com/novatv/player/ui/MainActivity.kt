@@ -3034,7 +3034,13 @@ class MainActivity : AppCompatActivity() {
                 actionLabel = getString(R.string.home_see_all),
                 // Rail venu du portail : « Tout voir » ouvre sa catégorie, dans
                 // l'ordre du portail, au lieu de la liste complète des films.
-                onAction = { openVod(VodItem.KIND_MOVIE, portalCategoryId) },
+                onAction = {
+                    if (portalCategoryId.isNotBlank()) {
+                        openVod(VodItem.KIND_MOVIE, portalCategoryId)
+                    } else {
+                        openVodGenre(label, keywords)
+                    }
+                },
                 id = railId
             )
         }
@@ -3566,6 +3572,20 @@ class MainActivity : AppCompatActivity() {
         // dans l'ordre du portail.
         if (category.isNotBlank()) intent.putExtra(VodActivity.EXTRA_CATEGORY, category)
         startActivity(intent)
+    }
+
+    /** Films d'un genre : l'écran Films s'ouvre filtré sur ses mots-clés. */
+    private fun openVodGenre(label: String, keywords: List<String>) {
+        if (keywords.isEmpty()) {
+            openVod(VodItem.KIND_MOVIE)
+            return
+        }
+        startActivity(
+            Intent(this, VodActivity::class.java)
+                .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+                .putExtra(VodActivity.EXTRA_GENRE, keywords.joinToString("|"))
+                .putExtra(VodActivity.EXTRA_GENRE_LABEL, label)
+        )
     }
 
     private fun openSettings() {

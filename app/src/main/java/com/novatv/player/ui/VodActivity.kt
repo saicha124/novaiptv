@@ -48,6 +48,12 @@ class VodActivity : AppCompatActivity() {
         /** Catégorie à ouvrir dès l'arrivée sur l'écran. */
         const val EXTRA_CATEGORY = "category"
 
+        /** Genre demandé : mots-clés séparés par « | ». La liste montre les films qui en portent un. */
+        const val EXTRA_GENRE = "genre"
+
+        /** Nom du genre affiché dans le compteur (« Action », « Comédie »…). */
+        const val EXTRA_GENRE_LABEL = "genre_label"
+
         /** Catégorie synthétique des titres téléchargés hors-ligne. */
         const val CATEGORY_DOWNLOADS = "dl"
 
@@ -78,6 +84,10 @@ class VodActivity : AppCompatActivity() {
     private var sortMode = 0
     /** Catégorie demandée par l'appelant, ouverte dès les catégories chargées. */
     private var pendingCategory: String? = null
+    /** Mots-clés du genre demandé : la grille liste tous les films qui en portent un. */
+    private var genreFilter: List<String> = emptyList()
+    /** Nom du genre demandé, pour le compteur de titres. */
+    private var genreLabel = ""
     /**
      * Écran ouvert par l'entrée de menu « Téléchargements » : sa grille
      * mélange les films et les séries déjà téléchargés.
@@ -189,6 +199,12 @@ class VodActivity : AppCompatActivity() {
 
         kind = intent.getStringExtra(EXTRA_KIND) ?: VodItem.KIND_MOVIE
         pendingCategory = intent.getStringExtra(EXTRA_CATEGORY)
+        genreFilter = intent.getStringExtra(EXTRA_GENRE).orEmpty()
+            .split("|")
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+        genreLabel = intent.getStringExtra(EXTRA_GENRE_LABEL).orEmpty()
+            .ifBlank { "ce genre" }
         downloadsMixed = pendingCategory == DOWNLOADS
         myListMixed = pendingCategory == MYLIST
         updateTitle()
@@ -265,7 +281,8 @@ class VodActivity : AppCompatActivity() {
             if (query.isBlank()) {
                 searchJob?.cancel()
                 searchResults = emptyList()
-                render()
+                // Liste d'un genre : la vider de sa recherche la recharge.
+                if (genreFilter.isNotEmpty()) startGenreFilter() else render()
             } else {
                 startSearch()
             }
@@ -375,6 +392,14 @@ class VodActivity : AppCompatActivity() {
             binding.loadingPane.visibility = View.GONE
             // Entrée de menu « Téléchargements » : on saute directement sur la
             // catégorie hors-ligne, même sans catégorie de catalogue.
+            // Liste filtrée sur un genre : tous les films qui portent un des
+            // mots-clés, dans l'ordre du portail.
+            if (genreFilter.isNotEmpty()) {
+                buildCategories()
+                startGenreFilter()
+                loadCounts()
+                return@launch
+            }
             val requested = pendingCategory
             if (requested != null) {
                 pendingCategory = null
@@ -761,6 +786,8 @@ class VodActivity : AppCompatActivity() {
 
     private fun openCategory(id: String) {
         searchJob?.cancel()
+        // Une catégorie choisie quitte la liste filtrée sur un genre.
+        genreFilter = emptyList()
         if (query.isNotBlank()) {
             query = ""
             binding.vodSearch.setText("")
@@ -862,6 +889,16 @@ class VodActivity : AppCompatActivity() {
             }
             return
         }
+        if (genreFilter.isNotEmpty() && query.isBlank()) {
+            binding.vodCount.text = when {
+                searchScanned == 0 -> "Recherche des films « $genreLabel »…"
+                searchScanned < searchTotal ->
+                    "Recherche… $searchScanned/$searchTotal catégories · " +
+                        "${searchResults.size} films"
+                else -> "${searchResults.size} film(s) · $genreLabel"
+            }
+            return
+        }
         if (categories.isEmpty()) {
             binding.vodCount.text = ""
             return
@@ -954,6 +991,44 @@ class VodActivity : AppCompatActivity() {
         }
     }
 
+    /** Vrai si le titre ou sa catégorie porte un mot-clé du genre demandé. */
+    private fun matchesGenre(item: VodItem): Boolean {
+        val text = (item.name.orEmpty() + " " + item.category.orEmpty()).lowercase(Locale.ROOT)
+        return genreFilter.any { text.contains(it) }
+    }
+
+    /**
+     * Liste filtrée sur un genre : tous les films du catalogue qui portent un
+     * des mots-clés, dans l'ordre du portail. Le cache disque donne tout de
+     * suite les premiers titres ; les catégories complètent ensuite.
+     */
+    private fun startGenreFilter() {
+        searchJob?.cancel()
+        searchResults = emptyList()
+        val catalog = categories
+        searchScanned = 0
+        searchTotal = catalog.size
+        render()
+        searchJob = lifecycleScope.launch {
+            val found = LinkedHashMap<String, VodItem>()
+            val cached = withContext(Dispatchers.IO) { repo.cachedVod(kind) }
+            if (!isActive) return@launch
+            cached.filter { matchesGenre(it) }.forEach { found[it.id] = it }
+            if (found.isNotEmpty()) {
+                searchResults = found.values.toList()
+                render()
+            }
+            for (category in catalog) {
+                val list = repo.loadVodCategory(kind, category.id, category.name)
+                if (!isActive) return@launch
+                list.filter { matchesGenre(it) }.forEach { found[it.id] = it }
+                searchScanned++
+                searchResults = found.values.toList()
+                render()
+            }
+        }
+    }
+
     private fun render() {
         // Nouvelle liste : nouveau quota de recherche d'affiches.
         posterLookups = 0
@@ -965,7 +1040,8 @@ class VodActivity : AppCompatActivity() {
         binding.posterGrid.visibility = View.VISIBLE
         // Corbeille sur les affiches uniquement dans l'écran « Téléch. ».
         posterAdapter.showDelete = false
-        val searching = query.isNotBlank()
+        val genreOnly = genreFilter.isNotEmpty() && query.isBlank()
+        val searching = query.isNotBlank() || genreOnly
         val list = sort(if (searching) searchResults else items)
         posterAdapter.submit(list)
         updateCountsLabel()
@@ -978,6 +1054,10 @@ class VodActivity : AppCompatActivity() {
             searching -> if (list.isEmpty()) showEmpty(
                 if (searchDone) "Aucun résultat" else "Recherche…",
                 when {
+                    genreOnly && searchDone ->
+                        "Aucun film ne porte le genre « $genreLabel »."
+                    genreOnly ->
+                        "Recherche des films du genre « $genreLabel » dans le catalogue."
                     currentCategory == DOWNLOADS && searchDone ->
                         "Aucun téléchargement ne correspond à « $query »."
                     currentCategory == DOWNLOADS -> "Recherche dans les téléchargements."
