@@ -68,7 +68,11 @@ data class FeaturedFilm(
     val plot: String,
     val resume: Boolean = false,
     /** Origine du résumé (« IMDb en anglais », « Wikipédia en français »…). */
-    val plotSource: String = ""
+    val plotSource: String = "",
+    /** Fond large TMDB (16:9), quand la fiche en donne un. */
+    val backdrop: String = "",
+    /** Note TMDB, affichée quand le portail n'en donne pas. */
+    val rating: Double = 0.0
 )
 
 /** Qualité lue dans le titre du film : 4K, FHD, HD… */
@@ -209,8 +213,12 @@ class HomeAdapter(
 
         fun bind(film: FeaturedFilm) {
             // Note, année puis qualité : ce qui aide à choisir d'un coup d'œil.
+            val tmdbRating = film.rating.takeIf { it > 0.0 }?.let {
+                String.format(java.util.Locale.US, "%.1f", it)
+            }
             val meta = listOfNotNull(
-                film.item.rating.orEmpty().takeIf { it.isNotBlank() }?.let { "★ $it" },
+                (film.item.rating.orEmpty().takeIf { it.isNotBlank() }
+                    ?: tmdbRating?.let { "$it TMDB" })?.let { "★ $it" },
                 film.item.year.orEmpty().takeIf { it.isNotBlank() },
                 qualityTag(film.item.name.orEmpty()).takeIf { it.isNotBlank() },
                 // D'où vient la description affichée, quand elle n'est pas du portail.
@@ -223,9 +231,12 @@ class HomeAdapter(
             binding.featuredPlot.visibility = if (film.plot.isBlank()) View.GONE else View.VISIBLE
             binding.featuredAction.text =
                 if (film.resume) "▶  Reprendre la lecture" else "▶  Découvrir & Regarder"
-            // Affiche réduite à la taille du bandeau : pas d'image 4K décodée en RAM.
-            binding.featuredPoster.load(film.item.poster.orEmpty().takeIf { it.isNotBlank() }) {
-                size(640, 360)
+            // Fond large TMDB d'abord : il cadre mieux que l'affiche verticale.
+            // Image réduite à la taille du bandeau : pas d'image 4K décodée en RAM.
+            val image = film.backdrop.takeIf { it.isNotBlank() }
+                ?: film.item.poster.orEmpty().takeIf { it.isNotBlank() }
+            binding.featuredPoster.load(image) {
+                size(1280, 720)
                 crossfade(false)
                 placeholder(R.drawable.bg_poster)
                 error(R.drawable.bg_poster)

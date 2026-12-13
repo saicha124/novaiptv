@@ -1,7 +1,7 @@
 {
-  "versionCode": 319,
-  "versionName": "2.13.221",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.221.apk",
-  "changelog": "2.13.221 : le rail Nouveautés Films reprend la catégorie Nouveautés du portail, avec les mêmes films et le même ordre. Les rails Films récents et Séries récentes se complètent jusqu'à 20 titres. Les rails de genre reconnaissent aussi les noms de catégories en arabe (Action, Comédie, Drame...).",
+  "versionCode": 320,
+  "versionName": "2.13.222",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.222.apk",
+  "changelog": "2.13.222 : une rangée de genre est créée pour chaque catégorie du portail (Action, Aventure…), sans doublon avec les genres fixes. Le film du jour utilise le fond large TMDB et affiche la note TMDB quand le portail n'en donne pas.",
   "minSdk": 21
 }

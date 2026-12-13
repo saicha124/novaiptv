@@ -78,6 +78,10 @@ class MainActivity : AppCompatActivity() {
         const val TOP_LIMIT = 20
         /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
         const val GENRE_FILL = 20
+        /** Catégories du portail lues au plus pour les rails de genre. */
+        const val PORTAL_CATEGORY_LIMIT = 10
+        /** Rails de genre ajoutés depuis les catégories du portail, au plus. */
+        const val PORTAL_GENRE_RAILS = 8
         /** Rails de l'accueil, dans l'ordre d'affichage, pour la personnalisation. */
         val HOME_RAILS = listOf(
             "resume" to "Reprendre la lecture",
@@ -221,6 +225,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
     private var featuredFilm: VodItem? = null
+    /** Fond large TMDB du film du jour, quand il existe. */
+    private var featuredBackdrop = ""
+    /** Note TMDB du film du jour, quand elle existe. */
+    private var featuredRating = 0.0
     private var featuredPlot = ""
     /** Origine du résumé du bandeau (« IMDb en anglais », « Wikipédia… »). */
     private var featuredPlotSource = ""
@@ -242,6 +250,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Rails de genre (Action, Comédie, Thriller, Animation, Science-fiction, Drame). */
     private var genreRails: List<GenreRail> = emptyList()
+
+    /** Rails de genre ajoutés depuis les catégories du portail, une par catégorie. */
+    private var portalGenreRails: List<GenreRail> = emptyList()
+
+    /** Tous les rails de genre affichés : fixes puis ceux du portail. */
+    private fun allGenreRails(): List<GenreRail> = genreRails + portalGenreRails
 
     /** Rangée de l'accueil qui porte le focus, pour ne faire défiler que sur changement. */
     private var focusedHomeRow = -1
@@ -1170,7 +1184,7 @@ class MainActivity : AppCompatActivity() {
         movieRail.section()?.let { sections.add(it) }
         topMovieRail.section(films, heavyTop[VodItem.KIND_MOVIE].orEmpty())?.let { sections.add(it) }
         val genreLog = ArrayList<String>()
-        genreRails.forEach { rail ->
+        allGenreRails().forEach { rail ->
             val ready = heavyGenres[rail.railId].orEmpty()
             rail.section(films, ready)?.let { sections.add(it) }
             genreLog.add(
@@ -1181,7 +1195,9 @@ class MainActivity : AppCompatActivity() {
         if (genreLog.isNotEmpty()) TimingLog.log("rails genre: ${genreLog.joinToString(" · ")}")
         // Un genre encore vide : les catégories du portail peuvent le remplir
         // même quand le catalogue complet n'est pas encore en cache.
-        if (genreRails.any { heavyGenres[it.railId].orEmpty().size < GENRE_FILL }) {
+        if (portalGenreRails.isEmpty() ||
+            allGenreRails().any { heavyGenres[it.railId].orEmpty().size < GENRE_FILL }
+        ) {
             ensureGenrePortalFill()
         }
         // Séries récentes : uniquement les séries en français, comme pour les films.
@@ -1245,7 +1261,9 @@ class MainActivity : AppCompatActivity() {
                         it,
                         featuredPlot,
                         repo.store.vodPosition(it.id) > 0L,
-                        featuredPlotSource
+                        featuredPlotSource,
+                        featuredBackdrop,
+                        featuredRating
                     )
                 }
             )
@@ -1823,6 +1841,7 @@ class MainActivity : AppCompatActivity() {
         heavyTop.clear()
         heavyGenres.clear()
         portalFilled.clear()
+        portalGenreRails = emptyList()
         heavyKey = ""
         heavyJob?.cancel()
         heavyJob = null
@@ -1830,6 +1849,8 @@ class MainActivity : AppCompatActivity() {
         homeSeeded = false
         homeVodAttemptAt = 0L
         featuredFilm = null
+        featuredBackdrop = ""
+        featuredRating = 0.0
         featuredPlot = ""
         featuredPlotSource = ""
         movieRail.invalidate()
@@ -2046,7 +2067,7 @@ class MainActivity : AppCompatActivity() {
         if (genres.isNotEmpty()) {
             genres.values.forEach { ids += it.map { v -> v.id } }
         } else {
-            genreRails.forEach { rail -> ids += rail.items(filmPool).map { it.id } }
+            allGenreRails().forEach { rail -> ids += rail.items(filmPool).map { it.id } }
         }
         ids += movieRail.currentMovies().map { it.id }
         return ids
@@ -2068,6 +2089,8 @@ class MainActivity : AppCompatActivity() {
             }.getOrNull()
             if (sel != null) {
                 featuredFilm = sel.iptvItem
+                featuredBackdrop = sel.backdrop
+                featuredRating = sel.rating
                 featuredPlot = sel.overview
                 featuredPlotSource = sel.source
                 repo.store.featuredFilmId = sel.iptvItem.id
@@ -2129,6 +2152,9 @@ class MainActivity : AppCompatActivity() {
         // prend sa place.
         val pick = ordered.first()
         featuredFilm = pick
+        // Film choisi sans fiche TMDB : ni fond large ni note TMDB.
+        featuredBackdrop = ""
+        featuredRating = 0.0
         repo.store.featuredFilmId = pick.id
         // Description déjà reçue pour ce film : elle s'affiche tout de suite,
         // même sans réseau, au lieu de laisser le bandeau muet.
@@ -2225,7 +2251,9 @@ class MainActivity : AppCompatActivity() {
                 item,
                 featuredPlot,
                 repo.store.vodPosition(item.id) > 0L,
-                featuredPlotSource
+                featuredPlotSource,
+                featuredBackdrop,
+                featuredRating
             )
         )
         // Le catalogue arrive après le premier rendu : le bandeau prend le focus ici.
@@ -2914,12 +2942,23 @@ class MainActivity : AppCompatActivity() {
     private inner class GenreRail(
         val railId: String,
         val label: String,
-        private val keywords: List<String>
+        private val keywords: List<String>,
+        /** Nom exact de la catégorie du portail, pour un rail venu du portail. */
+        private val portalCategory: String? = null
     ) {
         /** Vrai si un titre ou un nom de catégorie du portail parle de ce genre. */
         fun matches(text: String): Boolean {
+            if (portalCategory != null) {
+                return text.trim().equals(portalCategory.trim(), ignoreCase = true)
+            }
             val lower = text.lowercase()
             return keywords.any { lower.contains(it) }
+        }
+
+        /** Vrai si le film est rangé par le portail dans la catégorie du rail. */
+        private fun owns(item: VodItem): Boolean {
+            val name = portalCategory ?: return false
+            return item.category.orEmpty().trim().equals(name.trim(), ignoreCase = true)
         }
 
         /**
@@ -2935,6 +2974,13 @@ class MainActivity : AppCompatActivity() {
             // Un portail qui ne marque aucune langue garde son catalogue,
             // sinon la rangée resterait vide.
             val scoped = films.filter { isFrench(it) }.ifEmpty { films }
+            // Rail venu du portail : seuls les films de cette catégorie, jamais
+            // un film d'une autre catégorie en complément.
+            if (portalCategory != null) {
+                return scoped.filter { owns(it) }
+                    .shuffled(java.util.Random(seed))
+                    .take(GENRE_FILL)
+            }
             return scoped
                 .filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") }
                 .shuffled(java.util.Random(seed))
@@ -3090,10 +3136,18 @@ class MainActivity : AppCompatActivity() {
                     val deduped = padRail(base, seriesPool, 20, topSeriesIds)
                     if (deduped.size >= MIN_RAIL_CARDS) deduped else padRail(base, seriesPool, 20)
                 }
+                // Rails fixes puis rails venus des catégories du portail :
+                // ils sont recalculés sur le catalogue courant à chaque slot.
+                val genres = LinkedHashMap<String, List<VodItem>>()
+                genreRails.forEach { genres[it.railId] = it.items(filmPool) }
+                portalGenreRails.forEach { rail ->
+                    val items = rail.items(filmPool)
+                    if (items.size >= MIN_RAIL_CARDS) genres[rail.railId] = items
+                }
                 HeavyRails(
                     topMovies = topMovies,
                     topSeries = topSeries,
-                    genres = genreRails.associate { it.railId to it.items(filmPool) }
+                    genres = genres
                 ) to Pair(recentMovies, recentSeries)
             }
             if (isFinishing || isDestroyed) return@launch
@@ -3127,64 +3181,105 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Complète les rails de genre avec les catégories du portail (Stalker).
+     * Complète les rails de genre et ajoute une rangée par catégorie du portail.
      * Le portail nomme souvent ses catégories comme le genre (« Action »,
-     * « Comédie », « Thriller ») alors que les titres, eux, ne portent ni le
-     * genre dans leur nom ni dans leur catégorie enregistrée. On charge au plus
-     * une catégorie par genre, on garde les films, et on republie une fois.
+     * « Aventure ») alors que les titres, eux, ne portent ni le genre dans leur
+     * nom ni dans leur catégorie enregistrée. Chaque catégorie est lue une fois,
+     * puis sert d'abord aux genres fixes, ensuite aux rangées du portail.
      */
     private suspend fun fillGenresFromPortal(local: Map<String, List<VodItem>>) {
-        val sparse = genreRails.filter { (local[it.railId]?.size ?: 0) < GENRE_FILL }
-        if (sparse.isEmpty()) return
         val sourceId = repo.store.activePlaylistId
         val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
             .getOrElse { error ->
                 if (error is java.util.concurrent.CancellationException) throw error
                 emptyList()
             }
-            .filter { it.id != "*" && it.name.isNotBlank() }
+            .filter { it.id != "*" && it.name.isNotBlank() && isGenreCategoryName(it.name) }
         if (categories.isEmpty()) return
-        val filled = HashMap<String, List<VodItem>>()
-        for (rail in sparse) {
-            // Changement de source ou coroutine annulée : on arrête tout de suite.
+        // Une seule lecture par catégorie, plafonnée : on ne télécharge pas tout
+        // l'abonnement à chaque quart d'heure.
+        val loaded = LinkedHashMap<String, Pair<VodCategory, List<VodItem>>>()
+        for (category in categories) {
+            if (loaded.size >= PORTAL_CATEGORY_LIMIT) break
             if (portalStopped(sourceId)) return
+            val items = runCatching { repo.moviesOfCategory(category) }
+                .getOrElse { error ->
+                    if (error is java.util.concurrent.CancellationException) throw error
+                    emptyList()
+                }
+            // Les films lus après un changement de source ne sont pas gardés.
+            if (portalStopped(sourceId)) return
+            if (items.isNotEmpty()) loaded[category.id] = category to items
+        }
+        if (loaded.isEmpty()) return
+        val filled = LinkedHashMap<String, List<VodItem>>()
+        for (rail in genreRails) {
             val pool = ArrayList<VodItem>()
             local[rail.railId]?.let { pool.addAll(it) }
             var picked = rail.pick(pool)
-            // Plusieurs catégories du même genre au besoin : une catégorie
-            // presque vide ne doit pas laisser la rangée incomplète. Trois au
-            // maximum, pour ne pas télécharger tout le portail.
+            // Plusieurs catégories du même genre au besoin : trois au maximum.
             var tried = 0
-            for (category in categories.filter { rail.matches(it.name) }) {
+            for ((_, entry) in loaded) {
+                val category = entry.first
                 if (tried >= 3 || picked.size >= GENRE_FILL) break
+                if (!rail.matches(category.name)) continue
                 tried++
-                val items = runCatching { repo.moviesOfCategory(category) }
-                    .getOrElse { error ->
-                        if (error is java.util.concurrent.CancellationException) throw error
-                        emptyList()
-                    }
-                // Les films lus après un changement de source ne sont pas gardés.
-                if (portalStopped(sourceId)) return
                 // La catégorie prouve le genre : un titre sans catégorie
                 // enregistrée prend le nom de la catégorie lue.
-                pool.addAll(items.map {
+                pool.addAll(entry.second.map {
                     if (it.category.isNullOrBlank()) it.copy(category = category.name) else it
                 })
                 picked = rail.pick(pool)
             }
             if (picked.size > (local[rail.railId]?.size ?: 0)) filled[rail.railId] = picked
         }
-        if (filled.isEmpty() || portalStopped(sourceId)) return
+        // Puis une rangée par catégorie du portail qui n'alimente aucun genre fixe.
+        val taken = genreRails.filter {
+            (filled[it.railId] ?: local[it.railId]).orEmpty().size >= MIN_RAIL_CARDS
+        }
+        val dynamic = ArrayList<GenreRail>()
+        for ((_, entry) in loaded) {
+            if (dynamic.size >= PORTAL_GENRE_RAILS) break
+            val (category, items) = entry
+            if (taken.any { it.matches(category.name) }) continue
+            val rail = GenreRail(
+                "genre_portal_" + Integer.toHexString(category.id.hashCode()),
+                portalRailLabel(category.name),
+                emptyList(),
+                category.name
+            )
+            val picked = rail.pick(items)
+            if (picked.size < MIN_RAIL_CARDS) continue
+            dynamic.add(rail)
+            filled[rail.railId] = picked
+        }
+        if ((filled.isEmpty() && portalGenreRails.isEmpty()) || portalStopped(sourceId)) return
+        portalGenreRails = dynamic
         heavyGenres.putAll(filled)
         portalFilled.addAll(filled.keys)
         TimingLog.log(
             "rails genre: repli portail · " + filled.entries.joinToString(" · ") { entry ->
-                "${genreRails.firstOrNull { it.railId == entry.key }?.label ?: entry.key}" +
+                "${allGenreRails().firstOrNull { it.railId == entry.key }?.label ?: entry.key}" +
                     "=${entry.value.size}"
             }
         )
         publishHome(homeMovies, homeSeries)
     }
+
+    /** Vrai si la catégorie du portail peut porter un rail de genre. */
+    private fun isGenreCategoryName(name: String): Boolean {
+        if (TOP_CATEGORY.containsMatchIn(name)) return false
+        val lower = name.lowercase()
+        val skip = listOf(
+            "nouveaut", "nouveaute", "nouveauté", "new", "recent", "récents", "dernier",
+            "adult", "xxx", "porn", "erotic", "18+"
+        )
+        return skip.none { lower.contains(it) }
+    }
+
+    /** Nom de rail lisible : le compte du portail (« Action (120) ») est retiré. */
+    private fun portalRailLabel(name: String): String =
+        name.replace(GROUP_COUNT_REGEX, "").trim().ifBlank { name.trim() }
 
     /** Vrai si le repli sur le portail doit s'arrêter : source changée ou annulé. */
     private suspend fun portalStopped(sourceId: String): Boolean {
