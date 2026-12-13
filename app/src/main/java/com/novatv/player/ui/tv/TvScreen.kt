@@ -14,10 +14,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.novatv.player.model.Channel
+import com.novatv.player.model.Program
 import com.novatv.player.ui.tv.TvUiState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 
 @Composable
 fun TvScreen(
@@ -26,9 +33,30 @@ fun TvScreen(
     onChannelClick: (com.novatv.player.model.Channel) -> Unit = {},
     onNavigate: (String) -> Unit = {},
     onHomeClick: () -> Unit = {},
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    isPipMode: Boolean = false,
+    programsFor: (Channel) -> List<Program> = { emptyList() },
+    programAt: (Channel) -> Program? = { null },
+    nextProgram: (Channel) -> Program? = { null },
+    onEnterPip: () -> Unit = {},
+    onPlayingChannelChange: (Channel) -> Unit = {}
 ) {
     var activeFocusArea by rememberSaveable { mutableStateOf("CATEGORIES") }
+    var showFavDialog by remember { mutableStateOf(false) }
+    var showBouquetsDialog by remember { mutableStateOf(false) }
+    var playingChannelId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    if (isPipMode) {
+        val ch = state.channels.firstOrNull { it.id == playingChannelId }
+            ?: state.channels.firstOrNull()
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(ch?.name ?: "NovaTV", color = Color.White, fontSize = 12.sp)
+        }
+        return
+    }
 
     BackHandler {
         when (activeFocusArea) {
@@ -73,7 +101,8 @@ fun TvScreen(
                     activeFocusArea = activeFocusArea,
                     onFocusAreaChange = { activeFocusArea = it },
                     onHomeClick = onHomeClick,
-                    onNavigate = onNavigate
+                    onNavigate = onNavigate,
+                    onBouquetClick = { showBouquetsDialog = true }
                 )
             }
             if (bouquetsWidth > 0.dp) {
@@ -91,9 +120,36 @@ fun TvScreen(
                 activeFocusArea = activeFocusArea,
                 onFocusAreaChange = { activeFocusArea = it },
                 channels = if (state.selectedChannels.isNotEmpty()) state.selectedChannels else state.channels,
-                onChannelClick = onChannelClick
+                onChannelClick = onChannelClick,
+                playingChannelId = playingChannelId,
+                onPlayingChannelChange = { ch ->
+                    playingChannelId = ch.id
+                    onPlayingChannelChange(ch)
+                },
+                programsFor = programsFor,
+                programAt = programAt,
+                nextProgram = nextProgram,
+                onFavoriteClick = { showFavDialog = true },
+                onEnterPip = onEnterPip
             )
         }
+    }
+
+    if (showFavDialog) {
+        AlertDialog(
+            onDismissRequest = { showFavDialog = false },
+            confirmButton = { TextButton(onClick = { showFavDialog = false }) { Text("Fermer") } },
+            title = { Text("Ajouter aux favoris") },
+            text = { Text("Fonctionnalité en cours de portage.") }
+        )
+    }
+    if (showBouquetsDialog) {
+        AlertDialog(
+            onDismissRequest = { showBouquetsDialog = false },
+            confirmButton = { TextButton(onClick = { showBouquetsDialog = false }) { Text("Fermer") } },
+            title = { Text("Gestion des bouquets") },
+            text = { Text("${state.groups.size} bouquets disponibles.") }
+        )
     }
 }
 

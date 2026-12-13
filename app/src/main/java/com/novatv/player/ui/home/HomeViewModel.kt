@@ -64,7 +64,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 .filter { FrenchFilter.isFrench(it) }
                 .take(15)
             if (recents.isNotEmpty()) {
-                rails.add(HomeRail("⏱️ Reprendre", recents.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+                rails.add(HomeRail("⏱️ Reprendre", recents.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
             }
 
             // Hero featured selection order
@@ -75,31 +75,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 ?: top15.firstOrNull()
                 ?: newMovies.firstOrNull()
                 ?: films.firstOrNull()
-            val featured = featuredItem?.let { HomeFeatured(it.name, it.category ?: it.rating ?: it.year ?: "", it.poster) }
+            val featured = featuredItem?.let { HomeFeatured(it.name, repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, it.poster) }
 
             // Nouveautés
             if (newMovies.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Films", newMovies.take(20).map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+                rails.add(HomeRail("🆕 Nouveautés Films", newMovies.take(20).map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
             }
             val newSeries = recentByYear(seriesFr).take(30)
             if (newSeries.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Séries", newSeries.take(20).map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+                rails.add(HomeRail("🆕 Nouveautés Séries", newSeries.take(20).map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
             }
 
             // Top 100 by rating (local) - TMDB cross-match not ported
             val topFilms = films.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
             if (topFilms.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top film du moment", topFilms.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+                rails.add(HomeRail("🔥 Top film du moment", topFilms.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
             }
             val topSeries = seriesFr.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
             if (topSeries.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top séries du moment", topSeries.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+                rails.add(HomeRail("🔥 Top séries du moment", topSeries.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
             }
 
             // Random rails with 15-min rotation
             val randomFilms = seededShuffle(films, rotationSeed).take(20)
             if (randomFilms.isNotEmpty()) {
-                rails.add(HomeRail("🎲 20 films au hasard", randomFilms.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+                rails.add(HomeRail("🎲 20 films au hasard", randomFilms.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
             }
             // Genre rails
             listOf("Action", "Comédie", "Thriller", "Animation", "Science", "Drame", "Horreur", "Romance").forEach { g ->
@@ -107,7 +107,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val deduped = dedupVods(picks).take(20)
                 if (deduped.size >= 2) {
                     val shuffled = seededShuffle(deduped, rotationSeed xor g.lowercase().hashCode().toLong()).take(20)
-                    rails.add(HomeRail(g, shuffled.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+                    rails.add(HomeRail(g, shuffled.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
                 }
             }
 
@@ -140,7 +140,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
         val recent = repo.store.vodRecent.take(15)
         if (recent.isNotEmpty()) {
-            out.add(HomeRail("🕒 Chaînes récentes", recent.map { RailCard(it.name, subtitle = it.category ?: it.year ?: it.rating ?: "", imageUrl = it.poster, vodItem = it) }))
+            out.add(HomeRail("🕒 Chaînes récentes", recent.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "" }, imageUrl = it.poster, vodItem = it) }))
         }
         return out
     }

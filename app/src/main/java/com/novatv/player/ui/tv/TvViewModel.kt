@@ -7,6 +7,8 @@ import com.novatv.player.App
 import com.novatv.player.data.Repo
 import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
+import com.novatv.player.model.Program
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -28,9 +30,54 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.value = TvUiState(loading = true)
             repo.loadFromCache()
-            val channels = repo.visibleChannels()
+            val raw = repo.visibleChannels()
+            val channels = deduplicateChannels(raw)
             val groups = repo.groups(channels)
             _state.value = TvUiState(loading = false, channels = channels, groups = groups, selectedGroupKey = groups.firstOrNull()?.key ?: "all", selectedChannels = channels)
+        }
+    }
+
+    /** Déduplication intelligente des chaînes par nom normalisé (spec TV). */
+    private fun deduplicateChannels(channels: List<Channel>): List<Channel> {
+        val groups = LinkedHashMap<String, MutableList<Channel>>()
+        for (ch in channels) {
+            val key = normalizeChannelName(ch.name)
+            groups.getOrPut(key) { mutableListOf() }.add(ch)
+        }
+        val out = ArrayList<Channel>()
+        for ((_, group) in groups) {
+            if (group.size == 1) { out.add(group.first()); continue }
+            val chosen = group.maxByOrNull { qualityRank(it.name) } ?: group.first()
+            val finalCh = if (chosen.tvgId.isBlank()) {
+                val donor = group.firstOrNull { it.tvgId.isNotBlank() }
+                donor?.let { chosen.copy(tvgId = it.tvgId) } ?: chosen
+            } else chosen
+            out.add(finalCh)
+        }
+        return out
+    }
+
+    private fun normalizeChannelName(name: String): String {
+        var s = name.lowercase(Locale.ROOT)
+        s = s.replace(Regex("\\[fr\\]|fr:|fr\\||tnt"), " ")
+        s = s.replace(Regex("4k|uhd|fhd|hd|hevc"), " ")
+        s = s.replace(Regex("[^a-z0-9 ]"), " ")
+        s = s.replace(Regex("\\s+"), " ").trim()
+        return s
+    }
+
+    private fun qualityRank(name: String): Int {
+        val n = name.lowercase(Locale.ROOT)
+        return when {
+            n.contains("sd") && !n.contains("hd") -> 10
+            !(n.contains("hd") || n.contains("4k") || n.contains("uhd") ||
+                n.contains("hevc") || n.contains("fhd") || n.contains("1080") ||
+                n.contains("720") || n.contains("2160")) -> 9
+            n.contains("4k") || n.contains("uhd") || n.contains("hdr") ||
+                n.contains("hevc") || n.contains("2160") -> 4
+            n.contains("fhd") || n.contains("1080") -> 6
+            n.contains("hd") || n.contains("720") -> 8
+            else -> 5
         }
     }
 
@@ -45,6 +92,11 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.value = s.copy(selectedGroupKey = key, selectedChannels = filtered)
     }
+
+    fun programsFor(channel: Channel): List<Program> = repo.programsFor(channel)
+    fun programAt(channel: Channel): Program? = repo.programAt(channel)
+    fun nextProgram(channel: Channel): Program? =
+        repo.programsFor(channel).firstOrNull { it.start > System.currentTimeMillis() }
 
     fun channelsForSelected(): List<Channel> {
         val s = _state.value

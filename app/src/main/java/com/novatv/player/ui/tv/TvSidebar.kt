@@ -89,7 +89,8 @@ fun SidebarColumn(
     activeFocusArea: String,
     onFocusAreaChange: (String) -> Unit,
     onHomeClick: () -> Unit,
-    onNavigate: (String) -> Unit = {}
+    onNavigate: (String) -> Unit = {},
+    onBouquetClick: () -> Unit = {}
 ) {
     val compact = width.value <= 70f
     Column(
@@ -121,6 +122,7 @@ fun SidebarColumn(
                         "series" -> onNavigate("series")
                         "downloads" -> onNavigate("downloads")
                         "settings" -> onNavigate("settings")
+                        "bouquet" -> onBouquetClick()
                         else -> onFocusAreaChange("GROUPS")
                     }
                 }

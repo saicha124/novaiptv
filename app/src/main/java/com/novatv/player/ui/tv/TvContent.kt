@@ -1,6 +1,7 @@
 package com.novatv.player.ui.tv
 
 import com.novatv.player.model.Channel
+import com.novatv.player.model.Program
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,9 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 data class ChannelRow(val id: String, val name: String, val number: Int, val quality: String = "HD")
 
@@ -46,7 +51,14 @@ fun ContentColumn(
     activeFocusArea: String,
     onFocusAreaChange: (String) -> Unit,
     channels: List<Channel> = emptyList(),
-    onChannelClick: (Channel) -> Unit = {}
+    onChannelClick: (Channel) -> Unit = {},
+    playingChannelId: String? = null,
+    onPlayingChannelChange: (Channel) -> Unit = {},
+    programsFor: (Channel) -> List<Program> = { emptyList() },
+    programAt: (Channel) -> Program? = { null },
+    nextProgram: (Channel) -> Program? = { null },
+    onFavoriteClick: () -> Unit = {},
+    onEnterPip: () -> Unit = {}
 ) {
     val rows = remember(channels) {
         channels.mapIndexed { index, ch ->
@@ -54,13 +66,34 @@ fun ContentColumn(
         }
     }
     var focusedChannel by remember(channels) { mutableStateOf(rows.firstOrNull()) }
+    val playingChannel = channels.firstOrNull { it.id == (playingChannelId ?: focusedChannel?.id) }
+        ?: channels.firstOrNull { it.id == focusedChannel?.id }
+
+    // Zapping anti-spam (debounce 450 ms)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(focusedChannel) {
+        val ch = channels.firstOrNull { it.id == focusedChannel?.id } ?: return@LaunchedEffect
+        delay(450)
+        onPlayingChannelChange(ch)
+    }
+
+    val currentProg = playingChannel?.let { programAt(it) }
+    val nextProg = playingChannel?.let { nextProgram(it) }
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .background(TvColors.ContentBg)
     ) {
-        TopInfoSection(focusedChannel = focusedChannel)
+        TopInfoSection(
+            focusedChannel = focusedChannel,
+            playingChannel = playingChannel,
+            currentProgram = currentProg,
+            nextProgram = nextProg,
+            onMiniPlayerClick = { playingChannel?.let(onChannelClick) },
+            onFavoriteClick = onFavoriteClick,
+            onEnterPip = onEnterPip
+        )
         TimelineHeader(channelCount = channels.size)
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(rows) { row ->
@@ -68,6 +101,8 @@ fun ContentColumn(
                 ChannelEpgRow(
                     channel = row,
                     isFocused = row.id == focusedChannel?.id,
+                    isPlaying = row.id == playingChannel?.id,
+                    currentProgramTitle = ch?.let { programAt(it)?.title } ?: "",
                     onFocus = { focusedChannel = row; onFocusAreaChange("CHANNELS_LIST") },
                     onClick = { if (ch != null) onChannelClick(ch) }
                 )
@@ -77,7 +112,17 @@ fun ContentColumn(
 }
 
 @Composable
-fun TopInfoSection(focusedChannel: ChannelRow?) {
+fun TopInfoSection(
+    focusedChannel: ChannelRow?,
+    playingChannel: Channel? = null,
+    currentProgram: Program? = null,
+    nextProgram: Program? = null,
+    onMiniPlayerClick: () -> Unit = {},
+    onFavoriteClick: () -> Unit = {},
+    onEnterPip: () -> Unit = {}
+) {
+    val name = playingChannel?.name ?: focusedChannel?.name
+    val quality = playingChannel?.let { qualityOf(it.name) } ?: focusedChannel?.quality ?: "HD"
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -96,14 +141,15 @@ fun TopInfoSection(focusedChannel: ChannelRow?) {
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black)
                     .border(1.5.dp, TvColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .clickable { onMiniPlayerClick() }
             ) {
-                if (focusedChannel == null) {
+                if (name == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("Aucune chaîne", color = Color.White.copy(alpha = 0.5f))
                     }
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(focusedChannel.name, color = Color.White.copy(alpha = 0.7f))
+                        Text(name, color = Color.White.copy(alpha = 0.7f))
                     }
                     // Live badge
                     Box(
@@ -121,10 +167,10 @@ fun TopInfoSection(focusedChannel: ChannelRow?) {
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
                             .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
-                            .border(1.dp, qualityColor(focusedChannel.quality), RoundedCornerShape(4.dp))
+                            .border(1.dp, qualityColor(quality), RoundedCornerShape(4.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(focusedChannel.quality, color = qualityColor(focusedChannel.quality), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(quality, color = qualityColor(quality), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -133,7 +179,7 @@ fun TopInfoSection(focusedChannel: ChannelRow?) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = focusedChannel?.name ?: "",
+                        text = name ?: "",
                         color = TvColors.Accent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -146,44 +192,72 @@ fun TopInfoSection(focusedChannel: ChannelRow?) {
                     ) {
                         Text("Bouquet", color = Color.White, fontSize = 10.sp)
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clickable { onFavoriteClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("★", color = Color(0xFFFFD700), fontSize = 16.sp)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = focusedChannel?.name?.let { "Programme en cours" } ?: "Appuyez sur OK pour ouvrir cette chaîne",
+                    text = currentProgram?.title ?: name?.let { "Programme en cours" } ?: "Appuyez sur OK pour ouvrir cette chaîne",
                     color = Color.White,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "EN COURS  •  20:00 – 21:30  •  encore 45 min",
-                    color = Color(0xFF80D8FF),
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = 0.4f,
-                    modifier = Modifier
-                        .width(260.dp)
-                        .height(4.dp),
-                    color = TvColors.Accent,
-                    trackColor = Color.White.copy(alpha = 0.16f)
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Description du programme en cours de diffusion.",
-                    color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 2
-                )
+                if (currentProgram != null) {
+                    Text(
+                        text = "EN COURS  •  ${formatTime(currentProgram.start)} – ${formatTime(currentProgram.stop)}  •  encore ${((currentProgram.stop - System.currentTimeMillis()) / 60000).coerceAtLeast(0)} min",
+                        color = Color(0xFF80D8FF),
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val total = (currentProgram.stop - currentProgram.start).coerceAtLeast(1L)
+                    val progress = ((System.currentTimeMillis() - currentProgram.start).toFloat() / total).coerceIn(0f, 1f)
+                    LinearProgressIndicator(
+                        progress = progress,
+                        modifier = Modifier
+                            .width(260.dp)
+                            .height(4.dp),
+                        color = TvColors.Accent,
+                        trackColor = Color.White.copy(alpha = 0.16f)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = currentProgram.desc.ifBlank { nextProgram?.title?.let { "À suivre : $it" } ?: "Description du programme en cours de diffusion." },
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2
+                    )
+                } else {
+                    Text(
+                        text = "Appuyez sur OK pour ouvrir cette chaîne en plein écran",
+                        color = Color(0xFF80D8FF),
+                        fontSize = 12.sp
+                    )
+                }
                 Spacer(Modifier.weight(1f))
-                Text(
-                    text = "[OK / ▶] Plein écran    [Menu] Ajouter aux favoris    [◀] Bouquets",
-                    color = Color.White.copy(alpha = 0.45f),
-                    fontSize = 11.sp
-                )
+                Row {
+                    Text(
+                        text = "[OK / ▶] Plein écran    [Menu] Favoris    [◀] Bouquets    [PiP] Mini-player",
+                        color = Color.White.copy(alpha = 0.45f),
+                        fontSize = 11.sp
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "PiP",
+                        color = TvColors.Accent,
+                        fontSize = 11.sp,
+                        modifier = Modifier.clickable { onEnterPip() }
+                    )
+                }
             }
         }
     }
@@ -220,7 +294,6 @@ fun TimelineHeader(channelCount: Int) {
                 }
             }
         }
-        // 6 time slots
         Row(modifier = Modifier.weight(1f)) {
             for (i in 0 until 6) {
                 Column(
@@ -242,9 +315,17 @@ fun TimelineHeader(channelCount: Int) {
 }
 
 @Composable
-fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit, onClick: () -> Unit = {}) {
+fun ChannelEpgRow(
+    channel: ChannelRow,
+    isFocused: Boolean,
+    isPlaying: Boolean = false,
+    currentProgramTitle: String = "",
+    onFocus: () -> Unit,
+    onClick: () -> Unit = {}
+) {
     val bg = when {
         isFocused -> Color(0xFF193552)
+        isPlaying -> Color(0xFF14273C)
         else -> TvColors.RowAlt1
     }
     Row(
@@ -253,8 +334,8 @@ fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit, 
             .height(74.dp)
             .background(bg)
             .border(
-                if (isFocused) 2.dp else 0.dp,
-                TvColors.Accent,
+                if (isFocused) 2.dp else if (isPlaying) 1.dp else 0.dp,
+                if (isFocused) TvColors.Accent else TvColors.Accent.copy(alpha = 0.45f),
                 RoundedCornerShape(0.dp)
             )
             .focusable()
@@ -271,7 +352,7 @@ fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit, 
         ) {
             Text(
                 text = "${channel.number}",
-                color = if (isFocused) TvColors.Accent else Color.White.copy(alpha = 0.6f),
+                color = if (isFocused || isPlaying) TvColors.Accent else Color.White.copy(alpha = 0.6f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.width(30.dp)
@@ -294,11 +375,16 @@ fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit, 
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
+                    if (isPlaying) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("● En lecture", color = TvColors.Green, fontSize = 10.sp)
+                    }
                 }
                 Text(
-                    text = "● En direct",
-                    color = TvColors.Green,
-                    fontSize = 11.sp
+                    text = if (currentProgramTitle.isNotBlank()) currentProgramTitle else "● En direct",
+                    color = if (currentProgramTitle.isNotBlank()) Color.White.copy(alpha = 0.7f) else TvColors.Green,
+                    fontSize = 11.sp,
+                    maxLines = 1
                 )
             }
             QualityBadge(channel.quality)
@@ -308,7 +394,6 @@ fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit, 
             modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            // Current program
             Box(
                 modifier = Modifier
                     .weight(1.15f)
@@ -330,7 +415,6 @@ fun ChannelEpgRow(channel: ChannelRow, isFocused: Boolean, onFocus: () -> Unit, 
                     Text(channel.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
-            // Next program
             Box(
                 modifier = Modifier
                     .weight(0.85f)
@@ -384,4 +468,10 @@ fun qualityColor(q: String): Color = when (q) {
     "FHD" -> Color(0xFF00BFFF)
     "HD" -> Color(0xFF64B5F6)
     else -> Color.White
+}
+
+private fun formatTime(ms: Long): String {
+    val cal = java.util.Calendar.getInstance()
+    cal.timeInMillis = ms
+    return "%02d:%02d".format(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
 }
