@@ -1,7 +1,7 @@
 {
-  "versionCode": 318,
-  "versionName": "2.13.220",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.220.apk",
-  "changelog": "2.13.220 : les rails Top film et Top séries fusionnent les classements TMDB et IMDb. TMDB passe d'abord ; IMDb complète le rail quand TMDB donne peu de titres présents dans l'abonnement ; AlloCiné reste en dernier.",
+  "versionCode": 319,
+  "versionName": "2.13.221",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.221.apk",
+  "changelog": "2.13.221 : le rail Nouveautés Films reprend la catégorie Nouveautés du portail, avec les mêmes films et le même ordre. Les rails Films récents et Séries récentes se complètent jusqu'à 20 titres. Les rails de genre reconnaissent aussi les noms de catégories en arabe (Action, Comédie, Drame...).",
   "minSdk": 21
 }

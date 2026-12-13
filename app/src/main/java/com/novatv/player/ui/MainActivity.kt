@@ -352,27 +352,41 @@ class MainActivity : AppCompatActivity() {
         topMovieRail = TopRail(VodItem.KIND_MOVIE)
         topSeriesRail = TopRail(VodItem.KIND_SERIES)
         genreRails = listOf(
-            GenreRail("genre_action", "Action", listOf("action", "guerre", "aventure")),
-            GenreRail("genre_comedy", "Comédie", listOf("comédie", "comedie", "comedy", "humour")),
             GenreRail(
-                "genre_thriller",
-                "Thriller",
-                listOf("thriller", "policier", "horreur", "épouvante", "suspense")
+                "genre_action", "Action",
+                listOf("action", "guerre", "aventure", "أكشن", "اكشن", "مغامرة", "حرب")
             ),
             GenreRail(
-                "genre_animation",
-                "Animation",
-                listOf("animation", "animé", "anime", "dessin anime", "dessin animé")
+                "genre_comedy", "Comédie",
+                listOf(
+                    "comédie", "comedie", "comedy", "humour",
+                    "كوميديا", "كوميدي", "ضحك"
+                )
             ),
             GenreRail(
-                "genre_scifi",
-                "Science-fiction",
-                listOf("science-fiction", "science fiction", "sci-fi", "scifi", "fantastique")
+                "genre_thriller", "Thriller",
+                listOf(
+                    "thriller", "policier", "horreur", "épouvante", "suspense",
+                    "إثارة", "اثارة", "رعب", "جريمة", "بوليسي"
+                )
             ),
             GenreRail(
-                "genre_drama",
-                "Drame",
-                listOf("drame", "drama", "dramatique")
+                "genre_animation", "Animation",
+                listOf(
+                    "animation", "animé", "anime", "dessin anime", "dessin animé",
+                    "أنيميشن", "انيميشن", "كرتون", "رسوم متحركة"
+                )
+            ),
+            GenreRail(
+                "genre_scifi", "Science-fiction",
+                listOf(
+                    "science-fiction", "science fiction", "sci-fi", "scifi", "fantastique",
+                    "خيال علمي"
+                )
+            ),
+            GenreRail(
+                "genre_drama", "Drame",
+                listOf("drame", "drama", "dramatique", "دراما")
             )
         )
 
@@ -1375,6 +1389,53 @@ class MainActivity : AppCompatActivity() {
             )
             .take(20)
     }
+
+    /**
+     * Complète un rail jusqu'à [limit] titres : le contenu de [base] d'abord,
+     * dans son ordre, puis les titres les plus récents de [pool] qui manquent.
+     * Les titres de [exclude] sont ignorés.
+     */
+    private fun padRail(
+        base: List<VodItem>,
+        pool: List<VodItem>,
+        limit: Int,
+        exclude: Set<String> = emptySet()
+    ): List<VodItem> {
+        val out = ArrayList<VodItem>(limit)
+        val seenIds = HashSet<String>()
+        val seenKeys = HashSet<String>()
+        fun add(item: VodItem): Boolean {
+            if (item.id in exclude) return false
+            if (!seenIds.add(item.id)) return false
+            val key = "${item.name.orEmpty().trim().lowercase()}|${vodYear(item)}"
+            if (!seenKeys.add(key)) return false
+            out.add(item)
+            return out.size >= limit
+        }
+        for (item in base) if (add(item)) return out
+        for (item in recentVod(pool)) if (add(item)) return out
+        return out
+    }
+
+    /**
+     * Titres de la catégorie « Nouveautés » du portail, dans l'ordre du portail.
+     * C'est la même liste que celle de l'onglet Films (ou Séries) quand on
+     * choisit cette catégorie. Le cache disque passe en premier.
+     */
+    private suspend fun portalNewTitles(kind: String): List<VodItem> = runCatching {
+        if (!repo.store.hasSource) return@runCatching emptyList<VodItem>()
+        val cached = repo.cachedVod(kind)
+        val catName = cached.mapNotNull { it.category?.trim() }
+            .firstOrNull { it.contains("NOUVEAUT", ignoreCase = true) }
+        val fromCache = if (catName.isNullOrBlank()) emptyList<VodItem>()
+        else cached.filter { it.category?.trim() == catName }
+        if (fromCache.size >= MIN_RAIL_CARDS) return@runCatching fromCache
+        val cat = repo.vodCategories(kind)
+            .firstOrNull { it.id != "*" && it.name.contains("NOUVEAUT", ignoreCase = true) }
+            ?: return@runCatching emptyList<VodItem>()
+        if (kind == VodItem.KIND_SERIES) repo.loadVodCategory(kind, cat.id, cat.name)
+        else repo.moviesOfCategory(cat)
+    }.getOrDefault(emptyList())
 
     /** Classement des chaînes de l'accueil, mémorisé une minute (voir plus bas). */
     private var liveHomeKey = ""
@@ -2964,6 +3025,14 @@ class MainActivity : AppCompatActivity() {
                         .filter { it.isNotBlank() }
                 }.getOrDefault(emptyList())
             }
+            // Catégories « Nouveautés » du portail : même liste et même ordre
+            // que dans l'onglet Films (et Séries).
+            val portalRecentMovies = withContext(Dispatchers.IO) {
+                portalNewTitles(VodItem.KIND_MOVIE)
+            }
+            val portalRecentSeries = withContext(Dispatchers.IO) {
+                portalNewTitles(VodItem.KIND_SERIES)
+            }
             val computed = withContext(Dispatchers.Default) {
                 val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
                 val filmPool = frenchFilms(movies).ifEmpty { movies }
@@ -2996,24 +3065,31 @@ class MainActivity : AppCompatActivity() {
                 val recentChartTitles = (tmdbRecentMovieTitles + allocineRecentTitles).distinct()
                 val rankedRecentMovies = if (recentChartTitles.isNotEmpty())
                     Charts.ranked(filmPool, recentChartTitles, 20) else emptyList()
-                val recentMoviesBase = if (rankedRecentMovies.size >= MIN_RAIL_CARDS)
-                    rankedRecentMovies else recentVod(filmPool)
-                // Les rails « récents » ne reprennent pas les titres déjà dans
-                // le rail « Top », pour ne pas afficher les mêmes séries/films.
-                val topMovieIds = topMovies.map { it.id }.toSet()
-                val recentMovies = if (recentMoviesBase.size > MIN_RAIL_CARDS) {
-                    val deduped = recentMoviesBase.filter { it.id !in topMovieIds }
-                    if (deduped.size >= MIN_RAIL_CARDS) deduped else recentMoviesBase
-                } else recentMoviesBase
+                // La catégorie « Nouveautés » du portail passe en premier : le
+                // rail montre les mêmes films, dans le même ordre, que cette
+                // catégorie de l'onglet Films.
+                val recentMovies = if (portalRecentMovies.size >= MIN_RAIL_CARDS) {
+                    padRail(portalRecentMovies, filmPool, 20)
+                } else {
+                    val base = if (rankedRecentMovies.size >= MIN_RAIL_CARDS)
+                        rankedRecentMovies else recentVod(filmPool)
+                    // Les rails « récents » ne reprennent pas les titres déjà
+                    // dans le rail « Top », sauf s'il n'y a pas assez de titres.
+                    val topMovieIds = topMovies.map { it.id }.toSet()
+                    val deduped = padRail(base, filmPool, 20, topMovieIds)
+                    if (deduped.size >= MIN_RAIL_CARDS) deduped else padRail(base, filmPool, 20)
+                }
                 val rankedRecentSeries = if (tmdbRecentSeriesTitles.isNotEmpty())
                     Charts.ranked(seriesPool, tmdbRecentSeriesTitles, 20) else emptyList()
-                val recentSeriesBase = if (rankedRecentSeries.size >= MIN_RAIL_CARDS)
-                    rankedRecentSeries else recentVod(seriesPool)
-                val topSeriesIds = topSeries.map { it.id }.toSet()
-                val recentSeries = if (recentSeriesBase.size > MIN_RAIL_CARDS) {
-                    val deduped = recentSeriesBase.filter { it.id !in topSeriesIds }
-                    if (deduped.size >= MIN_RAIL_CARDS) deduped else recentSeriesBase
-                } else recentSeriesBase
+                val recentSeries = if (portalRecentSeries.size >= MIN_RAIL_CARDS) {
+                    padRail(portalRecentSeries, seriesPool, 20)
+                } else {
+                    val base = if (rankedRecentSeries.size >= MIN_RAIL_CARDS)
+                        rankedRecentSeries else recentVod(seriesPool)
+                    val topSeriesIds = topSeries.map { it.id }.toSet()
+                    val deduped = padRail(base, seriesPool, 20, topSeriesIds)
+                    if (deduped.size >= MIN_RAIL_CARDS) deduped else padRail(base, seriesPool, 20)
+                }
                 HeavyRails(
                     topMovies = topMovies,
                     topSeries = topSeries,
