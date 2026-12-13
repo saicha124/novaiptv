@@ -87,8 +87,12 @@ import com.novatv.player.playback.ErrorCategory
 import com.novatv.player.playback.LiveController
 import com.novatv.player.playback.MediaType
 import com.novatv.player.playback.NetworkMonitor
+import com.novatv.player.playback.ContinuousLoadControl
+import com.novatv.player.playback.EveningShield
 import com.novatv.player.playback.PlaybackRecoveryEngine
 import com.novatv.player.playback.PlaybackSession
+import com.novatv.player.playback.PopcornProxy
+import com.novatv.player.playback.StreamDiagnostics
 import com.novatv.player.playback.VodController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -106,6 +110,10 @@ class PlayerActivity : AppCompatActivity() {
     private var lastErrorCategory: ErrorCategory = ErrorCategory.UNKNOWN
     private lateinit var networkMonitor: NetworkMonitor
     private var playbackSession: PlaybackSession? = null
+    /** Contrôleur de tampon du guide (mémoire bornée, reprise, pause VOD). */
+    private var continuousLoad: ContinuousLoadControl? = null
+    /** Bouclier 18 h - 00 h : paliers de vitesse 0,94x à 0,60x. */
+    private val eveningShield = EveningShield()
 
     private val evalRunnable = object : Runnable {
         override fun run() {
@@ -650,6 +658,13 @@ class PlayerActivity : AppCompatActivity() {
             player?.let { exo ->
                 startLead(exo)
                 updatePreloadUi(exo)
+                updatePopcorn(exo)
+                // Réglages du contrôleur de tampon : pause et avance disque.
+                continuousLoad?.let { load ->
+                    load.isPaused = !exo.isPlaying && exo.playWhenReady
+                    load.contiguousDiskMs = if (PopcornProxy.isRunning())
+                        PopcornProxy.cachedAheadSeconds() * 1000L else 0L
+                }
                 bufferSafety(exo)
                 trackBufferGrowth(exo)
                 playbackSession?.updatePosition(exo.currentPosition)
@@ -843,6 +858,7 @@ class PlayerActivity : AppCompatActivity() {
         LiveDvr.stop()
         handler.removeCallbacks(evalRunnable); player?.release()
         player = null
+        PopcornProxy.stop()
         super.onDestroy()
     }
 
@@ -910,15 +926,19 @@ class PlayerActivity : AppCompatActivity() {
             maxMs / 1000 * BYTES_PER_SECOND,
             plan.budgetBytes
         ).coerceAtLeast(4 * 1024 * 1024)
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                if (lowLatency) minOf(controllerMinMs, if (isVod) 12_000 else 8_000) else controllerMinMs,
-                if (lowLatency) minOf(targetMs, if (isVod) 30_000 else 25_000) else maxMs,
-                controllerStartupMs,
-                controllerRebufferMs
-            )
-            .setTargetBufferBytes(maxBytes.toInt())
-            .build()
+        // Contrôleur de tampon du guide : même réglages, plus trois règles
+        // (pré-tamponnage jamais bloqué, pause VOD qui continue de remplir,
+        // relance avant le minimum en direct).
+        val loadControl = ContinuousLoadControl.create(
+            minBufferMs = if (lowLatency) minOf(controllerMinMs, if (isVod) 12_000 else 8_000) else controllerMinMs,
+            maxBufferMs = if (lowLatency) minOf(targetMs, if (isVod) 30_000 else 25_000) else maxMs,
+            bufferForPlaybackMs = controllerStartupMs,
+            bufferForPlaybackAfterRebufferMs = controllerRebufferMs,
+            targetBufferBytes = maxBytes.toInt(),
+            backBufferMs = if (repo.store.lowEndMode) 5_000 else 20_000,
+            isLiveStream = !isVod
+        )
+        continuousLoad = loadControl
         val tracks = DefaultTrackSelector(this)
         trackSelector = tracks
         val (maxWidth, maxHeight) = when (repo.store.videoQuality) {
@@ -960,9 +980,10 @@ class PlayerActivity : AppCompatActivity() {
             .build()
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
         val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
-        // Mode soirée : 0,90× absorbe les micro-coupures d'un serveur chargé.
+        // Bouclier du soir : départ à 0,94×, puis paliers selon la réserve.
         // (Désactivé en mode économie : le ralentissement coûte du décodage.)
-        exo.playbackParameters = PlaybackParameters(if (evening && !repo.store.ecoMode) 0.90f else 1f)
+        val shieldSpeed = eveningShield.configure(evening && !repo.store.ecoMode, 0)
+        exo.playbackParameters = PlaybackParameters(shieldSpeed)
         exo.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -995,6 +1016,9 @@ class PlayerActivity : AppCompatActivity() {
                 if (state == Player.STATE_BUFFERING && firstFrameLogged && rebufferSince == 0L) {
                     rebufferSince = System.currentTimeMillis()
                     networkMonitor.setRecentRebuffer(true)
+                    // Coupure réelle : le contrôleur de tampon monte son palier
+                    // de reprise (20 s, 25 s, puis 35 s de réserve).
+                    continuousLoad?.onRebufferObserved()
                 }
                 TimingLog.log(
                     "lecture: état=${playerStateName(state)} · «$streamLabel»" +
@@ -2209,6 +2233,8 @@ class PlayerActivity : AppCompatActivity() {
         // On change de lecture : on arrête tout tampon DVR en cours pour éviter
         // un proxy orphelin qui continue de télécharger l'ancien flux.
         LiveDvr.stop()
+        // Le proxy Popcorn ne sert que les films et séries.
+        if (!directMode) PopcornProxy.stop()
         dvrSourceUrl = ""
         dvrLocalUrl = ""
         dvrBufferingStart = 0L
@@ -2270,6 +2296,16 @@ class PlayerActivity : AppCompatActivity() {
                 )
             } else {
                 dvrFailedUrls.add(url)
+            }
+        }
+        // Cache Popcorn : un proxy local sert le film depuis les blocs du
+        // disque, et ExoPlayer ne joint plus le serveur directement. En cas
+        // d'échec du proxy, la lecture garde l'adresse d'origine.
+        if (directMode && downloaded == null && dvrLocalUrl.isBlank() && repo.store.vodCache) {
+            val popcorn = PopcornProxy.start(this, playbackUrl)
+            if (popcorn != null) {
+                playbackUrl = popcorn.localUrl
+                TimingLog.log("lecture: cache Popcorn actif · «$streamLabel»")
             }
         }
         val item = downloaded ?: if (OfflineDownloads.isDownloadedAny(this, vodId)) {
@@ -2905,6 +2941,67 @@ class PlayerActivity : AppCompatActivity() {
         in 400..499 -> "lien refusé"
         in 500..599 -> "panne du serveur"
         else -> ""
+    }
+
+    /**
+     * Affichage du cache Popcorn (guide §9) : badge Auto-Amortisseur quand le
+     * réseau ne couvre pas le flux, ligne de télémétrie, et paliers de vitesse
+     * du bouclier du soir. Rien ne s'affiche pendant la lecture normale.
+     */
+    private fun updatePopcorn(exo: ExoPlayer) {
+        val running = PopcornProxy.isRunning()
+        if (!running) {
+            binding.popBadge.visibility = View.GONE
+            binding.popTelemetry.visibility = View.GONE
+            return
+        }
+        val duration = exo.duration
+        if (duration > 0L) {
+            PopcornProxy.setDuration(duration / 1000.0)
+            PopcornProxy.updateViewerRatio(exo.currentPosition.coerceAtLeast(0L), duration)
+        }
+        val format = exo.videoFormat
+        if (format != null && PopcornProxy.buffer.effectiveVideoBitrateBps <= 0.0) {
+            val hevc = format.sampleMimeType?.contains("hevc", ignoreCase = true) == true ||
+                format.codecs?.contains("hvc", ignoreCase = true) == true ||
+                format.codecs?.contains("hev", ignoreCase = true) == true
+            PopcornProxy.buffer.updateBitrateFromFormat(format.width, format.height, hevc)
+        }
+        val speedMbps = PopcornProxy.buffer.downloadMbps().toFloat()
+        val videoMbps = PopcornProxy.buffer.videoMbps().toFloat()
+        val deficit = PopcornProxy.buffer.isBandwidthDeficit()
+        val waiting = binding.buffering.visibility == View.VISIBLE
+        binding.popBadge.visibility = if (waiting && deficit) View.VISIBLE else View.GONE
+        if (waiting && speedMbps > 0.05f) {
+            binding.popTelemetry.visibility = View.VISIBLE
+            binding.popTelemetry.text = StreamDiagnostics.telemetry(
+                speedMbps,
+                videoMbps,
+                ((PopcornProxy.buffer.marginRatio() - 1.0) * 100.0).toInt(),
+                exo.playbackParameters.speed
+            )
+        } else {
+            binding.popTelemetry.visibility = View.GONE
+        }
+        // Bouclier du soir : la vitesse baisse seulement si la réserve baisse.
+        if (eveningShield.active && directMode) {
+            val aheadSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000.0
+            val diskSec = PopcornProxy.cachedAheadSeconds().toDouble()
+            val next = eveningShield.onTick(
+                aheadSec + diskSec,
+                deficit,
+                PopcornProxy.buffer.downloadMbps() <= 0.05,
+                rebufferCount
+            )
+            if (next != null) {
+                refillSpeed = next
+                exo.playbackParameters = PlaybackParameters(next)
+                TimingLog.log(
+                    "lecture: bouclier soirée à ${formatSpeed(next)} · avance=${(aheadSec + diskSec).toInt()}s" +
+                        " · «$streamLabel»"
+                )
+            }
+        }
     }
 
     /**
@@ -3958,6 +4055,19 @@ class PlayerActivity : AppCompatActivity() {
                 else -> finish()
             }
             return true
+        }
+        // Attente de chargement : OK force le départ de l'image, le cache
+        // continue de se remplir derrière.
+        if (!overlayVisible && !quickVisible &&
+            (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+        ) {
+            val waiting = binding.buffering.visibility == View.VISIBLE && player?.isPlaying != true
+            if (waiting) {
+                continuousLoad?.forceStartPlayback()
+                player?.playWhenReady = true
+                return true
+            }
         }
 
         // Menus du lecteur : depuis la vidéo, ↓/↑ amène le focus sur les boutons

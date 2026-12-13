@@ -244,9 +244,14 @@ class PreferencesActivity : AppCompatActivity() {
                 render(index)
             }
         }
-        switchRow("🌙", "Mode soirée (0,90×)", "Absorbe les micro-coupures du direct", store.eveningMode) {
+        switchRow(
+            "🌙",
+            "Mode soirée (0,94× à 0,60×)",
+            "Ralentit un peu la vidéo pour remplir le tampon, sans déformer la voix",
+            store.eveningMode
+        ) {
             store.eveningMode = it
-            toast(if (it) "Vitesse 0,90× à la prochaine lecture" else "Vitesse normale à la prochaine lecture")
+            toast(if (it) "Bouclier soirée actif à la prochaine lecture" else "Vitesse normale à la prochaine lecture")
         }
         switchRow("🔄", "Reconnexion automatique", "Relance le flux après une coupure", store.reconnectAuto) {
             store.reconnectAuto = it
@@ -269,14 +274,19 @@ class PreferencesActivity : AppCompatActivity() {
                 render(index)
             }
         }
-        switchRow("💾", "Cache vidéo (Films & Séries)", "800 Mo maximum sur le disque", store.vodCache) {
+        switchRow(
+            "💾",
+            "Cache Popcorn (Films & Séries)",
+            "Blocs de 2 Mo sur le disque : le film continue de se remplir pendant la lecture",
+            store.vodCache
+        ) {
             store.vodCache = it
             toast(if (it) "Les films seront mis en cache" else "Plus de cache disque pour les films")
         }
         actionRow(
             "🧹",
             "Vider le cache vidéo",
-            "Taille actuelle : ${formatBytes(VodCache.size(this))} / 800 Mo max"
+            "Taille actuelle : ${formatBytes(VodCache.size(this))} / 1,5 Go max"
         ) {
             VodCache.clear(this)
             toast("Cache vidéo vidé")

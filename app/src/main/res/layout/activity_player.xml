@@ -59,6 +59,34 @@
             android:textColor="@color/textDim"
             android:textSize="13sp"
             android:accessibilityLiveRegion="polite" />
+
+        <!-- Badge Auto-Amortisseur : visible quand le réseau ne couvre pas le flux. -->
+        <TextView
+            android:id="@+id/popBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_zap"
+            android:paddingLeft="12dp"
+            android:paddingTop="5dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="5dp"
+            android:text="🛡️ Auto-Amortisseur Anti-Coupure Actif"
+            android:textColor="#FFB74D"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <!-- Télémétrie : débit mesuré, débit du flux, marge et mode éco. -->
+        <TextView
+            android:id="@+id/popTelemetry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:alpha="0.75"
+            android:textColor="@color/text"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

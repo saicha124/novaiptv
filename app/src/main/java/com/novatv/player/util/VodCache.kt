@@ -38,6 +38,18 @@ object VodCache {
     /** Taille préchargée par titre (8 Mo suffisent pour démarrer sans coupure). */
     const val PREFETCH_BYTES = 8L * 1024L * 1024L
 
+    /** Pré-tampon silencieux hors pointe : 65 Mo (guide §2.4). */
+    const val PREFETCH_OFFPEAK_BYTES = 65L * 1024L * 1024L
+
+    /** Pré-tampon silencieux de 18 h à 00 h : 200 Mo, environ 2 à 3 min d'avance. */
+    const val PREFETCH_PEAK_BYTES = 200L * 1024L * 1024L
+
+    /** Vrai entre 18 h et 23 h 59 : les serveurs brident le plus à ces heures. */
+    fun isPeakHours(): Boolean {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return hour in 18..23
+    }
+
     /**
      * Tampon disque du direct : les octets déjà lus restent sur le disque, donc
      * une relance après coupure repart sans re-télécharger le début, et un

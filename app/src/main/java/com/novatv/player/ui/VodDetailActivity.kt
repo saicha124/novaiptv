@@ -246,7 +246,11 @@ class VodDetailActivity : AppCompatActivity() {
             } else {
                 repo.vodUrl(current)
             }
-            VodCache.prefetch(this@VodDetailActivity, url)
+            // 65 Mo hors pointe, 200 Mo de 18 h à 00 h : au clic sur « Lire »,
+            // le début est déjà sur le disque et l'image part tout de suite.
+            val target = if (VodCache.isPeakHours()) VodCache.PREFETCH_PEAK_BYTES
+            else VodCache.PREFETCH_OFFPEAK_BYTES
+            VodCache.prefetch(this@VodDetailActivity, url, target)
         }
     }
 
