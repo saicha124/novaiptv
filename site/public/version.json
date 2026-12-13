@@ -1,8 +1,7 @@
 {
-  "versionCode": 317,
-  "versionName": "2.13.219",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.219.apk",
-  "changelog": "2.13.219 : le rail Top film et le rail Top séries utilisent d'abord le classement TMDB du moment, puis IMDb, puis AlloCiné.",
-  "sha256": "6b5d94eb8cc8917d677452268e2a73ee60c9981724cd13a8cf986bc0267e4e46",
-  "size": 7367021
+  "versionCode": 318,
+  "versionName": "2.13.220",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.220.apk",
+  "changelog": "2.13.220 : les rails Top film et Top séries fusionnent les classements TMDB et IMDb. TMDB passe d'abord ; IMDb complète le rail quand TMDB donne peu de titres présents dans l'abonnement ; AlloCiné reste en dernier.",
+  "minSdk": 21
 }
