@@ -2974,18 +2974,19 @@ class MainActivity : AppCompatActivity() {
                 val recentSeriesPool = seriesPool.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
                 val topFilmPool = if (recentFilmPool.isNotEmpty()) recentFilmPool else filmPool
                 val topSeriesPool = if (recentSeriesPool.isNotEmpty()) recentSeriesPool else seriesPool
-                val topChartTitles = if (imdbMovieTitles.isNotEmpty()) imdbMovieTitles
-                else if (allocineTopMovieTitles.isNotEmpty()) allocineTopMovieTitles
-                else tmdbMovieTitles
+                // TMDB passe en premier, puis IMDb, puis AlloCiné.
+                val topChartTitles = if (tmdbMovieTitles.isNotEmpty()) tmdbMovieTitles
+                else if (imdbMovieTitles.isNotEmpty()) imdbMovieTitles
+                else allocineTopMovieTitles
                 val topMovies = if (topChartTitles.isNotEmpty()) {
                     Charts.ranked(topFilmPool, topChartTitles, TOP_LIMIT)
                         .ifEmpty { topRanked(filmPool) }
                 } else {
                     topRanked(filmPool)
                 }
-                val seriesChartTitles = if (imdbSeriesTitles.isNotEmpty()) imdbSeriesTitles
-                else if (allocineTopSeriesTitles.isNotEmpty()) allocineTopSeriesTitles
-                else tmdbSeriesTitles
+                val seriesChartTitles = if (tmdbSeriesTitles.isNotEmpty()) tmdbSeriesTitles
+                else if (imdbSeriesTitles.isNotEmpty()) imdbSeriesTitles
+                else allocineTopSeriesTitles
                 val topSeries = if (seriesChartTitles.isNotEmpty()) {
                     Charts.ranked(topSeriesPool, seriesChartTitles, TOP_LIMIT)
                         .ifEmpty { topRanked(seriesPool) }

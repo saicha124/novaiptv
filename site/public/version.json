@@ -1,8 +1,8 @@
 {
-  "versionCode": 316,
-  "versionName": "2.13.218",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.218.apk",
-  "changelog": "2.13.218 : séries récentes et top séries affichés, rails de genre complets (repli sur tout le catalogue si aucun titre français), top séries et séries récentes distincts, affiche stable sur une journée (changement à 00:00).",
-  "sha256": "cb96b585b6590212ae87215edd617de64f93a0ee476238e0065975c6515c5393",
-  "size": 7367058
+  "versionCode": 317,
+  "versionName": "2.13.219",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.219.apk",
+  "changelog": "2.13.219 : le rail Top film et le rail Top séries utilisent d'abord le classement TMDB du moment, puis IMDb, puis AlloCiné.",
+  "sha256": "6b5d94eb8cc8917d677452268e2a73ee60c9981724cd13a8cf986bc0267e4e46",
+  "size": 7367021
 }
