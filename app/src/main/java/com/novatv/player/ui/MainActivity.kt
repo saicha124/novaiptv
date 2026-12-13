@@ -2946,7 +2946,9 @@ class MainActivity : AppCompatActivity() {
         val label: String,
         private val keywords: List<String>,
         /** Nom exact de la catégorie du portail, pour un rail venu du portail. */
-        private val portalCategory: String? = null
+        private val portalCategory: String? = null,
+        /** Identifiant de cette catégorie, pour ouvrir son écran « Tout voir ». */
+        private val portalCategoryId: String = ""
     ) {
         /** Vrai si un titre ou un nom de catégorie du portail parle de ce genre. */
         fun matches(text: String): Boolean {
@@ -3030,7 +3032,9 @@ class MainActivity : AppCompatActivity() {
                 title = "$label · ${films.size} films",
                 cards = films.map { vodCard(it) },
                 actionLabel = getString(R.string.home_see_all),
-                onAction = { openVod(VodItem.KIND_MOVIE) },
+                // Rail venu du portail : « Tout voir » ouvre sa catégorie, dans
+                // l'ordre du portail, au lieu de la liste complète des films.
+                onAction = { openVod(VodItem.KIND_MOVIE, portalCategoryId) },
                 id = railId
             )
         }
@@ -3271,7 +3275,8 @@ class MainActivity : AppCompatActivity() {
                 "genre_portal_" + Integer.toHexString(category.id.hashCode()),
                 portalRailLabel(category.name),
                 emptyList(),
-                category.name
+                category.name,
+                category.id
             )
             // La catégorie est la preuve du genre : un titre sans catégorie
             // enregistrée prend le nom de la catégorie lue.
@@ -3554,10 +3559,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openVod(kind: String) {
-        startActivity(
-            Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, kind)
-        )
+    private fun openVod(kind: String, category: String = "") {
+        val intent = Intent(this, VodActivity::class.java)
+            .putExtra(VodActivity.EXTRA_KIND, kind)
+        // Catégorie du portail demandée : l'écran Films l'ouvre en arrivant,
+        // dans l'ordre du portail.
+        if (category.isNotBlank()) intent.putExtra(VodActivity.EXTRA_CATEGORY, category)
+        startActivity(intent)
     }
 
     private fun openSettings() {

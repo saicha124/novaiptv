@@ -1,7 +1,7 @@
 {
-  "versionCode": 321,
-  "versionName": "2.13.223",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.223.apk",
-  "changelog": "2.13.223 : les rangées de genre venues des catégories du portail gardent leurs films d'un calcul à l'autre et ne disparaissent plus au recalcul des rails lourds. Elles tournent toujours toutes les 15 minutes.",
+  "versionCode": 322,
+  "versionName": "2.13.224",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.224.apk",
+  "changelog": "2.13.224 : le bouton « Tout voir » des rangées de genre venues du portail ouvre la catégorie du portail correspondante, dans son ordre, au lieu de la liste complète des films.",
   "minSdk": 21
 }
