@@ -88,7 +88,11 @@ class MainActivity : AppCompatActivity() {
         /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
         const val GENRE_FILL = 20
         /** Catégories du portail lues au plus pour les rails de genre. */
-        const val PORTAL_CATEGORY_LIMIT = 10
+        const val PORTAL_CATEGORY_LIMIT = 30
+        /** Catégories du même genre lues au plus pour remplir une rangée. */
+        const val GENRE_CATEGORY_TRIES = 8
+        /** Durée maximale de la lecture des catégories du portail (2 minutes). */
+        const val PORTAL_LOAD_MS = 120_000L
         /** Rails de genre ajoutés depuis les catégories du portail, au plus. */
         const val PORTAL_GENRE_RAILS = 8
         /** Films gardés par rangée venue du portail, pour le calcul suivant. */
@@ -3251,11 +3255,17 @@ class MainActivity : AppCompatActivity() {
             }
             .filter { it.id != "*" && it.name.isNotBlank() && isGenreCategoryName(it.name) }
         if (categories.isEmpty()) return
+        // Les catégories qui portent un genre fixe passent en premier : situées
+        // loin dans la liste du portail, elles étaient auparavant jamais lues.
+        val genreCats = categories.filter { cat -> genreRails.any { it.matches(cat.name) } }
+        val ordered = genreCats + categories.filter { cat -> cat !in genreCats }
         // Une seule lecture par catégorie, plafonnée : on ne télécharge pas tout
         // l'abonnement à chaque quart d'heure.
         val loaded = LinkedHashMap<String, Pair<VodCategory, List<VodItem>>>()
-        for (category in categories) {
+        val loadStart = System.currentTimeMillis()
+        for (category in ordered) {
             if (loaded.size >= PORTAL_CATEGORY_LIMIT) break
+            if (System.currentTimeMillis() - loadStart > PORTAL_LOAD_MS) break
             if (portalStopped(sourceId)) return
             val items = runCatching { repo.moviesOfCategory(category) }
                 .getOrElse { error ->
@@ -3272,18 +3282,17 @@ class MainActivity : AppCompatActivity() {
             val pool = ArrayList<VodItem>()
             local[rail.railId]?.let { pool.addAll(it) }
             var picked = rail.pick(pool)
-            // Plusieurs catégories du même genre au besoin : trois au maximum.
+            // Chaque catégorie du même genre est lue jusqu'à remplir 20 films.
             var tried = 0
             for ((_, entry) in loaded) {
                 val category = entry.first
-                if (tried >= 5 || picked.size >= GENRE_FILL) break
+                if (tried >= GENRE_CATEGORY_TRIES || picked.size >= GENRE_FILL) break
                 if (!rail.matches(category.name)) continue
                 tried++
-                // La catégorie prouve le genre : un titre sans catégorie
-                // enregistrée prend le nom de la catégorie lue.
-                pool.addAll(entry.second.map {
-                    if (it.category.isNullOrBlank()) it.copy(category = category.name) else it
-                })
+                // La catégorie prouve le genre : ses films français gardent le
+                // nom de cette catégorie, même si le portail en note une autre.
+                // Aucun film d'un autre genre n'est ainsi ajouté.
+                pool.addAll(entry.second.map { it.copy(category = category.name) })
                 picked = rail.pick(pool)
             }
             if (picked.size > (local[rail.railId]?.size ?: 0)) filled[rail.railId] = picked
@@ -3304,11 +3313,9 @@ class MainActivity : AppCompatActivity() {
                 category.name,
                 category.id
             )
-            // La catégorie est la preuve du genre : un titre sans catégorie
-            // enregistrée prend le nom de la catégorie lue.
-            val pool = items.map {
-                if (it.category.isNullOrBlank()) it.copy(category = category.name) else it
-            }
+            // La catégorie est la preuve du genre : ses films gardent son nom,
+            // même si le portail en note un autre.
+            val pool = items.map { it.copy(category = category.name) }
             rail.remember(pool)
             val picked = rail.pick(pool)
             if (picked.size < MIN_RAIL_CARDS) continue
