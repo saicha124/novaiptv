@@ -494,7 +494,7 @@ class PlayerActivity : AppCompatActivity() {
         // Un titre téléchargé se lit depuis le cache : pas de lien portail à
         // redemander, même après un gel apparent.
         if (OfflineDownloads.isDownloaded(this@PlayerActivity, vodId)) {
-            playUrl(currentUrl)
+            playUrl(currentUrl, resume = true)
             return@Runnable
         }
         stallHold = false
@@ -518,7 +518,7 @@ class PlayerActivity : AppCompatActivity() {
                 else -> ""
             }
             if (directMode && dvrSourceUrl.isNotBlank()) dvrFailedUrls.add(dvrSourceUrl)
-            playUrl(fresh.ifBlank { currentUrl })
+            playUrl(fresh.ifBlank { currentUrl }, resume = directMode)
         }
     }
 
@@ -1442,7 +1442,7 @@ class PlayerActivity : AppCompatActivity() {
                     (if (fresh.isNotBlank()) "obtenu" else "indisponible") +
                     " (essai $attempt) · «$streamLabel»"
             )
-            playUrl(fresh.ifBlank { currentUrl })
+            playUrl(fresh.ifBlank { currentUrl }, resume = directMode)
         }
         return true
     }
@@ -2260,7 +2260,7 @@ class PlayerActivity : AppCompatActivity() {
                 else -> ""
             }
             if (directMode && dvrSourceUrl.isNotBlank()) dvrFailedUrls.add(dvrSourceUrl)
-            playUrl(fresh.ifBlank { currentUrl })
+            playUrl(fresh.ifBlank { currentUrl }, resume = directMode)
         }
         return true
     }
@@ -2280,7 +2280,7 @@ class PlayerActivity : AppCompatActivity() {
         ).show()
     }
 
-    private fun playUrl(url: String) {
+    private fun playUrl(url: String, resume: Boolean = false) {
         // Lecture directe : ExoPlayer gère le tampon via le LoadControl adaptatif
         // (seuils Live/VOD du guide technique) et bufferSafety() pour la réserve.
         var playbackUrl = url
@@ -2361,7 +2361,7 @@ class PlayerActivity : AppCompatActivity() {
         // disque, et ExoPlayer ne joint plus le serveur directement. En cas
         // d'échec du proxy, la lecture garde l'adresse d'origine.
         if (directMode && downloaded == null && dvrLocalUrl.isBlank() && repo.store.vodCache) {
-            val popcorn = PopcornProxy.start(this, playbackUrl)
+            val popcorn = PopcornProxy.start(this, playbackUrl, resume = resume)
             if (popcorn != null) {
                 popcornSourceUrl = playbackUrl
                 popcornFallbackDone = false
@@ -2798,7 +2798,7 @@ class PlayerActivity : AppCompatActivity() {
                 channel != null && !directMode -> repo.streamUrl(channel)
                 else -> ""
             }
-            playUrl(fresh.ifBlank { currentUrl })
+            playUrl(fresh.ifBlank { currentUrl }, resume = directMode)
         }
     }
 

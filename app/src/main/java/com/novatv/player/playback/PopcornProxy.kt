@@ -170,7 +170,12 @@ object PopcornProxy {
      * null si le proxy ne peut pas démarrer : le lecteur retombe alors sur
      * l'adresse d'origine.
      */
-        fun start(context: Context, url: String, durationSec: Double = 0.0): Session? {
+        fun start(
+            context: Context,
+            url: String,
+            durationSec: Double = 0.0,
+            resume: Boolean = false
+        ): Session? {
         stop()
         if (url.isBlank()) return null
         val app = context.applicationContext as? App ?: return null
@@ -179,9 +184,6 @@ object PopcornProxy {
         buffer.reset(0.0)
         lastHttpStatus = 0
         VodBlockCache.pruneOtherSessions(context, url)
-        totalBytes = 0L
-        downOffset = 0L
-        viewerOffset = 0L
         finished = false
         rangeSupported = true
         parallelBoostDisabled = false
@@ -190,7 +192,20 @@ object PopcornProxy {
         lastUpstreamAt = System.currentTimeMillis()
         downloadFailures = 0
         val blockCache = VodBlockCache.forUrl(context, url, 0L)
-        blockCache.clear()
+        // Reprise : on garde les blocs déjà sur le disque et on continue le
+        // téléchargement là où le cache s'arrête, au lieu de tout reprendre.
+        val cachedAhead = if (resume) blockCache.getAvailableBytesFrom(0L) else 0L
+        if (!resume || cachedAhead <= 0L) {
+            blockCache.clear()
+            totalBytes = 0L
+            downOffset = 0L
+            viewerOffset = 0L
+        } else {
+            totalBytes = blockCache.totalBytes
+            downOffset = cachedAhead
+            viewerOffset = 0L
+            Log.i(TAG, "reprise du cache · $cachedAhead octets déjà sur le disque")
+        }
         cache = blockCache
         val socket = runCatching {
             ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))

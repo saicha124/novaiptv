@@ -1,7 +1,7 @@
 {
-  "versionCode": 331,
-  "versionName": "2.13.233",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.233.apk",
-  "changelog": "2.13.233 : substitution 4K vers FHD quand la meme fiche existe en FHD, choix automatique de la piste audio (DTS vers AAC), prechargement du prochain episode a 75 % avec mise en cache des premiers 24 Mo.",
+  "versionCode": 332,
+  "versionName": "2.13.234",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.234.apk",
+  "changelog": "2.13.234 : reprise depuis le cache Popcorn apres coupure (pas de retelechargement depuis le debut), recharge du tampon apres coupure longue, substitution 4K vers FHD, piste audio auto DTS vers AAC, prechargement a 75 %.",
   "minSdk": 21
 }
