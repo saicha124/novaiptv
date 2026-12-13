@@ -1067,9 +1067,9 @@ class MainActivity : AppCompatActivity() {
         // doivent montrer les films français de tout le portail, pas seulement
         // les premières vignettes de l'aperçu (souvent tunisiennes).
         val cached = withContext(Dispatchers.IO) {
-            val films = repo.cachedVod(VodItem.KIND_MOVIE)
-            val series = repo.cachedVod(VodItem.KIND_SERIES)
-            Triple(films, series, (films + series).mapTo(HashSet()) { it.id })
+            val cachedMovies = repo.cachedVod(VodItem.KIND_MOVIE)
+            val cachedSeries = repo.cachedVod(VodItem.KIND_SERIES)
+            Triple(cachedMovies, cachedSeries, (cachedMovies + cachedSeries).mapTo(HashSet()) { it.id })
         }
         if (cached.first.isNotEmpty()) cachedMovies = cached.first
         if (cached.second.isNotEmpty()) cachedSeries = cached.second
@@ -1084,6 +1084,9 @@ class MainActivity : AppCompatActivity() {
                 cachedMovies = fallback
                 films = frenchFilms(fallback)
             }
+        }
+        if (films.isEmpty()) {
+            films = cached.first.ifEmpty { movies }
         }
         val recent = repo.store.vodRecent
         // Rails Top et genres : le calcul repart dès que le cache change.
@@ -1168,7 +1171,8 @@ class MainActivity : AppCompatActivity() {
             ensureGenrePortalFill()
         }
         // Séries récentes : uniquement les séries en français, comme pour les films.
-        val recentSeries = heavyRecentSeries.ifEmpty { recentVod(frenchFilms(series)) }
+        val recentSeriesPool = frenchFilms(cached.second.ifEmpty { series }).ifEmpty { cached.second.ifEmpty { series } }
+        val recentSeries = heavyRecentSeries.ifEmpty { recentVod(recentSeriesPool) }
         if (recentSeries.size >= MIN_RAIL_CARDS) {
             sections.add(
                 HomeSection(
@@ -1182,8 +1186,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
         seriesRail.section()?.let { sections.add(it) }
+        val topSeriesPool = frenchFilms(cached.second.ifEmpty { series }).ifEmpty { cached.second.ifEmpty { series } }
         topSeriesRail.section(
-            frenchFilms(series),
+            topSeriesPool,
             heavyTop[VodItem.KIND_SERIES].orEmpty()
         )?.let { sections.add(it) }
         val tEvening = System.currentTimeMillis()
@@ -2799,8 +2804,8 @@ class MainActivity : AppCompatActivity() {
         val films = frenchFilms(scoped)
         // Priorité aux titres récents et bien notés : d'abord les films/séries
         // des trois dernières années classés par note, puis les autres.
-        val recent = films.filter { vodYear(it) >= currentYear - 1 }
-        val older = films.filter { vodYear(it) < currentYear - 2 }
+        val recent = films.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 2 }
+        val older = films.filter { vodYear(it) != 0 && vodYear(it) < currentYear - 2 }
         return (recent.sortedByDescending { ratingValue(it.rating.orEmpty()) } +
             older.sortedByDescending { ratingValue(it.rating.orEmpty()) })
             .distinctBy { "${it.name.trim().lowercase()}|${vodYear(it)}" }
@@ -2868,7 +2873,7 @@ class MainActivity : AppCompatActivity() {
                 .distinctBy { it.name.orEmpty().trim().lowercase() }
             // Un portail qui ne marque aucune langue garde son catalogue,
             // sinon la rangée resterait vide.
-            val scoped = films.filter { isFrench(it) }
+            val scoped = films.filter { isFrench(it) }.ifEmpty { films }
             return scoped
                 .filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") }
                 .shuffled(java.util.Random(seed))
@@ -2961,8 +2966,8 @@ class MainActivity : AppCompatActivity() {
             }
             val computed = withContext(Dispatchers.Default) {
                 val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                val filmPool = frenchFilms(movies)
-                val seriesPool = frenchFilms(series)
+                val filmPool = frenchFilms(movies).ifEmpty { movies }
+                val seriesPool = frenchFilms(series).ifEmpty { series }
                 // Top film/série : français des deux dernières années, comparés
                 // d'abord avec le classement TMDB (cross-check), puis repli local.
                 val recentFilmPool = filmPool.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
