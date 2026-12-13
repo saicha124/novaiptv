@@ -1,7 +1,7 @@
 {
-  "versionCode": 329,
-  "versionName": "2.13.231",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.231.apk",
-  "changelog": "2.13.231 : cache Popcorn et anti-coupure. Un proxy local telecharge les films par blocs de 2 Mo sur le disque et les sert au lecteur, avec bursts reset, boost parallele et sonde de fin de fichier. Tampon adaptatif, reprise 20/25/35 s, bouclier 18h-00h 0,94x a 0,60x, pre-tampon 65 ou 200 Mo, badge et telemetrie dans l'attente, OK force le depart.",
+  "versionCode": 330,
+  "versionName": "2.13.232",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.232.apk",
+  "changelog": "2.13.232 : repli automatique du cache Popcorn. Si le proxy ne livre plus d'octets pendant 10 s ou renvoie une erreur, le lecteur repasse tout seul sur l'adresse d'origine du film, a la position atteinte, sans relancer.",
   "minSdk": 21
 }

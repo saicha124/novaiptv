@@ -580,6 +580,10 @@ class PlayerActivity : AppCompatActivity() {
     /** Film/série : attente de l'avance de départ avant la première image. */
     private var startLeadHold = false
     private var startLeadSince = 0L
+    /** Adresse d'origine du film, gardée pour le repli hors du cache Popcorn. */
+    private var popcornSourceUrl = ""
+    /** Vrai quand la lecture est déjà repassée sur l'adresse d'origine. */
+    private var popcornFallbackDone = false
     /**
      * L'attente de départ a déjà eu lieu pour ce titre : une reconnexion ne la
      * refait pas, sinon chaque tentative ajoute jusqu'à 15 s d'attente.
@@ -1147,6 +1151,18 @@ class PlayerActivity : AppCompatActivity() {
                 startLeadHold = false
                 // La relance du même titre ne refait pas l'attente de départ.
                 startLeadDone = true
+                // Cache Popcorn muet ou en erreur : on repasse sur l'adresse
+                // d'origine au lieu d'afficher une erreur.
+                if (!popcornFallbackDone && popcornSourceUrl.isNotBlank() &&
+                    PopcornProxy.isRunning()
+                ) {
+                    val popStatus = httpStatus(error)
+                    fallbackFromPopcorn(
+                        null,
+                        if (popStatus > 0) "erreur lecteur HTTP $popStatus" else "erreur lecteur"
+                    )
+                    return
+                }
                 // Échec du tampon DVR local : on repasse en lecture directe.
                 if (dvrLocalUrl.isNotBlank()) {
                     val src = dvrSourceUrl
@@ -2235,6 +2251,8 @@ class PlayerActivity : AppCompatActivity() {
         LiveDvr.stop()
         // Le proxy Popcorn ne sert que les films et séries.
         if (!directMode) PopcornProxy.stop()
+        popcornSourceUrl = ""
+        popcornFallbackDone = false
         dvrSourceUrl = ""
         dvrLocalUrl = ""
         dvrBufferingStart = 0L
@@ -2304,6 +2322,8 @@ class PlayerActivity : AppCompatActivity() {
         if (directMode && downloaded == null && dvrLocalUrl.isBlank() && repo.store.vodCache) {
             val popcorn = PopcornProxy.start(this, playbackUrl)
             if (popcorn != null) {
+                popcornSourceUrl = playbackUrl
+                popcornFallbackDone = false
                 playbackUrl = popcorn.localUrl
                 TimingLog.log("lecture: cache Popcorn actif · «$streamLabel»")
             }
@@ -2949,6 +2969,15 @@ class PlayerActivity : AppCompatActivity() {
      * du bouclier du soir. Rien ne s'affiche pendant la lecture normale.
      */
     private fun updatePopcorn(exo: ExoPlayer) {
+        // Repli automatique : le proxy ne livre plus d'octets depuis quelques
+        // secondes ou renvoie une erreur. Le film repart tout seul sur son
+        // adresse d'origine, sans relancer la lecture à la main.
+        if (!popcornFallbackDone && popcornSourceUrl.isNotBlank() &&
+            PopcornProxy.needsFallback()
+        ) {
+            fallbackFromPopcorn(exo, PopcornProxy.fallbackReason())
+            return
+        }
         val running = PopcornProxy.isRunning()
         if (!running) {
             binding.popBadge.visibility = View.GONE
@@ -3002,6 +3031,40 @@ class PlayerActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    /**
+     * Repli automatique du cache Popcorn : le proxy ne livre plus d'octets ou
+     * renvoie une erreur. Le lecteur repasse tout seul sur l'adresse d'origine
+     * du film, à la position où il se trouvait.
+     */
+    private fun fallbackFromPopcorn(exo: ExoPlayer?, why: String) {
+        val source = popcornSourceUrl
+        if (source.isBlank() || popcornFallbackDone) return
+        val player = exo ?: player ?: return
+        popcornFallbackDone = true
+        popcornSourceUrl = ""
+        val position = player.currentPosition.coerceAtLeast(0L)
+        PopcornProxy.stop()
+        binding.popBadge.visibility = View.GONE
+        binding.popTelemetry.visibility = View.GONE
+        // L'attente de départ a déjà eu lieu : l'image revient tout de suite.
+        startLeadHold = false
+        startLeadSince = 0L
+        startLeadDone = true
+        binding.buffering.visibility = View.VISIBLE
+        runCatching {
+            player.setMediaItem(MediaItem.Builder().setUri(source).build(), position)
+            player.prepare()
+            player.playWhenReady = true
+        }
+        rebufferSince = 0L
+        stallLastMove = System.currentTimeMillis()
+        TimingLog.log(
+            "lecture: repli sur l'adresse d'origine ($why)" +
+                " · pos=${position / 1000}s · «$streamLabel»"
+        )
+        Toast.makeText(this, "Cache local arrêté : lecture directe", Toast.LENGTH_SHORT).show()
     }
 
     /**

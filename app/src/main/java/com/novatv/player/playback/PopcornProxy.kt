@@ -54,6 +54,12 @@ object PopcornProxy {
     private const val RESET_COOLDOWN_MS = 25_000L
     /** Une sonde de fin de fichier ne doit pas toucher la position de lecture. */
     private const val TAIL_PROBE_MAX = 50L * 1024L * 1024L
+    /** Silence du serveur avant de repasser sur l'adresse d'origine (ms). */
+    private const val FALLBACK_SILENCE_MS = 10_000L
+    /** Échecs consécutifs du téléchargement avant le repli. */
+    private const val FALLBACK_FAILURES = 2
+    /** Réserve disque en dessous de laquelle un repli est permis (s). */
+    private const val FALLBACK_SAFE_SECONDS = 8
 
     /** Une session de lecture : adresse locale, taille du fichier si connue. */
     data class Session(val sourceUrl: String, val localUrl: String, val totalBytes: Long)
@@ -78,6 +84,10 @@ object PopcornProxy {
     @Volatile private var lastResetAt = 0L
     @Volatile private var preResetMbps = 0.0
     @Volatile private var uselessResets = 0
+    /** Date du dernier octet reçu du serveur (ms). */
+    @Volatile private var lastUpstreamAt = 0L
+    /** Échecs consécutifs du téléchargement. */
+    @Volatile private var downloadFailures = 0
     @Volatile var lastHttpStatus = 0
         private set
 
@@ -100,6 +110,36 @@ object PopcornProxy {
 
     /** Taille du fichier distant, 0 si le serveur ne l'a pas annoncée. */
     fun knownTotalBytes(): Long = totalBytes
+
+    /**
+     * Vrai si le cache ne peut plus nourrir la lecture : le serveur ne donne
+     * plus d'octets depuis quelques secondes, ou il répond une erreur, et la
+     * réserve sur le disque est presque vide. Le lecteur doit alors repasser
+     * sur l'adresse d'origine du film.
+     */
+    fun needsFallback(now: Long = System.currentTimeMillis()): Boolean {
+        if (stopped || session == null) return false
+        // Fichier déjà entièrement téléchargé : le silence est normal.
+        if (totalBytes > 0L && downOffset >= totalBytes) return false
+        if (cachedAheadSeconds() > FALLBACK_SAFE_SECONDS) return false
+        val status = lastHttpStatus
+        val refused = status == 401 || status == 403 || status == 404 ||
+            status == 410 || status == 451 || status in 500..599
+        if (refused && downloadFailures >= FALLBACK_FAILURES) return true
+        val last = lastUpstreamAt
+        return last > 0L && now - last >= FALLBACK_SILENCE_MS
+    }
+
+    /** Raison du repli, en français, pour le journal. */
+    fun fallbackReason(): String {
+        val status = lastHttpStatus
+        val cause = when {
+            status > 0 && downloadFailures >= FALLBACK_FAILURES -> "serveur HTTP $status"
+            lastUpstreamAt <= 0L -> "aucun octet reçu"
+            else -> "plus d'octets depuis ${(System.currentTimeMillis() - lastUpstreamAt) / 1000}s"
+        }
+        return "$cause · réserve ${cachedAheadSeconds()}s"
+    }
 
     /** Durée du média : sert à estimer le débit du flux et les secondes en cache. */
     fun setDuration(seconds: Double) {
@@ -147,6 +187,8 @@ object PopcornProxy {
         parallelBoostDisabled = false
         uselessResets = 0
         lastResetAt = 0L
+        lastUpstreamAt = System.currentTimeMillis()
+        downloadFailures = 0
         val blockCache = VodBlockCache.forUrl(context, url, 0L)
         blockCache.clear()
         cache = blockCache
@@ -170,6 +212,8 @@ object PopcornProxy {
     fun stop() {
         stopped = true
         finished = true
+        lastUpstreamAt = 0L
+        downloadFailures = 0
         runCatching { server?.close() }
         server = null
         downloadJob?.cancel()
@@ -368,6 +412,7 @@ object PopcornProxy {
                     }
                     readTotal(response)
                     failures = 0
+                    if (response.code in 200..299) downloadFailures = 0
                     val body = response.body ?: return@use
                     val stream = body.byteStream()
                     val chunk = ByteArray(READ_BUFFER)
@@ -384,6 +429,7 @@ object PopcornProxy {
                         }
                         blockCache.writeBytes(downOffset, chunk, 0, read)
                         downOffset += read
+                        lastUpstreamAt = System.currentTimeMillis()
                         buffer.recordBytesDownloaded(read.toLong())
                         val now = System.currentTimeMillis()
                         if (now - speedCheckAt >= 1000L) {
@@ -409,6 +455,7 @@ object PopcornProxy {
             }.onFailure { error ->
                 if (stopped) return
                 failures++
+                downloadFailures++
                 Log.w(TAG, "téléchargement: ${error.message} (essai $failures)")
                 // Reconnexion fantôme : immédiate la première fois, puis
                 // attente croissante bornée à 10 s.
@@ -487,6 +534,7 @@ object PopcornProxy {
                             if (read <= 0) break
                             blockCache.writeBytes(at, chunk, 0, read)
                             at += read
+                            lastUpstreamAt = System.currentTimeMillis()
                             buffer.recordBytesDownloaded(read.toLong())
                             if (at > to) break
                         }
