@@ -454,7 +454,7 @@ class MainActivity : AppCompatActivity() {
         val clock = formatClock(System.currentTimeMillis())
         binding.clock.text = clock
         binding.homeClock.text = clock
-        showHome()
+        showLive()
         loadData()
         TimingLog.log("MainActivity.onCreate fin en ${System.currentTimeMillis() - tCreate} ms")
     }
@@ -504,7 +504,6 @@ class MainActivity : AppCompatActivity() {
             // Catégorie changée dans Films/Séries : le rail se recharge sur celle-ci.
             movieRail.syncSavedCategory()
             seriesRail.syncSavedCategory()
-            buildHome()
             TimingLog.log("retour: accueil reconstruit en ${System.currentTimeMillis() - t1} ms")
         } else {
             TimingLog.log("retour: rien à faire en ${System.currentTimeMillis() - t0} ms")
@@ -577,8 +576,7 @@ class MainActivity : AppCompatActivity() {
         // Depuis Téléchargements, Retour ramène à l'accueil plutôt que de
         // fermer l'application.
         if (downloadsTab) {
-            showHome()
-            focusHome()
+            startActivity(Intent(this, HomeActivity::class.java))
             return
         }
         // Retour progressif : on ne rouvre qu'un niveau à la fois, pour revenir
@@ -666,12 +664,9 @@ class MainActivity : AppCompatActivity() {
             binding.railName.visibility = View.GONE
         }
 
-        binding.navHome.setOnClickListener {
-            showHome()
-            focusHome()
-        }
+        binding.navHome.setOnClickListener { startActivity(Intent(this, HomeActivity::class.java)) }
         binding.navMyList.setOnClickListener { openMyListVod() }
-        binding.navLive.setOnClickListener { openLiveTab() }
+        binding.navLive.setOnClickListener { startActivity(Intent(this, TvActivity::class.java)) }
         // Le guide s'ouvre directement sur le tableau des chaînes par catégorie.
         binding.navGuide.setOnClickListener { openGuide() }
         binding.navMovies.setOnClickListener { openVod(VodItem.KIND_MOVIE) }
@@ -919,17 +914,6 @@ class MainActivity : AppCompatActivity() {
             ?.scrollToPositionWithOffset(position, 0)
     }
 
-    private fun showHome() {
-        homeTab = true
-        downloadsTab = false
-        handler.removeCallbacks(downloadTick)
-        binding.downloadsPane.visibility = View.GONE
-        setPaneLevel(0)
-        preview.forget()
-        binding.livePane.visibility = View.GONE
-        binding.homePane.visibility = View.VISIBLE
-        buildHome()
-    }
 
     /** [collapse] : ouvre l'onglet avec la colonne des catégories repliée. */
     private fun showLive(collapse: Boolean = false) {
@@ -937,7 +921,6 @@ class MainActivity : AppCompatActivity() {
         downloadsTab = false
         handler.removeCallbacks(downloadTick)
         binding.downloadsPane.visibility = View.GONE
-        binding.homePane.visibility = View.GONE
         binding.livePane.visibility = View.VISIBLE
         // L'aperçu n'a de place que sur un écran assez large : la TV, et un
         // téléphone tenu en paysage (Galaxy S23 Ultra). Une box qui ne
@@ -1064,263 +1047,6 @@ class MainActivity : AppCompatActivity() {
         if (attempt < 30) binding.homeRows.postDelayed({ focusFirstCard(attempt + 1, start) }, 120L)
     }
 
-    private fun buildHome() {
-        // Les catalogues sont déjà relus : on peut retenter un rail resté vide
-        // (portail momentanément muet) sans attendre le prochain quart d'heure.
-        if (repo.loaded) {
-            movieRail.ensure()
-            seriesRail.ensure()
-        }
-        // Rendu immédiat de ce que l'on connaît déjà, puis complément réseau.
-        lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
-        if (homeLoading) {
-            if (homeTab) focusHome()
-            return
-        }
-        // Les rails « récents » ne tiennent que sur un aperçu VOD non vide :
-        // un cache vide ou un aperçu échoué ne doit pas condamner l'accueil.
-        // On retente l'aperçu après RAIL_RETRY_MS au lieu de s'arrêter pour
-        // toujours ; si les données sont déjà là, l'accueil est considéré chargé
-        // (statut « chargement » masqué) et aucun appel réseau n'est fait.
-        if (homeMovies.isNotEmpty() && homeSeries.isNotEmpty()) {
-            homeBuilt = true
-            if (homeTab) focusHome()
-            return
-        }
-        if (System.currentTimeMillis() - homeVodAttemptAt < RAIL_RETRY_MS) {
-            if (homeTab) focusHome()
-            return
-        }
-        homeLoading = true
-        homeVodAttemptAt = System.currentTimeMillis()
-        lifecycleScope.launch {
-            if (homeMovies.isEmpty()) {
-                homeMovies = runCatching { repo.vodPreview(VodItem.KIND_MOVIE, HOME_VOD_LIMIT) }
-                    .getOrDefault(emptyList())
-            }
-            if (homeSeries.isEmpty()) {
-                homeSeries = runCatching { repo.vodPreview(VodItem.KIND_SERIES, HOME_VOD_LIMIT) }
-                    .getOrDefault(emptyList())
-            }
-            homeBuilt = true
-            homeLoading = false
-            if (isFinishing || isDestroyed) return@launch
-            publishHome(homeMovies, homeSeries)
-            if (homeTab) focusHome()
-        }
-    }
-
-    private suspend fun publishHome(movies: List<VodItem>, series: List<VodItem>) {
-        // L'aperçu est mémorisé avant les rails : le classement « Top » s'appuie
-        // dessus pour s'afficher tout de suite, sans attendre le cache disque.
-        homeMovies = movies
-        homeSeries = series
-        val sections = ArrayList<HomeSection>()
-        // Catalogue complet d'abord : le bandeau et les rails « récents »
-        // doivent montrer les films français de tout le portail, pas seulement
-        // les premières vignettes de l'aperçu (souvent tunisiennes).
-        val cached = withContext(Dispatchers.IO) {
-            val cachedMovies = repo.cachedVod(VodItem.KIND_MOVIE)
-            val cachedSeries = repo.cachedVod(VodItem.KIND_SERIES)
-            Triple(cachedMovies, cachedSeries, (cachedMovies + cachedSeries).mapTo(HashSet()) { it.id })
-        }
-        if (cached.first.isNotEmpty()) cachedMovies = cached.first
-        if (cached.second.isNotEmpty()) cachedSeries = cached.second
-        // Rails et bandeau ne proposent que des films en français. Si le
-        // catalogue global (trié par ajout récent) ne contient aucun film
-        // français (certains portails Stalker listent d'abord des films en
-        // arabe), on prend la première catégorie française (« Nouveautés »).
-        var films = frenchFilms(cached.first.ifEmpty { movies })
-        if (films.isEmpty()) {
-            val fallback = frenchMovieSource()
-            if (fallback.isNotEmpty()) {
-                cachedMovies = fallback
-                films = frenchFilms(fallback)
-            }
-        }
-        if (films.isEmpty()) {
-            films = cached.first.ifEmpty { movies }
-        }
-        val recent = repo.store.vodRecent
-        // Rails Top et genres : le calcul repart dès que le cache change.
-        ensureHeavyRails()
-        val knownIds = cached.third
-        val sourceRecent = if (knownIds.isNotEmpty()) {
-            recent.filter { it.id in knownIds }
-        } else {
-            recent
-        }
-        val recentFilmIds = frenchFilms(sourceRecent.filter { it.kind == VodItem.KIND_MOVIE })
-            .mapTo(HashSet()) { it.id }
-        val recentSeriesIds = frenchFilms(sourceRecent.filter { it.kind == VodItem.KIND_SERIES })
-            .mapTo(HashSet()) { it.id }
-        val recents = sourceRecent.filter { item ->
-            when (item.kind) {
-                VodItem.KIND_MOVIE -> item.id in recentFilmIds
-                VodItem.KIND_SERIES -> item.id in recentSeriesIds
-                else -> true
-            }
-        }
-        if (recents.isNotEmpty()) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_continue),
-                    title = getString(R.string.home_resume),
-                    cards = recents.take(20).map { vodCard(it, resume = true) },
-                    id = "resume"
-                )
-            )
-        }
-        // « À l'affiche » est un film seul, avec sa description, en tête de liste.
-        // Le bandeau ne propose qu'un film déjà présent dans l'un des rails de
-        // l'accueil, pour rester cohérent avec ce qui est affiché.
-        val railMovieIds = linkedRailMovieIds(films)
-        refreshDailyFeatured(films, railMovieIds)
-        // Chaînes en direct : rail placé juste sous le film à l'affiche.
-        val tLive = System.currentTimeMillis()
-        val live = liveHomeChannels()
-        TimingLog.log("publishHome: liveHomeChannels en ${System.currentTimeMillis() - tLive} ms (${live.size})")
-        if (live.isNotEmpty()) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_live),
-                    title = getString(R.string.home_live),
-                    cards = live.map { channelCard(it) },
-                    actionLabel = getString(R.string.home_all_channels),
-                    onAction = { openAllChannels() },
-                    id = "live"
-                )
-            )
-        }
-        // Films récents : l'année en cours d'abord, sans doublon de titre.
-        val recentMovies = heavyRecentMovies.ifEmpty { recentVod(films) }
-        if (recentMovies.size >= MIN_RAIL_CARDS) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_movies),
-                    title = getString(R.string.home_recent_movies),
-                    cards = recentMovies.map { vodCard(it) },
-                    actionLabel = getString(R.string.home_see_all),
-                    onAction = { openVod(VodItem.KIND_MOVIE) },
-                    id = "recent_movies"
-                )
-            )
-        }
-        movieRail.section()?.let { sections.add(it) }
-        topMovieRail.section(films, heavyTop[VodItem.KIND_MOVIE].orEmpty())?.let { sections.add(it) }
-        val genreLog = ArrayList<String>()
-        allGenreRails().forEach { rail ->
-            val ready = heavyGenres[rail.railId].orEmpty()
-            rail.section(films, ready)?.let { sections.add(it) }
-            genreLog.add(
-                "${rail.label}=${rail.shownCount(films, ready)}" +
-                    if (rail.railId in portalFilled) "(portail)" else ""
-            )
-        }
-        if (genreLog.isNotEmpty()) TimingLog.log("rails genre: ${genreLog.joinToString(" · ")}")
-        // Un genre encore vide : les catégories du portail peuvent le remplir
-        // même quand le catalogue complet n'est pas encore en cache.
-        if (portalGenreRails.isEmpty() ||
-            allGenreRails().any { heavyGenres[it.railId].orEmpty().size < GENRE_FILL }
-        ) {
-            ensureGenrePortalFill()
-        }
-        // Séries récentes : uniquement les séries en français, comme pour les films.
-        val recentSeriesPool = frenchFilms(cached.second.ifEmpty { series }).ifEmpty { cached.second.ifEmpty { series } }
-        val recentSeries = heavyRecentSeries.ifEmpty { recentVod(recentSeriesPool) }
-        if (recentSeries.size >= MIN_RAIL_CARDS) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_series),
-                    title = getString(R.string.home_recent_series),
-                    cards = recentSeries.map { vodCard(it) },
-                    actionLabel = getString(R.string.home_see_all),
-                    onAction = { openVod(VodItem.KIND_SERIES) },
-                    id = "recent_series"
-                )
-            )
-        }
-        seriesRail.section()?.let { sections.add(it) }
-        val topSeriesPool = frenchFilms(cached.second.ifEmpty { series }).ifEmpty { cached.second.ifEmpty { series } }
-        topSeriesRail.section(
-            topSeriesPool,
-            heavyTop[VodItem.KIND_SERIES].orEmpty()
-        )?.let { sections.add(it) }
-        val tEvening = System.currentTimeMillis()
-        val evening = eveningHomeCards()
-        TimingLog.log("publishHome: eveningHomeCards en ${System.currentTimeMillis() - tEvening} ms (${evening.size})")
-        if (evening.isNotEmpty()) {
-            sections.add(
-                HomeSection(
-                    eyebrow = getString(R.string.home_eyebrow_evening),
-                    title = getString(R.string.home_evening),
-                    cards = evening,
-                    actionLabel = getString(R.string.home_all_channels),
-                    onAction = { openAllChannels() },
-                    id = "evening"
-                )
-            )
-        }
-        // Chaînes de sport en direct, dernière rangée de l'accueil.
-        val sport = sportHomeChannels()
-        if (sport.isNotEmpty()) {
-            sections.add(
-                HomeSection(
-                    eyebrow = "Sport",
-                    title = "Chaînes Sport en direct",
-                    cards = sport.map { channelCard(it) },
-                    actionLabel = getString(R.string.home_all_channels),
-                    onAction = { openAllChannels() },
-                    id = "sport"
-                )
-            )
-        }
-        // Rails masqués depuis « Personnaliser les rails ».
-        val hiddenRails = repo.store.homeHiddenRails
-        val shown = if (hiddenRails.isEmpty()) sections
-        else sections.filterNot { it.id.isNotEmpty() && it.id in hiddenRails }
-        updateList(binding.homeRows) {
-            homeAdapter.submitFeatured(
-                featuredFilm?.let {
-                    FeaturedFilm(
-                        it,
-                        featuredPlot,
-                        repo.store.vodPosition(it.id) > 0L,
-                        featuredPlotSource,
-                        featuredBackdrop,
-                        featuredRating
-                    )
-                }
-            )
-            homeAdapter.submit(shown)
-        }
-        // La rangée est reconstruite après un choix de catégorie : le focus
-        // revient sur la puce choisie au lieu de tomber dans le vide.
-        pendingChipFocus?.let { (railId, chipIndex) ->
-            pendingChipFocus = null
-            homeAdapter.focusChip(binding.homeRows, railId, chipIndex)
-        }
-        val emptyHome = shown.isEmpty() && featuredFilm == null
-        binding.homeStatus.visibility =
-            if (emptyHome && !homeBuilt) View.VISIBLE else View.GONE
-
-        if (homeTab) {
-            val empty = emptyHome
-            // Avant la relecture du cache, « Chargement… » suffit : le panneau
-            // « aucun contenu » ne doit pas clignoter pendant la transition.
-            binding.emptyPane.visibility = if (empty && homeSeeded) View.VISIBLE else View.GONE
-            if (empty && homeSeeded) {
-                binding.emptyTitle.text = getString(R.string.home_empty_title)
-                binding.emptyText.text = getString(R.string.home_empty_text)
-                binding.emptyAction.visibility = View.VISIBLE
-                binding.emptyAction.text =
-                    if (repo.store.hasSource) getString(R.string.settings_title)
-                    else getString(R.string.configure)
-            }
-        }
-    }
-
-    /** Catégorie du portail qui annonce une autre origine que la France. */
     private fun isForeignCategory(name: String): Boolean {
         val code = ORIGIN_TAG.find(name)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
         return code in FOREIGN_CODES || NON_LATIN.containsMatchIn(name)
@@ -1621,7 +1347,6 @@ class MainActivity : AppCompatActivity() {
                     homeSeeded = true
                     onDataReady()
                     if (homeTab && !isFinishing && !isDestroyed) {
-                        publishHome(homeMovies, homeSeries)
                     }
                 }
             }
@@ -1659,7 +1384,6 @@ class MainActivity : AppCompatActivity() {
         homeTab = false
         preview.forget()
         preview.stop()
-        binding.homePane.visibility = View.GONE
         binding.livePane.visibility = View.GONE
         binding.downloadsPane.visibility = View.VISIBLE
         binding.emptyPane.visibility = View.GONE
@@ -1901,7 +1625,6 @@ class MainActivity : AppCompatActivity() {
             homeMovies = cached.first
             homeSeries = cached.second
             homeSeeded = true
-            if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
             onDataReady()
 
             val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
@@ -1935,7 +1658,6 @@ class MainActivity : AppCompatActivity() {
                 homeSeries = refreshed.second
                 homeSeeded = true
                 onDataReady()
-                if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
             }
         }
     }
@@ -2267,7 +1989,6 @@ class MainActivity : AppCompatActivity() {
     private fun maybeRefreshEvening() {
         if (!homeTab || eveningKey.isEmpty()) return
         if (eveningSlotKey() != eveningKey || System.currentTimeMillis() >= eveningEndsAt) {
-            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
         }
     }
 
@@ -2278,7 +1999,6 @@ class MainActivity : AppCompatActivity() {
     private fun maybeRefreshFeatured() {
         if (!homeTab) return
         if (DailyFrenchMovie.storedDate(this) != DailyFrenchMovie.today()) {
-            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
         }
     }
 
@@ -2334,7 +2054,6 @@ class MainActivity : AppCompatActivity() {
             homeSeeded = true
             if (homeTab && !isFinishing && !isDestroyed) {
                 val tHome = System.currentTimeMillis()
-                publishHome(homeMovies, homeSeries)
                 TimingLog.log("accueil: publishHome en ${System.currentTimeMillis() - tHome} ms")
             }
             // Affiche tout de suite les chaînes et les rails déjà en cache,
@@ -2366,7 +2085,6 @@ class MainActivity : AppCompatActivity() {
 
             binding.loadingPane.visibility = View.GONE
             onDataReady()
-            if (homeTab && !isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
             // La source choisie n'est jamais remplacée en cas d'échec : on le
             // dit clairement au lieu de laisser croire à un changement d'IPTV.
             if (refreshFailed && !isFinishing && !isDestroyed) {
@@ -2383,7 +2101,6 @@ class MainActivity : AppCompatActivity() {
                 refreshChannelRows()
                 // Le short EPG vient d'être installé : le rail du soir doit
                 // utiliser ce guide immédiatement, pas attendre le tick suivant.
-                if (homeTab) publishHome(homeMovies, homeSeries)
             }
 
             // Guide public de secours : téléchargé en arrière-plan dès le
@@ -2392,7 +2109,6 @@ class MainActivity : AppCompatActivity() {
                 if (repo.loadInternetEpg()) {
                     withContext(Dispatchers.Main) {
                         refreshGroups()
-                        if (homeTab) publishHome(homeMovies, homeSeries)
                     }
                 }
             }
@@ -2401,7 +2117,6 @@ class MainActivity : AppCompatActivity() {
             // jamais remplacer un guide fournisseur qui marche en partie.
             if (repo.needsFallbackEpg() && repo.loadInternetEpg()) {
                 refreshGroups()
-                if (homeTab) publishHome(homeMovies, homeSeries)
             }
         }
     }
@@ -2481,7 +2196,6 @@ class MainActivity : AppCompatActivity() {
             binding.emptyAction.visibility = View.VISIBLE
             binding.emptyAction.text =
                 if (hasSource) getString(R.string.settings_title) else getString(R.string.configure)
-            if (homeTab) buildHome()
             return
         }
         binding.emptyPane.visibility = View.GONE
@@ -2501,7 +2215,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        if (homeTab) buildHome()
     }
 
     /**
@@ -2813,7 +2526,6 @@ class MainActivity : AppCompatActivity() {
                 onWatch = { play(channel) },
                 onChanged = {
                     refreshGroups()
-                    lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
                 }
             )
             return
@@ -2829,13 +2541,11 @@ class MainActivity : AppCompatActivity() {
         labels.add(if (favorite) "Retirer des favoris" else "Ajouter aux favoris")
         actions.add {
             repo.store.toggleVodFavorite(item)
-            lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
         }
         if (repo.store.vodRecent.any { it.id == item.id }) {
             labels.add("Retirer de Reprendre la lecture")
             actions.add {
                 repo.store.removeVodRecent(item.id)
-                lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
             }
         }
         labels.add("Fiche détaillée")
@@ -2873,11 +2583,9 @@ class MainActivity : AppCompatActivity() {
                 val chosen = options.filterIndexed { index, _ -> !checked[index] }
                     .mapTo(HashSet()) { it.first }
                 repo.store.homeHiddenRails = chosen
-                lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
             }
             .setNeutralButton("Tout afficher") { _, _ ->
                 repo.store.homeHiddenRails = HashSet()
-                lifecycleScope.launch { publishHome(homeMovies, homeSeries) }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -3209,7 +2917,6 @@ class MainActivity : AppCompatActivity() {
             // Première republication : le cache local est déjà affichable.
             // Si une rangée de genre reste courte, publishHome lance le repli
             // sur le portail, catégories de genre d'abord.
-            publishHome(homeMovies, homeSeries)
         }
     }
 
@@ -3331,7 +3038,6 @@ class MainActivity : AppCompatActivity() {
                     "=${entry.value.size}"
             }
         )
-        publishHome(homeMovies, homeSeries)
     }
 
     /**
@@ -3545,7 +3251,6 @@ class MainActivity : AppCompatActivity() {
                     // Nouveau tirage à chaque rotation ou choix manuel, stable
                     // tant que l'on reste dans le même quart d'heure.
                     seed = if (reset) System.currentTimeMillis() else nextSlot
-                    if (!isFinishing && !isDestroyed) publishHome(homeMovies, homeSeries)
                 } else {
                     lastFailure = System.currentTimeMillis()
                 }
