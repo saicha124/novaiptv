@@ -16,6 +16,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,11 +40,109 @@ import kotlinx.coroutines.withContext
  * Les rangées « Top du moment » suivent le classement de popularité TMDB (via
  * le worker du site), et non plus la seule note du portail.
  */
+@kotlinx.coroutines.ExperimentalCoroutinesApi
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
+
+    companion object {
+        data class GenreSection(
+            val key: String,
+            val displayName: String,
+            val searchKeyword: String,
+            val altKeyword: String = ""
+        )
+
+        val RANDOM_MOVIE_CATEGORIES = listOf(
+            GenreSection("all", "Toutes", ""),
+            GenreSection("action", "Action", "Action"),
+            GenreSection("comedie", "Comédie", "Comédie", "Comedie"),
+            GenreSection("thriller", "Thriller", "Thriller", "Suspense"),
+            GenreSection("scifi", "Sci-Fi", "Science", "Sci-Fi"),
+            GenreSection("animation", "Animation", "Animation", "Anime"),
+            GenreSection("horreur", "Horreur", "Horreur", "Horror"),
+            GenreSection("drame", "Drame", "Drame", "Drama"),
+            GenreSection("romance", "Romance", "Romance"),
+            GenreSection("aventure", "Aventure", "Aventure", "Adventure"),
+            GenreSection("policier", "Policier", "Policier", "Crime")
+        )
+
+        val RANDOM_SERIES_CATEGORIES = listOf(
+            GenreSection("all", "Toutes", ""),
+            GenreSection("action", "Action", "Action", "Adventure"),
+            GenreSection("comedie", "Comédie", "Comédie", "Comedy"),
+            GenreSection("drame", "Drame", "Drame", "Drama"),
+            GenreSection("policier", "Policier", "Policier", "Crime"),
+            GenreSection("scifi", "Sci-Fi", "Science", "Sci-Fi"),
+            GenreSection("animation", "Animation", "Animation", "Anime"),
+            GenreSection("thriller", "Thriller", "Thriller", "Mystery"),
+            GenreSection("horreur", "Horreur", "Horreur", "Horror"),
+            GenreSection("fantastique", "Fantastique", "Fantastique", "Fantasy")
+        )
+    }
+
     private val repo: Repo by lazy { (app as App).repo }
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state
     private var loadJob: Job? = null
+
+    // Rotation 15 min pour les rails aléatoires par catégorie.
+    private val rotationTickFlow = flow {
+        while (true) {
+            emit(System.currentTimeMillis() / (15 * 60 * 1000L))
+            delay(15 * 60 * 1000L)
+        }
+    }
+
+    private data class RotInput(
+        val genre: GenreSection,
+        val trigger: Long,
+        val tick: Long,
+        val prepared: HomeRailBuilder.Prepared?
+    )
+
+    private val _preparedFlow = MutableStateFlow<HomeRailBuilder.Prepared?>(null)
+
+    val selectedRandomMovieGenre = MutableStateFlow(RANDOM_MOVIE_CATEGORIES.first())
+    val selectedRandomSeriesGenre = MutableStateFlow(RANDOM_SERIES_CATEGORIES.first())
+    private val _movieRandomTrigger = MutableStateFlow(0L)
+    private val _seriesRandomTrigger = MutableStateFlow(0L)
+
+    val rotatingMovies: StateFlow<List<VodItem>> = combine(
+        selectedRandomMovieGenre, _movieRandomTrigger, rotationTickFlow, _preparedFlow
+    ) { genre, trigger, tick, prepared ->
+        RotInput(genre, trigger, tick, prepared)
+    }.flatMapLatest { input ->
+        val genre = input.genre
+        val trigger = input.trigger
+        val tick = input.tick
+        val prepared = input.prepared
+        if (prepared == null) flowOf(emptyList())
+        else flow {
+            val pool = if (genre.searchKeyword.isBlank()) prepared.films
+            else prepared.films.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
+            val deduped = dedupByTitle(pool).take(80)
+            emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random(trigger xor tick)).take(20))
+        }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val rotatingSeries: StateFlow<List<VodItem>> = combine(
+        selectedRandomSeriesGenre, _seriesRandomTrigger, rotationTickFlow, _preparedFlow
+    ) { genre, trigger, tick, prepared ->
+        RotInput(genre, trigger, tick, prepared)
+    }.flatMapLatest { input ->
+        val genre = input.genre
+        val trigger = input.trigger
+        val tick = input.tick
+        val prepared = input.prepared
+        if (prepared == null) flowOf(emptyList())
+        else flow {
+            val pool = if (genre.searchKeyword.isBlank()) prepared.series
+            else prepared.series.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
+            val deduped = dedupByTitle(pool).take(80)
+            emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random((trigger xor tick) xor 0x5DEECE66DL)).take(20))
+        }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Rotation des rangées « au hasard » : horloge de 15 minutes combinée à un
     // déclencheur manuel (bouton « Mélanger », changement de puce) par XOR.
@@ -94,6 +200,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val tIndex = System.currentTimeMillis()
             val prepared = withContext(Dispatchers.Default) { buildPrepared(liveInput, catalog) }
             preparedCache = prepared
+            _preparedFlow.value = prepared
             TimingLog.log(
                 "accueil: index en ${System.currentTimeMillis() - tIndex} ms · " +
                     "${prepared.films.size} films · ${prepared.series.size} séries"
@@ -244,7 +351,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** Ordre d'affichage des rangées selon le guide (accueil). */
     private fun orderRails(rails: List<HomeRail>): List<HomeRail> {
         val order = listOf(
-            "live", "recent_movies", "recent_series", "sport", "resume",
+            "live", "primetime", "recent_movies", "recent_series", "sport", "resume",
             "top_movies", "random_movies"
         ) + HomeRailBuilder.GENRES.map { it.id } + listOf("top_series", "random_series")
         val index = order.withIndex().associate { it.value to it.index }
@@ -261,10 +368,48 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun matchesKeyword(item: VodItem, keyword: String, alt: String): Boolean {
+        if (keyword.isBlank()) return true
+        val text = (item.name + " " + (item.category ?: "")).lowercase(java.util.Locale.ROOT)
+        if (text.contains(keyword.lowercase(java.util.Locale.ROOT))) return true
+        if (alt.isNotBlank() && text.contains(alt.lowercase(java.util.Locale.ROOT))) return true
+        return false
+    }
+
+    private fun dedupByTitle(items: List<VodItem>): List<VodItem> {
+        val groups = LinkedHashMap<String, VodItem>()
+        for (item in items) {
+            val key = HomeRailBuilder.keyOf(item.name)
+            if (key !in groups) groups[key] = item
+        }
+        return groups.values.toList()
+    }
+
+    fun selectRandomMovieGenre(genre: GenreSection) {
+        selectedRandomMovieGenre.value = genre
+        _movieRandomTrigger.value = System.nanoTime()
+    }
+
+    fun triggerRandomMoviesRefresh() {
+        _movieRandomTrigger.value = System.nanoTime()
+    }
+
+    fun selectRandomSeriesGenre(genre: GenreSection) {
+        selectedRandomSeriesGenre.value = genre
+        _seriesRandomTrigger.value = System.nanoTime()
+    }
+
+    fun triggerRandomSeriesRefresh() {
+        _seriesRandomTrigger.value = System.nanoTime()
+    }
+
     /** « Mélanger » : nouveau tirage des rangées aléatoires, sans relire le disque. */
     fun mix() {
         val prepared = preparedCache ?: return
         randomTrigger = System.nanoTime()
+        _preparedFlow.value = prepared
+        _movieRandomTrigger.value = System.nanoTime()
+        _seriesRandomTrigger.value = System.nanoTime()
         val seed = currentSeed()
         viewModelScope.launch {
             val core = withContext(Dispatchers.Default) {

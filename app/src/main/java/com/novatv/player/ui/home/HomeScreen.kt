@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,12 +45,14 @@ import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import com.novatv.player.ui.home.HomeRailBuilder.GENRES
+import com.novatv.player.ui.home.HomeViewModel
 import com.novatv.player.ui.tv.SIDEBAR_ITEMS
 
 /** Sections proposées dans « Personnaliser les lignes » (technique du guide). */
 val ALL_WALL_SECTIONS: List<Pair<String, String>> =
     listOf(
         "live" to "📺 En ce moment à la TV (Chaînes françaises HD/SD)",
+        "primetime" to "🌙 Ce soir à la TV (21h)",
         "sport" to "⚽ Chaînes Sport en direct",
         "resume" to "🕒 Reprendre la lecture",
         "recent_movies" to "🆕 Nouveautés Films",
@@ -69,7 +72,15 @@ fun HomeScreen(
     onFeaturedClick: () -> Unit = {},
     onMix: () -> Unit = {},
     onRailHidden: (String, Boolean) -> Unit = { _, _ -> },
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    rotatingMovies: List<com.novatv.player.model.VodItem> = emptyList(),
+    rotatingSeries: List<com.novatv.player.model.VodItem> = emptyList(),
+    selectedRandomMovieGenreKey: String = "all",
+    selectedRandomSeriesGenreKey: String = "all",
+    onRandomMovieGenreSelect: (com.novatv.player.ui.home.HomeViewModel.Companion.GenreSection) -> Unit = {},
+    onRandomMovieRefresh: () -> Unit = {},
+    onRandomSeriesGenreSelect: (com.novatv.player.ui.home.HomeViewModel.Companion.GenreSection) -> Unit = {},
+    onRandomSeriesRefresh: () -> Unit = {}
 ) {
     val choices = ALL_WALL_SECTIONS
     var showPicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -120,8 +131,9 @@ fun HomeScreen(
     Row(modifier = Modifier.fillMaxSize().background(HomeColors.Bg)) {
         HomeSidebar(onNavigate = onNavigate)
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            val displayRails = if (state.extendedReady) state.visibleRails
-            else state.visibleRails.filter { it.id in setOf("live", "sport", "resume") }
+            val displayRails = (if (state.extendedReady) state.visibleRails
+            else state.visibleRails.filter { it.id in setOf("live", "sport", "resume", "primetime") })
+                .filter { it.id != "random_movies" && it.id != "random_series" }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item {
                     Row(
@@ -177,6 +189,28 @@ fun HomeScreen(
                 }
                 items(displayRails, key = { it.id }) { rail ->
                     RailRow(rail = rail, onCardClick = onCardClick, onAction = onMix)
+                }
+                if (state.extendedReady && !state.hidden.contains("random_movies")) {
+                    item(key = "rail_rotating_movies") {
+                        RotatingMoviesBlock(
+                            items = rotatingMovies,
+                            selectedKey = selectedRandomMovieGenreKey,
+                            onGenreSelect = onRandomMovieGenreSelect,
+                            onRefresh = onRandomMovieRefresh,
+                            onCardClick = onCardClick
+                        )
+                    }
+                }
+                if (state.extendedReady && !state.hidden.contains("random_series")) {
+                    item(key = "rail_rotating_series") {
+                        RotatingSeriesBlock(
+                            items = rotatingSeries,
+                            selectedKey = selectedRandomSeriesGenreKey,
+                            onGenreSelect = onRandomSeriesGenreSelect,
+                            onRefresh = onRandomSeriesRefresh,
+                            onCardClick = onCardClick
+                        )
+                    }
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
@@ -497,6 +531,197 @@ private fun RailCardView(card: RailCard, onClick: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Rail « 20 Films Aléatoires » avec onglets de catégories et bouton Mélanger. */
+@Composable
+private fun RotatingMoviesBlock(
+    items: List<com.novatv.player.model.VodItem>,
+    selectedKey: String,
+    onGenreSelect: (HomeViewModel.Companion.GenreSection) -> Unit,
+    onRefresh: () -> Unit,
+    onCardClick: (RailCard) -> Unit
+) {
+    val selected = HomeViewModel.RANDOM_MOVIE_CATEGORIES.firstOrNull { it.key == selectedKey }
+        ?: HomeViewModel.RANDOM_MOVIE_CATEGORIES.first()
+    Column(modifier = Modifier.padding(vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "🎲 ${if (selected.key == "all") "20 Films Aléatoires" else "20 Films ${selected.displayName}"}",
+                    color = HomeColors.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Renouvellement automatique toutes les 15 min ou en changeant de catégorie",
+                    color = HomeColors.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp
+                )
+            }
+            DynamicRefreshPill(label = "Mélanger 20 films", onClick = onRefresh)
+        }
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp)
+        ) {
+            items(HomeViewModel.RANDOM_MOVIE_CATEGORIES.size) { idx ->
+                val genre = HomeViewModel.RANDOM_MOVIE_CATEGORIES[idx]
+                DynamicCategoryChip(
+                    label = genre.displayName,
+                    selected = genre.key == selectedKey,
+                    onClick = { onGenreSelect(genre) }
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp)
+        ) {
+            items(items.size) { idx ->
+                val vod = items[idx]
+                VodPosterCard(vod = vod, onClick = { onCardClick(RailCard(title = vod.name, vodItem = vod)) })
+            }
+        }
+    }
+}
+
+/** Rail « 20 Séries Aléatoires » avec onglets de catégories et bouton Mélanger. */
+@Composable
+private fun RotatingSeriesBlock(
+    items: List<com.novatv.player.model.VodItem>,
+    selectedKey: String,
+    onGenreSelect: (HomeViewModel.Companion.GenreSection) -> Unit,
+    onRefresh: () -> Unit,
+    onCardClick: (RailCard) -> Unit
+) {
+    val selected = HomeViewModel.RANDOM_SERIES_CATEGORIES.firstOrNull { it.key == selectedKey }
+        ?: HomeViewModel.RANDOM_SERIES_CATEGORIES.first()
+    Column(modifier = Modifier.padding(vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "🎲 ${if (selected.key == "all") "20 Séries Aléatoires" else "20 Séries ${selected.displayName}"}",
+                    color = HomeColors.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Renouvellement automatique toutes les 15 min ou en changeant de catégorie",
+                    color = HomeColors.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp
+                )
+            }
+            DynamicRefreshPill(label = "Mélanger 20 séries", onClick = onRefresh)
+        }
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp)
+        ) {
+            items(HomeViewModel.RANDOM_SERIES_CATEGORIES.size) { idx ->
+                val genre = HomeViewModel.RANDOM_SERIES_CATEGORIES[idx]
+                DynamicCategoryChip(
+                    label = genre.displayName,
+                    selected = genre.key == selectedKey,
+                    onClick = { onGenreSelect(genre) }
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp)
+        ) {
+            items(items.size) { idx ->
+                val vod = items[idx]
+                VodPosterCard(vod = vod, onClick = { onCardClick(RailCard(title = vod.name, vodItem = vod)) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicRefreshPill(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = HomeColors.Accent.copy(alpha = 0.15f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("🔄 $label", color = HomeColors.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun DynamicCategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) HomeColors.Accent else HomeColors.CardBg
+    ) {
+        Text(
+            label,
+            color = if (selected) HomeColors.White else HomeColors.White.copy(alpha = 0.8f),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun VodPosterCard(vod: com.novatv.player.model.VodItem, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .width(150.dp)
+            .height(220.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(HomeColors.CardBg)
+            .clickable { onClick() }
+    ) {
+        vod.poster?.takeIf { it.isNotBlank() }?.let { url ->
+            AsyncImage(
+                model = url,
+                contentDescription = vod.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x00000000), Color(0x66000000), Color(0xE6000000))
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp)
+        ) {
+            Text(
+                vod.name,
+                color = HomeColors.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

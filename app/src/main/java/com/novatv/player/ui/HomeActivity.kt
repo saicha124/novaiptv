@@ -25,6 +25,10 @@ class HomeActivity : ComponentActivity() {
         setContent {
             val vm: HomeViewModel = viewModel()
             val state by vm.state.collectAsState()
+            val rotatingMovies by vm.rotatingMovies.collectAsState()
+            val rotatingSeries by vm.rotatingSeries.collectAsState()
+            val selectedMovieGenre by vm.selectedRandomMovieGenre.collectAsState()
+            val selectedSeriesGenre by vm.selectedRandomSeriesGenre.collectAsState()
             androidx.compose.runtime.LaunchedEffect(Unit) { vm.load() }
             MaterialTheme {
                 Surface(color = HomeColors.Bg) {
@@ -55,7 +59,15 @@ class HomeActivity : ComponentActivity() {
                         },
                         onMix = { vm.mix() },
                         onRailHidden = { id, hidden -> vm.setRailHidden(id, hidden) },
-                        onBack = { finish() }
+                        onBack = { finish() },
+                        rotatingMovies = rotatingMovies,
+                        rotatingSeries = rotatingSeries,
+                        selectedRandomMovieGenreKey = selectedMovieGenre.key,
+                        selectedRandomSeriesGenreKey = selectedSeriesGenre.key,
+                        onRandomMovieGenreSelect = { vm.selectRandomMovieGenre(it) },
+                        onRandomMovieRefresh = { vm.triggerRandomMoviesRefresh() },
+                        onRandomSeriesGenreSelect = { vm.selectRandomSeriesGenre(it) },
+                        onRandomSeriesRefresh = { vm.triggerRandomSeriesRefresh() }
                     )
                 }
             }

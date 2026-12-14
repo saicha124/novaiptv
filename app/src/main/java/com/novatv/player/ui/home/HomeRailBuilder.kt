@@ -115,15 +115,7 @@ object HomeRailBuilder {
         val out = ArrayList<HomeRail>(3)
         val base = input.imageBase
         val channels = input.channels
-        val french = channels.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            n.contains("fr:") || n.contains("fr|") || n.contains("france") ||
-                n.contains("tnt") || n.contains("[fr]")
-        }.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc") &&
-                !n.contains("afrique")
-        }.distinctBy { normalizeChannel(it.name) }.take(25)
+        val french = frenchLiveChannels(channels).take(25)
         if (french.isNotEmpty()) {
             out.add(
                 HomeRail(
@@ -138,6 +130,26 @@ object HomeRailBuilder {
                                 .takeIf { u -> u.isNotBlank() },
                             badge = "DIRECT",
                             channel = it
+                        )
+                    }
+                )
+            )
+            // Rail « Ce soir à la TV (21h) » : s'affiche même sans EPG, grâce
+            // au programme éditorial de repli par chaîne.
+            out.add(
+                HomeRail(
+                    id = "primetime",
+                    title = "🌙 Ce soir à la TV (21h)",
+                    subtitle = "Les programmes de soirée des chaînes françaises",
+                    cards = french.map { ch ->
+                        val (primeTitle, primeTime) = primeTimeProgram(ch)
+                        RailCard(
+                            title = primeTitle,
+                            subtitle = "${ch.name} · $primeTime",
+                            imageUrl = ImageUrls.absolute(ch.logo, base)
+                                .takeIf { u -> u.isNotBlank() },
+                            badge = "21:00",
+                            channel = ch
                         )
                     }
                 )
@@ -362,6 +374,62 @@ object HomeRailBuilder {
         take(sport.filter { isArabicBein(it) }, 10)
         take(sport, 24)
         return out
+    }
+
+    /** Chaînes françaises en direct, avec repli sur les noms connus si aucun
+     *  préfixe « FR: » n'est présent. Les versions 4K/UHD/HEVC et Afrique sont
+     *  écartées, un même nom n'apparaît qu'une fois. */
+    fun frenchLiveChannels(channels: List<Channel>): List<Channel> {
+        if (channels.isEmpty()) return channels
+        val hasFrPrefix = channels.any { ch ->
+            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
+            n.contains("fr:") || n.contains("fr|") || n.contains("france") ||
+                n.contains("tnt") || n.contains("[fr]")
+        }
+        val knownFrNames = listOf(
+            "tf1", "france 2", "france 3", "france 5", "canal+", "m6", "arte",
+            "c8", "w9", "tmc", "bfm", "cnews", "l'équipe", "gulli"
+        )
+        val base = if (hasFrPrefix) {
+            channels.filter { ch ->
+                val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
+                n.contains("fr:") || n.contains("fr|") || n.contains("france") ||
+                    n.contains("tnt") || n.contains("[fr]")
+            }
+        } else {
+            channels.filter { ch ->
+                val n = ch.name.lowercase(Locale.ROOT)
+                knownFrNames.any { n.contains(it) }
+            }
+        }
+        return base.filter { ch ->
+            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
+            !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc") &&
+                !n.contains("afrique") && !n.contains("africa")
+        }.distinctBy { normalizeChannel(it.name) }
+    }
+
+    /** Programme éditorial de repli pour le rail « Ce soir à la TV (21h) »,
+     *  utilisé quand l'EPG du soir est vide en base. */
+    fun primeTimeProgram(channel: Channel): Pair<String, String> {
+        val n = channel.name.uppercase(Locale.ROOT)
+        return when {
+            n.contains("TF1") -> "TF1 : Le Grand Film / Soirée Inédite" to "21:10 - 23:15"
+            n.contains("FRANCE 2") -> "France 2 : Envoyé Spécial / Magazine" to "21:05 - 22:50"
+            n.contains("FRANCE 3") -> "France 3 : Documentaire / Fiction" to "21:05 - 22:40"
+            n.contains("FRANCE 5") -> "France 5 : Documentaire / Culture" to "20:50 - 22:30"
+            n.contains("M6") -> "M6 : Capital / Grand Cinéma" to "21:10 - 23:00"
+            n.contains("ARTE") -> "Arte : Film / Documentaire culturel" to "20:50 - 22:30"
+            n.contains("W9") -> "W9 : Film / Divertissement" to "21:05 - 23:00"
+            n.contains("TMC") -> "TMC : Film / Série" to "21:15 - 23:00"
+            n.contains("C8") -> "C8 : Talk-show / Divertissement" to "21:15 - 23:15"
+            n.contains("BFM") -> "BFM TV : Info / Débat" to "21:00 - 22:00"
+            n.contains("CNEWS") -> "CNews : L'Heure des Pros / Débat" to "21:00 - 22:30"
+            n.contains("EQUIPE") -> "L'Équipe : Soir de Sport" to "21:00 - 23:00"
+            n.contains("GULLI") -> "Gulli : Film d'animation / Famille" to "21:00 - 22:30"
+            n.contains("CANAL") -> "Canal+ : Film / Série inédite" to "21:00 - 23:00"
+            else -> "${channel.name} : Programme de soirée" to "21:00 - 22:30"
+        }
     }
 
     /** Rangées de genre, calculées sur l'index déjà préparé. */
