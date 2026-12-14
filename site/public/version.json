@@ -1,7 +1,7 @@
 {
-  "versionCode": 345,
-  "versionName": "2.13.247",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.247.apk",
-  "changelog": "2.13.247 : accueil refondu selon la technique de référence. Chargement échelonné (direct d'abord, puis VOD), ordre des rails revu, en-têtes colorés, bouton « Personnaliser les lignes » avec icône, fenêtre à sections fixes, tirage aléatoire 15 min avec déduplication par titre et graine par genre, rails de genre sur les meilleurs films du genre.",
+  "versionCode": 346,
+  "versionName": "2.13.248",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.248.apk",
+  "changelog": "2.13.248 : badge « VIONIX TV » retiré de l'en-tête de l'accueil.",
   "minSdk": 21
 }

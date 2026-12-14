@@ -138,15 +138,6 @@ fun HomeScreen(
                                     fontSize = 27.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                Spacer(Modifier.width(10.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(HomeColors.Accent)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text("VIONIX TV", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                                }
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
