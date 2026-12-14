@@ -233,12 +233,14 @@ class MainActivity : AppCompatActivity() {
 
     /** IPTV dont les données sont actuellement chargées à l'écran. */
     private var loadedPlaylistId: String = ""
-    private var homeMovies: List<VodItem> = emptyList()
-    private var homeSeries: List<VodItem> = emptyList()
+    /**
+     * Catalogue films de l'IPTV active. Une seule liste existe : celle gardée
+     * par Repo. L'écran ne fait que la lire, donc une Mi Box ne garde pas deux
+     * copies du catalogue en mémoire.
+     */
+    private fun filmCatalog(): List<VodItem> = repo.cachedVod(VodItem.KIND_MOVIE)
 
-    /** Catalogue complet en cache, relu en arrière-plan par publishHome. */
-    private var cachedMovies: List<VodItem> = emptyList()
-    private var cachedSeries: List<VodItem> = emptyList()
+    private fun seriesCatalog(): List<VodItem> = repo.cachedVod(VodItem.KIND_SERIES)
 
     /** Rails lourds (Top 100, genres) calculés sur le cache, hors du fil principal. */
     private val heavyTop = HashMap<String, List<VodItem>>()
@@ -1337,13 +1339,7 @@ class MainActivity : AppCompatActivity() {
                 resetSourceState()
                 loadedPlaylistId = repo.store.activePlaylistId
                 lifecycleScope.launch {
-                    val cached = withContext(Dispatchers.IO) {
-                        repo.loadFromCache()
-                        repo.cachedVod(VodItem.KIND_MOVIE) to
-                            repo.cachedVod(VodItem.KIND_SERIES)
-                    }
-                    homeMovies = cached.first
-                    homeSeries = cached.second
+                    withContext(Dispatchers.IO) { repo.loadFromCache() }
                     homeSeeded = true
                     onDataReady()
                     if (homeTab && !isFinishing && !isDestroyed) {
@@ -1557,10 +1553,6 @@ class MainActivity : AppCompatActivity() {
         lastStamp = ""
         liveHomeKey = ""
         liveHomeCache = emptyList()
-        homeMovies = emptyList()
-        homeSeries = emptyList()
-        cachedMovies = emptyList()
-        cachedSeries = emptyList()
         heavyTop.clear()
         heavyGenres.clear()
         portalFilled.clear()
@@ -1618,18 +1610,15 @@ class MainActivity : AppCompatActivity() {
         // en arrière-plan uniquement si nécessaire (pas de chaînes / EPG vide /
         // mise à jour due / pas de films ou séries en cache).
         lifecycleScope.launch {
-            val cached = withContext(Dispatchers.IO) {
+            val catalogEmpty = withContext(Dispatchers.IO) {
                 repo.loadFromCache()
-                repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
+                filmCatalog().isEmpty() && seriesCatalog().isEmpty()
             }
-            homeMovies = cached.first
-            homeSeries = cached.second
             homeSeeded = true
             onDataReady()
 
             val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
-            val needRefresh = !repo.hasChannels || repo.epg.isEmpty() || due ||
-                homeMovies.isEmpty() || homeSeries.isEmpty()
+            val needRefresh = !repo.hasChannels || repo.epg.isEmpty() || due || catalogEmpty
             if (needRefresh) {
                 val blocking = !repo.hasChannels
                 if (blocking) {
@@ -1651,11 +1640,6 @@ class MainActivity : AppCompatActivity() {
                 if (repo.store.sourceMode == Store.MODE_STALKER && repo.epg.isEmpty()) {
                     repo.loadStalkerEpg(repo.visibleChannels().take(30))
                 }
-                val refreshed = withContext(Dispatchers.IO) {
-                    repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
-                }
-                homeMovies = refreshed.first
-                homeSeries = refreshed.second
                 homeSeeded = true
                 onDataReady()
             }
@@ -1804,7 +1788,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun refreshDailyFeatured(movies: List<VodItem>, allowedIds: Set<String> = emptySet()) {
         lifecycleScope.launch {
-            val basePool = cachedMovies.ifEmpty { movies }
+            val basePool = filmCatalog().ifEmpty { movies }
             val filtered = if (allowedIds.isNotEmpty())
                 basePool.filter { it.id in allowedIds }.ifEmpty { basePool }
             else basePool
@@ -1837,7 +1821,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshFeatured(movies: List<VodItem>, allowedIds: Set<String> = emptySet()) {
         // Le catalogue complet connaît les films français ; l'aperçu du portail
         // ne montre que les premières vignettes, souvent toutes tunisiennes.
-        val all = cachedMovies.ifEmpty { movies }
+        val all = filmCatalog().ifEmpty { movies }
         val pool = all.filter { it.kind.orEmpty() == VodItem.KIND_MOVIE }
         if (pool.isEmpty()) {
             bindFeatured()
@@ -2044,18 +2028,19 @@ class MainActivity : AppCompatActivity() {
             // Chaînes, guide et catalogues : lecture disque et analyse JSON hors du
             // fil principal, sinon l'écran d'accueil met plusieurs secondes à venir.
             val tCache = System.currentTimeMillis()
-            val cached = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 if (!repo.loadedForActivePlaylist()) repo.loadFromCache()
-                repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
+                val memory = repo.hasVodInMemory(VodItem.KIND_MOVIE) &&
+                    repo.hasVodInMemory(VodItem.KIND_SERIES)
+                val films = filmCatalog()
+                val series = seriesCatalog()
+                TimingLog.log(
+                    "catalogue: ${System.currentTimeMillis() - tCache} ms · " +
+                        "${films.size} films · ${series.size} séries · " +
+                        if (memory) "depuis la mémoire" else "lu sur le disque"
+                )
             }
-            TimingLog.log("cache: relecture disque en ${System.currentTimeMillis() - tCache} ms")
-            homeMovies = cached.first
-            homeSeries = cached.second
             homeSeeded = true
-            if (homeTab && !isFinishing && !isDestroyed) {
-                val tHome = System.currentTimeMillis()
-                TimingLog.log("accueil: publishHome en ${System.currentTimeMillis() - tHome} ms")
-            }
             // Affiche tout de suite les chaînes et les rails déjà en cache,
             // sans attendre le rafraîchissement réseau.
             onDataReady()
@@ -2075,12 +2060,6 @@ class MainActivity : AppCompatActivity() {
                 }.isFailure
             }
 
-            // Catalogues films/séries à jour après rafraîchissement.
-            val refreshed = withContext(Dispatchers.IO) {
-                repo.cachedVod(VodItem.KIND_MOVIE) to repo.cachedVod(VodItem.KIND_SERIES)
-            }
-            if (refreshed.first.isNotEmpty()) homeMovies = refreshed.first
-            if (refreshed.second.isNotEmpty()) homeSeries = refreshed.second
             homeSeeded = true
 
             binding.loadingPane.visibility = View.GONE
@@ -2780,8 +2759,8 @@ class MainActivity : AppCompatActivity() {
      * à chaque changement de catalogue ou de quart d'heure.
      */
     private fun ensureHeavyRails() {
-        val movies = cachedMovies.ifEmpty { homeMovies }
-        val series = cachedSeries.ifEmpty { homeSeries }
+        val movies = filmCatalog()
+        val series = seriesCatalog()
         if (movies.isEmpty() && series.isEmpty()) return
         val key = "${repo.store.activePlaylistId}|${System.currentTimeMillis() / RAIL_SLOT_MS}" +
             "|${movies.size}|${series.size}"
