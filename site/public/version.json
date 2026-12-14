@@ -1,7 +1,7 @@
 {
-  "versionCode": 344,
-  "versionName": "2.13.246",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.246.apk",
-  "changelog": "2.13.246 : corrections de l'accueil. « Mélanger » change de nouveau les 20 films et les 20 séries. Les lignes cochées dans « Personnaliser les lignes » s'affichent toutes, et la liste ne montre que les lignes qui existent. Le Top film et le Top séries prennent le classement TMDB et ne restent plus sur le classement local. Le menu de l'accueil est celui de l'écran TV : mêmes icônes, mêmes libellés, mêmes destinations. Le rail Sport montre les chaînes sport françaises puis beIN en arabe.",
+  "versionCode": 345,
+  "versionName": "2.13.247",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.247.apk",
+  "changelog": "2.13.247 : accueil refondu selon la technique de référence. Chargement échelonné (direct d'abord, puis VOD), ordre des rails revu, en-têtes colorés, bouton « Personnaliser les lignes » avec icône, fenêtre à sections fixes, tirage aléatoire 15 min avec déduplication par titre et graine par genre, rails de genre sur les meilleurs films du genre.",
   "minSdk": 21
 }

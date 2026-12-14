@@ -371,8 +371,20 @@ object HomeRailBuilder {
         for (genre in GENRES) {
             val picks = prepared.films.filter { film -> matchesGenre(film, genre) }
             if (picks.size < GENRE_MIN_CARDS) continue
+            // Sélection qualitative : les 60 meilleurs films du genre, puis
+            // déduplication par titre (jusqu'à 40), puis tirage à 20 avec une
+            // graine propre au genre.
+            val top = picks.sortedWith(
+                compareByDescending<VodItem> {
+                    val y = yearOf(it)
+                    val r = it.rating?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                    if (y >= Calendar.getInstance().get(Calendar.YEAR) - 1) 1000.0 * y + r else r
+                }.thenByDescending { yearOf(it) }
+            ).take(60)
+            val deduped = dedup(top).take(40)
+            if (deduped.size < GENRE_MIN_CARDS) continue
             val shuffled = seededShuffle(
-                picks, seed xor genre.id.hashCode().toLong()
+                deduped, seed xor genre.id.hashCode().toLong()
             ).take(RAIL_CARDS)
             out.add(
                 HomeRail(

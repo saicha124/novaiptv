@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>NovaTV 2.13.246 — Films français, top TMDB, accueil corrigé</title>
+    <title>NovaTV 2.13.247 — Accueil refondu, chargement échelonné</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-                <h1>NovaTV 2.13.246</h1>
-      <p class="lead">versionCode 344, minSdk 21, cible Android 14. 2.13.246 : « Mélanger » remarche, les lignes cochées s'affichent, le Top film et le Top séries suivent TMDB, le menu de l'accueil est celui de la TV et le rail Sport montre les chaînes françaises et beIN en arabe.</p>
-          <a class="dl" href="/NovaTV-2.13.246.apk" download>⬇ Télécharger l'APK (15,0 Mo)</a>
-        <div class="meta"><span>NovaTV-2.13.246.apk</span><span>15 772 052 octets</span></div>
+                <h1>NovaTV 2.13.247</h1>
+      <p class="lead">versionCode 345, minSdk 21, cible Android 14. 2.13.247 : accueil refondu (chargement échelonné, ordre des rails, en-têtes colorés, fenêtre de personnalisation fixe, tirage aléatoire 15 min avec déduplication et graine par genre).</p>
+          <a class="dl" href="/NovaTV-2.13.247.apk" download>⬇ Télécharger l'APK (15,0 Mo)</a>
+        <div class="meta"><span>NovaTV-2.13.247.apk</span><span>15 774 575 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,7 +74,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.246.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.247.apk</code></li>
+
+  <h2>Nouveautés 2.13.247</h2>
+  <ul>
+    <li><strong>Chargement échelonné.</strong> Le direct s'affiche tout de suite, les rangées VOD arrivent 350 ms plus tard, pour que l'accueil ne reste jamais vide sur la Mi Box S.</li>
+    <li><strong>Ordre des rails revu.</strong> Les rangées suivent l'ordre de référence : Nouveautés, Top, Aléatoires, puis les rails par genre, puis Top et Aléatoires des séries.</li>
+    <li><strong>En-têtes colorés.</strong> Barre verticale cyan pour le direct, or pour le Top 100, rouge pour la reprise, vert pour le sport.</li>
+    <li><strong>Bouton « Personnaliser » repensé.</strong> Icône et libellé, liste fixe de sections avec cases à cocher.</li>
+    <li><strong>Tirage aléatoire 15 min.</strong> Déduplication par titre (meilleure qualité gardée) et graine par genre, combinée à un déclencheur manuel pour « Mélanger ».</li>
+    <li><strong>Rails de genre qualitatifs.</strong> Les 20 films de chaque genre sont tirés parmi les 60 mieux notés du genre.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.246</h2>
   <ul>

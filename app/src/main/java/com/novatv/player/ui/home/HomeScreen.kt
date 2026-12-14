@@ -27,6 +27,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,7 +41,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tune
+import com.novatv.player.ui.home.HomeRailBuilder.GENRES
 import com.novatv.player.ui.tv.SIDEBAR_ITEMS
+
+/** Sections proposées dans « Personnaliser les lignes » (technique du guide). */
+val ALL_WALL_SECTIONS: List<Pair<String, String>> =
+    listOf(
+        "live" to "📺 En ce moment à la TV (Chaînes françaises HD/SD)",
+        "sport" to "⚽ Chaînes Sport en direct",
+        "resume" to "🕒 Reprendre la lecture",
+        "recent_movies" to "🆕 Nouveautés Films",
+        "top_movies" to "🔥 Top 100 Films du moment",
+        "random_movies" to "🎲 Films Aléatoires par Catégorie (20 films • 15 min)",
+        "recent_series" to "🆕 Nouveautés Séries",
+        "top_series" to "🔥 Top 100 Séries du moment",
+        "random_series" to "🎲 Séries Aléatoires par Catégorie (20 séries • 15 min)"
+    ) + GENRES.map { it.id to "🎲 ${it.label} (20 films aléatoires - dynamique)" }
 
 /** Accueil : menu à gauche, bandeau « À l'affiche », puis les rangées. */
 @Composable
@@ -53,10 +71,7 @@ fun HomeScreen(
     onRailHidden: (String, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit = {}
 ) {
-    // Lignes proposées dans « Personnaliser » : seulement celles qui existent
-    // vraiment. Une ligne cochée est donc toujours affichée, et une ligne
-    // cochée ne peut pas rester invisible.
-    val choices = state.rails.filter { it.cards.isNotEmpty() }.map { it.id to it.title }
+    val choices = ALL_WALL_SECTIONS
     var showPicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showPicker.value) {
         AlertDialog(
@@ -70,14 +85,22 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onRailHidden(id, visible) }
-                                .padding(vertical = 2.dp),
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = visible,
-                                onCheckedChange = { checked -> onRailHidden(id, !checked) }
+                                onCheckedChange = { checked -> onRailHidden(id, !checked) },
+                                colors = androidx.compose.material3.CheckboxDefaults.colors(
+                                    checkedColor = HomeColors.Accent
+                                )
                             )
-                            Text(label, color = HomeColors.White, fontSize = 14.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                label,
+                                color = if (visible) HomeColors.White else HomeColors.White.copy(alpha = 0.6f),
+                                fontSize = 14.sp
+                            )
                         }
                     }
                 }
@@ -97,6 +120,8 @@ fun HomeScreen(
     Row(modifier = Modifier.fillMaxSize().background(HomeColors.Bg)) {
         HomeSidebar(onNavigate = onNavigate)
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            val displayRails = if (state.extendedReady) state.visibleRails
+            else state.visibleRails.filter { it.id in setOf("live", "sport", "resume") }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item {
                     Row(
@@ -106,25 +131,43 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Accueil",
-                                color = HomeColors.White,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Accueil",
+                                    color = HomeColors.White,
+                                    fontSize = 27.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(HomeColors.Accent)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text("VIONIX TV", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 "TV en direct, reprises, nouveautés et Top du moment",
-                                color = HomeColors.White.copy(alpha = 0.55f),
-                                fontSize = 12.sp
+                                color = HomeColors.White.copy(alpha = 0.62f),
+                                fontSize = 13.sp
                             )
                         }
-                        OutlinedButton(
+                        Surface(
                             onClick = { showPicker.value = true },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = HomeColors.Accent
-                            )
+                            shape = RoundedCornerShape(10.dp),
+                            color = HomeColors.Accent.copy(alpha = 0.15f)
                         ) {
-                            Text("Personnaliser les lignes", fontSize = 13.sp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, tint = HomeColors.Accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Personnaliser les lignes", color = HomeColors.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -141,7 +184,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                items(state.visibleRails, key = { it.id }) { rail ->
+                items(displayRails, key = { it.id }) { rail ->
                     RailRow(rail = rail, onCardClick = onCardClick, onAction = onMix)
                 }
                 item { Spacer(Modifier.height(24.dp)) }
@@ -315,6 +358,13 @@ private fun FeaturedBanner(state: HomeUiState, onClick: () -> Unit) {
 /** Une rangée : titre, sous-titre, bouton « Mélanger » éventuel, vignettes. */
 @Composable
 private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: () -> Unit) {
+    val barColor = when {
+        rail.id == "top_movies" || rail.id == "top_series" -> Color(0xFFFFB300)
+        rail.id == "resume" -> Color(0xFFE53935)
+        rail.id == "sport" -> Color(0xFF00E676)
+        else -> HomeColors.Accent
+    }
+    val barHeight = if (rail.subtitle.isNotBlank()) 34.dp else 20.dp
     Column(modifier = Modifier.padding(vertical = 12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -323,9 +373,9 @@ private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: (
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(30.dp)
+                    .height(barHeight)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(HomeColors.Accent)
+                    .background(barColor)
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {

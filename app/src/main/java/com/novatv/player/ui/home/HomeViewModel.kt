@@ -13,6 +13,7 @@ import com.novatv.player.ui.home.HomeRailBuilder.Prepared
 import com.novatv.player.util.TimingLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -37,8 +38,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<HomeUiState> = _state
     private var loadJob: Job? = null
 
-    // Rotation des rangées « au hasard » : un tirage par quart d'heure.
-    private var rotationSeed: Long = System.currentTimeMillis() / (15 * 60 * 1000L)
+    // Rotation des rangées « au hasard » : horloge de 15 minutes combinée à un
+    // déclencheur manuel (bouton « Mélanger », changement de puce) par XOR.
+    private var randomTick: Long = System.currentTimeMillis() / (15 * 60 * 1000L)
+    private var randomTrigger: Long = 0L
+
+    private fun currentSeed(): Long = randomTrigger xor randomTick
 
     /** Catalogue indexé gardé pour « Mélanger » et pour le classement. */
     private var preparedCache: Prepared? = null
@@ -67,11 +72,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 HomeRailBuilder.liveRails(liveInput)
             }
             liveCache = liveRails
-            _state.value = HomeUiState(loading = true, hidden = hidden, rails = liveRails)
+            _state.value = HomeUiState(loading = true, extendedReady = false, hidden = hidden, rails = liveRails)
             TimingLog.log(
                 "accueil: direct en ${System.currentTimeMillis() - tDirect} ms · " +
                     "${liveInput.channels.size} chaînes · ${liveRails.size} rangées"
             )
+
+            // Chargement échelonné : les rangées VOD n'arrivent qu'après un
+            // court délai, pour que le direct s'affiche tout de suite.
+            delay(350)
 
             // 2. Catalogue : mémoire quand il est déjà chargé, sinon disque.
             val tCatalog = System.currentTimeMillis()
@@ -91,14 +100,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             )
 
             val tCore = System.currentTimeMillis()
+            randomTick = System.currentTimeMillis() / (15 * 60 * 1000L)
+            val seed = currentSeed()
             val core = withContext(Dispatchers.Default) {
-                HomeRailBuilder.core(prepared, rotationSeed)
+                HomeRailBuilder.core(prepared, seed)
             }
+            val ordered = orderRails(liveRails + core.rails)
             _state.value = HomeUiState(
                 loading = false,
                 extendedReady = true,
                 featured = core.featured,
-                rails = liveRails + core.rails,
+                rails = ordered,
                 hidden = hidden
             )
             TimingLog.log(
@@ -113,10 +125,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // 3. Genres : derniers, sur le même index (aucune lecture disque).
             val tGenres = System.currentTimeMillis()
             val genres = withContext(Dispatchers.Default) {
-                HomeRailBuilder.genres(prepared, rotationSeed)
+                HomeRailBuilder.genres(prepared, currentSeed())
             }
             _state.value = _state.value.copy(
-                rails = (_state.value.rails + genres).distinctBy { it.id }
+                rails = orderRails((_state.value.rails + genres).distinctBy { it.id })
             )
             TimingLog.log(
                 "accueil: genres en ${System.currentTimeMillis() - tGenres} ms · ${genres.size} rangées"
@@ -229,6 +241,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Ordre d'affichage des rangées selon le guide (accueil). */
+    private fun orderRails(rails: List<HomeRail>): List<HomeRail> {
+        val order = listOf(
+            "live", "recent_movies", "recent_series", "sport", "resume",
+            "top_movies", "random_movies"
+        ) + HomeRailBuilder.GENRES.map { it.id } + listOf("top_series", "random_series")
+        val index = order.withIndex().associate { it.value to it.index }
+        return rails.sortedBy { index[it.id] ?: Int.MAX_VALUE }
+    }
+
     /** Coche ou décoche une ligne : le choix est gardé d'un lancement à l'autre. */
     fun setRailHidden(id: String, hidden: Boolean) {
         val set = _state.value.hidden.toMutableSet()
@@ -242,8 +264,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** « Mélanger » : nouveau tirage des rangées aléatoires, sans relire le disque. */
     fun mix() {
         val prepared = preparedCache ?: return
-        rotationSeed = System.currentTimeMillis()
-        val seed = rotationSeed
+        randomTrigger = System.nanoTime()
+        val seed = currentSeed()
         viewModelScope.launch {
             val core = withContext(Dispatchers.Default) {
                 HomeRailBuilder.core(prepared, seed, topFilmsCache, topSeriesCache)
@@ -253,7 +275,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.value = _state.value.copy(
                 featured = core.featured ?: _state.value.featured,
-                rails = liveCache + core.rails + genres
+                rails = orderRails(liveCache + core.rails + genres)
             )
         }
     }
