@@ -503,7 +503,8 @@ object HomeRailBuilder {
         return genre.words.any { text.contains(fold(it)) }
     }
 
-    private fun fold(text: String): String =
+    /** Normalise un texte (accents, casse) pour la comparaison. */
+    fun fold(text: String): String =
         java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "")
             .lowercase(Locale.ROOT)

@@ -289,8 +289,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                             val match = categories.firstOrNull { cat ->
                                 !used.contains(cat.id) &&
                                     genre.words.any { word ->
-                                        cat.name.lowercase(java.util.Locale.ROOT)
-                                            .contains(word.lowercase(java.util.Locale.ROOT))
+                                        HomeRailBuilder.fold(cat.name)
+                                            .contains(HomeRailBuilder.fold(word))
                                     }
                             }
                             if (match == null) continue
@@ -339,6 +339,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                         featured = core.featured ?: _state.value.featured,
                         rails = orderRails(liveCache + core.rails + genres).distinctBy { it.id }
                     )
+                    // Rejouer le classement TMDB sur le catalogue fraîchement chargé.
+                    launch { updatePopularity(newPrepared, hidden) }
                 }
             }
         }
@@ -399,7 +401,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(rails = rails, hidden = hidden)
         TimingLog.log(
             "accueil: classement du moment en ${System.currentTimeMillis() - t0} ms · " +
-                "${pair.first.size} films · ${pair.second.size} séries"
+                "${pair.first.size}/${movieChart.size} films · ${pair.second.size}/${seriesChart.size} séries"
         )
     }
 
@@ -495,10 +497,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
             }
             val match = categories.firstOrNull { cat ->
-                val n = cat.name.lowercase(java.util.Locale.ROOT)
-                n.contains(genre.searchKeyword.lowercase(java.util.Locale.ROOT)) ||
+                val n = HomeRailBuilder.fold(cat.name)
+                n.contains(HomeRailBuilder.fold(genre.searchKeyword)) ||
                     (genre.altKeyword.isNotBlank() &&
-                        n.contains(genre.altKeyword.lowercase(java.util.Locale.ROOT)))
+                        n.contains(HomeRailBuilder.fold(genre.altKeyword)))
             }
             if (match == null) {
                 _randomMoviePool.value = emptyList()
@@ -529,10 +531,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { repo.vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
             }
             val match = categories.firstOrNull { cat ->
-                val n = cat.name.lowercase(java.util.Locale.ROOT)
-                n.contains(genre.searchKeyword.lowercase(java.util.Locale.ROOT)) ||
+                val n = HomeRailBuilder.fold(cat.name)
+                n.contains(HomeRailBuilder.fold(genre.searchKeyword)) ||
                     (genre.altKeyword.isNotBlank() &&
-                        n.contains(genre.altKeyword.lowercase(java.util.Locale.ROOT)))
+                        n.contains(HomeRailBuilder.fold(genre.altKeyword)))
             }
             if (match == null) {
                 _randomSeriesPool.value = emptyList()

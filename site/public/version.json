@@ -1,7 +1,7 @@
 {
-  "versionCode": 352,
-  "versionName": "2.13.254",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.254.apk",
-  "changelog": "2.13.254 : sport restreint (Infosport, Canal+ Foot, RMC, beIN fr + beIN ara), top séries TMDB.",
+  "versionCode": 353,
+  "versionName": "2.13.255",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.255.apk",
+  "changelog": "2.13.255 : catégories portail normalisées (accents/préfixes), top séries TMDB avec journal.",
   "minSdk": 21
 }
