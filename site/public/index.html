@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>NovaTV 2.13.242 — Films français, top TMDB, affiche quotidienne</title>
+    <title>NovaTV 2.13.243 — Films français, top TMDB, affiche quotidienne</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-                <h1>NovaTV 2.13.242</h1>
-      <p class="lead">versionCode 340, minSdk 21, cible Android 14. 2.13.242 : une seule copie du catalogue en mémoire — l'écran principal lit la liste du dépôt de données au lieu d'en garder une seconde. Moins de mémoire utilisée sur la Mi Box.</p>
-          <a class="dl" href="/NovaTV-2.13.242.apk" download>⬇ Télécharger l'APK (15,1 Mo)</a>
-        <div class="meta"><span>NovaTV-2.13.242.apk</span><span>15 819 312 octets</span></div>
+                <h1>NovaTV 2.13.243</h1>
+      <p class="lead">versionCode 341, minSdk 21, cible Android 14. 2.13.243 : l'application s'ouvre sur l'accueil, le menu de l'accueil devient un vrai menu latéral, le bandeau affiche un film récent tiré au hasard avec sa note et sa description, et « Personnaliser les lignes » affiche enfin les lignes cochées.</p>
+          <a class="dl" href="/NovaTV-2.13.243.apk" download>⬇ Télécharger l'APK (15,1 Mo)</a>
+        <div class="meta"><span>NovaTV-2.13.243.apk</span><span>15 842 512 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,8 +74,17 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.242.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.243.apk</code></li>
 
+  <h2>Nouveautés 2.13.243</h2>
+  <ul>
+    <li><strong>Ouverture sur l'accueil.</strong> Après le choix du profil, l'application affiche la page d'accueil, plus la TV. La TV reste accessible depuis le menu et le bouton retour ramène à l'accueil.</li>
+    <li><strong>Menu principal de l'accueil.</strong> La page d'accueil a le même menu latéral que TV, Films et Séries : icône et libellé, entrée « Accueil » surlignée.</li>
+    <li><strong>Bandeau « À l'affiche » comme sur la maquette.</strong> Un film tiré au hasard parmi les titres des deux dernières années : affiche en fond, étiquette À L'AFFICHE, année, titre, note, résumé et bouton « Découvrir &amp; Regarder ».</li>
+    <li><strong>Rangées plus lisibles.</strong> Barre bleue et sous-titre par rangée, bouton « Mélanger 20 films », vignettes avec titre, note et année.</li>
+    <li><strong>« Personnaliser les lignes » fonctionne.</strong> Un bouton en haut de l'accueil ouvre la liste des lignes : chaque ligne cochée s'affiche, chaque ligne décochée disparaît, et le choix est gardé au prochain lancement.</li>
+    <li><strong>Top du moment réel.</strong> Les rangées « Top film du moment » et « Top séries du moment » suivent le classement de popularité TMDB, complété par IMDb, rapproché du catalogue. Sans réseau, le classement de secours ne prend plus que des titres récents.</li>
+  </ul>
   <h2>Nouveautés 2.13.205</h2>
   <ul>
     <li><strong>TMDB en premier.</strong> Le worker lit TMDB avec une clé côté serveur (jamais dans l'APK). Le synopsis français, le casting, le réalisateur et les métadonnées viennent de TMDB quand il connaît le film.</li>
@@ -1232,7 +1241,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 7b9f8e1c8c3e1f52046c7d535966a1090671dcc7d0bd879a114ad00e4a6a74ad<br>
+    APK — SHA-256 : c25d07f032b21fdcc936d748badebd2fd10620079fee30c5b6bdda8f07506449<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.

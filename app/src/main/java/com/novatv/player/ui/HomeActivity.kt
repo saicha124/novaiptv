@@ -14,6 +14,11 @@ import com.novatv.player.ui.home.HomeColors
 import com.novatv.player.ui.home.HomeScreen
 import com.novatv.player.ui.home.HomeViewModel
 
+/**
+ * Page d'accueil : c'est le premier écran après le choix du profil. Elle
+ * affiche le menu principal à gauche, le film à l'affiche et les rangées
+ * choisies dans « Personnaliser les lignes ».
+ */
 class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,12 +32,22 @@ class HomeActivity : ComponentActivity() {
                         state = state,
                         onNavigate = { key ->
                             when (key) {
-                                "home" -> { /* already here */ }
-                                "tv" -> startActivity(Intent(this, TvActivity::class.java))
+                                "home" -> { /* déjà ici */ }
+                                "tv" -> startActivity(Intent(this, MainActivity::class.java))
                                 "guide" -> startActivity(Intent(this, GuideActivity::class.java))
-                                "movies" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE))
-                                "series" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_SERIES))
-                                "myList" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE).putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_MYLIST))
+                                "movies" -> startActivity(
+                                    Intent(this, VodActivity::class.java)
+                                        .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+                                )
+                                "series" -> startActivity(
+                                    Intent(this, VodActivity::class.java)
+                                        .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_SERIES)
+                                )
+                                "myList" -> startActivity(
+                                    Intent(this, VodActivity::class.java)
+                                        .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+                                        .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_MYLIST)
+                                )
                                 "replay" -> startActivity(Intent(this, ReplayActivity::class.java))
                                 "multi" -> startActivity(Intent(this, MultiScreenActivity::class.java))
                                 "recordings" -> startActivity(Intent(this, RecordingsActivity::class.java))
@@ -63,6 +78,8 @@ class HomeActivity : ComponentActivity() {
                                 startActivity(intent)
                             }
                         },
+                        onMix = { vm.mix() },
+                        onRailHidden = { id, hidden -> vm.setRailHidden(id, hidden) },
                         onBack = { finish() }
                     )
                 }

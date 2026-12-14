@@ -3,8 +3,6 @@ package com.novatv.player.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,27 +17,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.LocalMovies
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalMovies
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,168 +77,419 @@ val HOME_NAV_ITEMS = listOf(
     HomeNavItem("Paramètres", Icons.Default.Settings, "settings")
 )
 
+/** Accueil : menu à gauche, bandeau « À l'affiche », puis les rangées. */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     onNavigate: (String) -> Unit = {},
     onCardClick: (RailCard) -> Unit = {},
     onFeaturedClick: () -> Unit = {},
+    onMix: () -> Unit = {},
+    onRailHidden: (String, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit = {}
 ) {
+    // Lignes proposées dans « Personnaliser » : la liste fixe, plus les lignes
+    // déjà construites qui ne seraient pas dans cette liste.
+    val choices = HomeRailBuilder.RAIL_CHOICES +
+        state.rails.map { it.id to it.title }.filter { pair ->
+            HomeRailBuilder.RAIL_CHOICES.none { it.first == pair.first }
+        }
+    var showPicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (showPicker.value) {
+        AlertDialog(
+            onDismissRequest = { showPicker.value = false },
+            title = { Text("Personnaliser le Mur d'Accueil", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    choices.forEach { (id, label) ->
+                        val visible = id !in state.hidden
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onRailHidden(id, visible) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = visible,
+                                onCheckedChange = { checked -> onRailHidden(id, !checked) }
+                            )
+                            Text(label, color = HomeColors.White, fontSize = 14.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showPicker.value = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = HomeColors.Accent)
+                ) {
+                    Text("Enregistrer & Fermer", color = HomeColors.White)
+                }
+            },
+            containerColor = HomeColors.CardBg
+        )
+    }
+
     Row(modifier = Modifier.fillMaxSize().background(HomeColors.Bg)) {
+        HomeSidebar(onNavigate = onNavigate)
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Accueil",
+                                color = HomeColors.White,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "TV en direct, reprises, nouveautés et Top du moment",
+                                color = HomeColors.White.copy(alpha = 0.55f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showPicker.value = true },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = HomeColors.Accent
+                            )
+                        ) {
+                            Text("Personnaliser les lignes", fontSize = 13.sp)
+                        }
+                    }
+                }
+                item {
+                    FeaturedBanner(state = state, onClick = onFeaturedClick)
+                }
+                if (state.loading && state.rails.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(220.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = HomeColors.Accent)
+                        }
+                    }
+                }
+                items(state.visibleRails, key = { it.id }) { rail ->
+                    RailRow(rail = rail, onCardClick = onCardClick, onAction = onMix)
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+/** Menu principal : mêmes entrées que le reste de l'application. */
+@Composable
+private fun HomeSidebar(onNavigate: (String) -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(104.dp)
+            .fillMaxHeight()
+            .background(Color(0xFF0D1220))
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            "N",
+            color = HomeColors.Accent,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+        HOME_NAV_ITEMS.forEach { item ->
+            val selected = item.key == "home"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (selected) HomeColors.Accent.copy(alpha = 0.16f) else Color.Transparent
+                    )
+                    .clickable { onNavigate(item.key) }
+                    .padding(vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = item.label,
+                    tint = if (selected) HomeColors.Accent else HomeColors.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    item.label,
+                    color = if (selected) HomeColors.Accent else HomeColors.White.copy(alpha = 0.7f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Bandeau « À l'affiche » : film récent tiré au hasard, note, année, résumé. */
+@Composable
+private fun FeaturedBanner(state: HomeUiState, onClick: () -> Unit) {
+    val featured = state.featured
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .height(300.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF1A2333))
+            .clickable { onClick() }
+    ) {
+        val image = featured?.backdrop ?: featured?.poster
+        if (!image.isNullOrBlank()) {
+            AsyncImage(
+                model = image,
+                contentDescription = featured?.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xE6000000), Color(0x99000000), Color(0x22000000))
+                    )
+                )
+        )
+        if (state.loading && featured == null) {
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center),
+                color = HomeColors.Accent
+            )
+        }
         Column(
             modifier = Modifier
-                .width(72.dp)
-                .fillMaxHeight()
-                .background(HomeColors.CardBg)
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(24.dp)
         ) {
-            HOME_NAV_ITEMS.forEach { item ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .padding(4.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onNavigate(item.key) },
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFFE53935))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = item.label,
-                        tint = HomeColors.White,
-                        modifier = Modifier.size(24.dp)
+                    Text(
+                        "🔥 ${featured?.badge ?: "À L'AFFICHE"}",
+                        color = HomeColors.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (!featured?.year.isNullOrBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        featured?.year.orEmpty(),
+                        color = HomeColors.White.copy(alpha = 0.75f),
+                        fontSize = 13.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = featured?.title ?: "Film à l'affiche",
+                color = HomeColors.White,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = featured?.plot ?: "Description en cours de chargement…",
+                color = HomeColors.White.copy(alpha = 0.8f),
+                fontSize = 14.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3A3F4B))
+                ) {
+                    Text(
+                        "▶  Découvrir & Regarder",
+                        color = HomeColors.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                val rating = featured?.rating.orEmpty()
+                if (rating.isNotBlank() && rating != "0,0") {
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        "★ $rating",
+                        color = HomeColors.Green,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+    }
+}
+
+/** Une rangée : titre, sous-titre, bouton « Mélanger » éventuel, vignettes. */
+@Composable
+private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: () -> Unit) {
+    Column(modifier = Modifier.padding(vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .background(
-                        Brush.verticalGradient(listOf(Color(0xFF1A2333), Color(0xFF0A0A0F)))
-                    )
-            ) {
-                state.featured?.poster?.takeIf { !it.isNullOrBlank() }?.let { url ->
-                    AsyncImage(
-                        model = url,
-                        contentDescription = state.featured?.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                if (state.loading && state.featured == null) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = HomeColors.Accent
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                        .fillMaxWidth()
-                        .padding(24.dp)
-                ) {
+                    .width(4.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(HomeColors.Accent)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    rail.title,
+                    color = HomeColors.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (rail.subtitle.isNotBlank()) {
                     Text(
-                        text = state.featured?.title ?: "Film à l'affiche",
-                        color = HomeColors.White,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        rail.subtitle,
+                        color = HomeColors.White.copy(alpha = 0.55f),
+                        fontSize = 12.sp
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = state.featured?.plot ?: "Description non disponible.",
-                        color = HomeColors.White.copy(alpha = 0.65f),
-                        fontSize = 13.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = onFeaturedClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = HomeColors.Accent)
-                    ) {
-                        Text("Regarder", color = HomeColors.White, fontWeight = FontWeight.Bold)
-                    }
                 }
             }
-            if (state.loading && state.rails.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = HomeColors.Accent)
+            if (rail.actionLabel.isNotBlank()) {
+                OutlinedButton(
+                    onClick = onAction,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = HomeColors.Accent
+                    )
+                ) {
+                    Text("🔄 ${rail.actionLabel}", fontSize = 12.sp)
                 }
-            } else {
-                LazyColumn(modifier = Modifier.weight(1f)) {
-                    items(state.rails) { rail ->
-                        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp)
+        ) {
+            items(rail.cards) { card ->
+                RailCardView(card = card, onClick = { onCardClick(card) })
+            }
+        }
+    }
+}
+
+/** Vignette d'une rangée : affiche, étiquette de qualité, titre, note et année. */
+@Composable
+private fun RailCardView(card: RailCard, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .width(150.dp)
+            .height(220.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(HomeColors.CardBg)
+            .clickable { onClick() }
+    ) {
+        card.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            AsyncImage(
+                model = url,
+                contentDescription = card.title,
+                contentScale = if (card.channel != null) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x00000000), Color(0x66000000), Color(0xE6000000))
+                    )
+                )
+        )
+        if (card.badge.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        if (card.badge == "DIRECT") Color(0xFFE53935)
+                        else Color(0xCC000000)
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    if (card.badge == "DIRECT") "● DIRECT" else card.badge,
+                    color = HomeColors.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(8.dp)
+        ) {
+            Text(
+                card.title,
+                color = HomeColors.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (card.rating.isNotBlank() || card.year.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (card.rating.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xCC000000))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
                             Text(
-                                text = rail.title,
-                                color = HomeColors.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                "★ ${card.rating}",
+                                color = Color(0xFFFFC107),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            ) {
-                                items(rail.cards) { card ->
-                                    Box(
-                                        modifier = Modifier
-                                            .width(140.dp)
-                                            .height(200.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(HomeColors.CardBg)
-                                            .clickable { onCardClick(card) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        card.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                                            AsyncImage(
-                                                model = url,
-                                                contentDescription = card.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(Color.Transparent, Color(0xCC000000))
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.BottomStart
-                                        ) {
-                                            Column(modifier = Modifier.padding(8.dp)) {
-                                                Text(
-                                                    card.title,
-                                                    color = HomeColors.White,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                if (card.subtitle.isNotBlank()) {
-                                                    Text(
-                                                        card.subtitle,
-                                                        color = HomeColors.White.copy(alpha = 0.7f),
-                                                        fontSize = 10.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    if (card.year.isNotBlank()) {
+                        Text(
+                            card.year,
+                            color = HomeColors.White.copy(alpha = 0.75f),
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }

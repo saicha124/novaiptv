@@ -1,7 +1,7 @@
 {
-  "versionCode": 340,
-  "versionName": "2.13.242",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.242.apk",
-  "changelog": "2.13.242 : une seule copie du catalogue en mémoire. L'écran principal ne garde plus ses propres listes de films et de séries : il lit celle gardée par le dépôt de données, avec repli sur le fichier disque quand la mémoire est vide. Moins de mémoire utilisée sur la Mi Box.",
+  "versionCode": 341,
+  "versionName": "2.13.243",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.243.apk",
+  "changelog": "2.13.243 : l'application s'ouvre sur l'accueil. Menu latéral commun à toutes les pages, bandeau avec un film récent tiré au hasard (note, année, description), lignes avec sous-titres et bouton Mélanger, « Personnaliser les lignes » qui affiche vraiment les lignes cochées, et Top du moment classé par popularité TMDB.",
   "minSdk": 21
 }

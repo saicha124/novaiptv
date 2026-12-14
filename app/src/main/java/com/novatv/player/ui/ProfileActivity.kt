@@ -85,12 +85,13 @@ class ProfileActivity : AppCompatActivity() {
         repo.resetForProfile()
         runCatching { Alarms.rescheduleAll(this, Store(this)) }
         TimingLog.log("profil: données réinitialisées en ${System.currentTimeMillis() - t0} ms")
+        // L'application s'ouvre sur l'accueil, pas sur la TV.
         startActivity(
-            Intent(this, MainActivity::class.java)
+            Intent(this, HomeActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         )
         finish()
-        TimingLog.log("profil: MainActivity lancée en ${System.currentTimeMillis() - t0} ms")
+        TimingLog.log("profil: accueil lancé en ${System.currentTimeMillis() - t0} ms")
     }
 
     private fun addProfile() {

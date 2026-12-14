@@ -29,13 +29,45 @@ class HomeCore(val featured: HomeFeatured?, val rails: List<HomeRail>)
  */
 object HomeRailBuilder {
 
-    private const val RAIL_CARDS = 20
+    const val RAIL_CARDS = 20
     private const val GENRE_MIN_CARDS = 2
 
+    /** Une rangée de genre : identifiant stable, libellé et mots-clés. */
+    class Genre(val id: String, val label: String, val words: List<String>)
+
     val GENRES = listOf(
-        "Action", "Comédie", "Thriller", "Animation",
-        "Science", "Drame", "Horreur", "Romance"
+        Genre(
+            "genre_action", "Action",
+            listOf("action", "guerre", "aventure", "arts martiaux", "espionnage", "western")
+        ),
+        Genre("genre_comedy", "Comédie", listOf("comedie", "comique", "humour")),
+        Genre(
+            "genre_thriller", "Thriller",
+            listOf("thriller", "policier", "suspense", "crime", "mystere")
+        ),
+        Genre("genre_animation", "Animation", listOf("animation", "anime", "dessin anime")),
+        Genre(
+            "genre_scifi", "Science-fiction",
+            listOf("science fiction", "sci fi", "science", "fantastique", "fantasy")
+        ),
+        Genre("genre_drama", "Drame", listOf("drame", "dramatique")),
+        Genre("genre_horror", "Horreur", listOf("horreur", "epouvante")),
+        Genre("genre_romance", "Romance", listOf("romance", "romantique"))
     )
+
+    /** Toutes les lignes proposées dans « Personnaliser les lignes ». */
+    val RAIL_CHOICES: List<Pair<String, String>> =
+        listOf(
+            "live" to "📺 En ce moment à la TV",
+            "resume" to "🕒 Reprendre la lecture",
+            "recent_movies" to "🆕 Nouveautés Films",
+            "random_movies" to "🎲 20 Films Aléatoires",
+            "top_movies" to "🔥 Top film du moment",
+            "recent_series" to "🆕 Nouveautés Séries",
+            "random_series" to "🎲 20 Séries Aléatoires",
+            "top_series" to "🔥 Top séries du moment",
+            "sport" to "⚽ Chaînes Sport en direct"
+        ) + GENRES.map { it.id to "🎲 ${it.label} (20 films aléatoires · 15 min)" }
 
     /** Catalogue dédupliqué, prêt pour toutes les rangées. */
     class Prepared internal constructor(
@@ -59,6 +91,9 @@ object HomeRailBuilder {
             title = item.name,
             subtitle = subtitle(item),
             imageUrl = poster(item),
+            rating = item.rating.orEmpty().trim().replace('.', ','),
+            year = yearOf(item).takeIf { it > 0 }?.toString().orEmpty(),
+            badge = qualityTag(item.name),
             vodItem = item
         )
 
@@ -67,8 +102,7 @@ object HomeRailBuilder {
 
     /** Indexe et déduplique le catalogue. Un seul passage sur les titres. */
     fun prepare(input: HomeInputs): Prepared {
-        val plots = input.plots
-        val cards = HomeCards(plots, input.imageBase)
+        val cards = HomeCards(input.plots, input.imageBase)
         return Prepared(
             films = dedup(input.films),
             series = dedup(input.series),
@@ -93,12 +127,16 @@ object HomeRailBuilder {
         if (french.isNotEmpty()) {
             out.add(
                 HomeRail(
-                    "📺 En ce moment à la TV",
-                    french.map {
+                    id = "live",
+                    title = "📺 En ce moment à la TV (Direct)",
+                    subtitle = "Chaînes françaises en qualité HD",
+                    cards = french.map {
                         RailCard(
                             it.name,
                             subtitle = it.group,
-                            imageUrl = ImageUrls.absolute(it.logo, base).takeIf { u -> u.isNotBlank() },
+                            imageUrl = ImageUrls.absolute(it.logo, base)
+                                .takeIf { u -> u.isNotBlank() },
+                            badge = "DIRECT",
                             channel = it
                         )
                     }
@@ -116,12 +154,16 @@ object HomeRailBuilder {
         if (sport.isNotEmpty()) {
             out.add(
                 HomeRail(
-                    "⚽ Chaînes Sport en direct",
-                    sport.map {
+                    id = "sport",
+                    title = "⚽ Chaînes Sport en direct",
+                    subtitle = "Le sport en direct, en HD",
+                    cards = sport.map {
                         RailCard(
                             it.name,
                             subtitle = it.group,
-                            imageUrl = ImageUrls.absolute(it.logo, base).takeIf { u -> u.isNotBlank() },
+                            imageUrl = ImageUrls.absolute(it.logo, base)
+                                .takeIf { u -> u.isNotBlank() },
+                            badge = "DIRECT",
                             channel = it
                         )
                     }
@@ -130,53 +172,125 @@ object HomeRailBuilder {
         }
         if (input.recent.isNotEmpty()) {
             val cards = HomeCards(input.plots, base)
-            out.add(HomeRail("🕒 Chaînes récentes", cards.cards(input.recent.take(15))))
+            out.add(
+                HomeRail(
+                    id = "resume",
+                    title = "🕒 Reprendre la lecture",
+                    subtitle = "Vos derniers titres regardés",
+                    cards = cards.cards(input.recent.take(15))
+                )
+            )
         }
         return out
     }
 
-    /** Bandeau et rangées de catalogue, sans les genres (affichage plus tôt). */
-    fun core(prepared: Prepared, seed: Long): HomeCore {
+    /**
+     * Bandeau et rangées de catalogue, sans les genres (affichage plus tôt).
+     *
+     * [topFilms] et [topSeries] viennent du classement de popularité (TMDB).
+     * Quand ils sont vides, le classement local sur les titres récents prend le
+     * relais : la rangée n'affiche pas de vieux films à la place.
+     */
+    fun core(
+        prepared: Prepared,
+        seed: Long,
+        topFilms: List<VodItem> = emptyList(),
+        topSeries: List<VodItem> = emptyList()
+    ): HomeCore {
         val films = prepared.films
         val series = prepared.series
         val cards = prepared.cards
-        val rails = ArrayList<HomeRail>(6)
+        val rails = ArrayList<HomeRail>(7)
 
-        val newMovies = recentByYear(films).take(30)
-        val byRating = sortedByRating(films)
-        val top15 = byRating.take(15)
-        val featuredItem = top15.firstOrNull { !it.poster.isNullOrBlank() }
-            ?: newMovies.firstOrNull { !it.poster.isNullOrBlank() }
-            ?: top15.firstOrNull()
-            ?: newMovies.firstOrNull()
-            ?: films.firstOrNull()
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        // Bandeau : un film récent, tiré au hasard, avec affiche et description.
+        val heroPool = films.filter { film ->
+            !film.poster.isNullOrBlank() && yearOf(film).let { it == 0 || it >= currentYear - 1 }
+        }.ifEmpty {
+            films.filter { !it.poster.isNullOrBlank() }
+        }.ifEmpty { films }
+        val featuredItem = seededShuffle(heroPool, seed).firstOrNull()
         val featured = featuredItem?.let {
             HomeFeatured(
-                it.name,
-                cards.subtitle(it),
-                cards.poster(it),
-                it
+                title = it.name,
+                plot = cards.subtitle(it),
+                poster = cards.poster(it),
+                backdrop = cards.poster(it),
+                rating = it.rating.orEmpty().trim().replace('.', ','),
+                year = yearOf(it).takeIf { year -> year > 0 }?.toString().orEmpty(),
+                vodItem = it
             )
         }
 
+        val newMovies = recentByYear(films).take(RAIL_CARDS)
         if (newMovies.isNotEmpty()) {
-            rails.add(HomeRail("🆕 Nouveautés Films", cards.cards(newMovies.take(RAIL_CARDS))))
+            rails.add(
+                HomeRail(
+                    id = "recent_movies",
+                    title = "🆕 Nouveautés Films",
+                    subtitle = "Les derniers films ajoutés",
+                    cards = cards.cards(newMovies)
+                )
+            )
         }
-        val newSeries = recentByYear(series).take(30)
-        if (newSeries.isNotEmpty()) {
-            rails.add(HomeRail("🆕 Nouveautés Séries", cards.cards(newSeries.take(RAIL_CARDS))))
-        }
-        val topFilms = byRating.take(RAIL_CARDS)
-        if (topFilms.isNotEmpty()) {
-            rails.add(HomeRail("🔥 Top film du moment", cards.cards(topFilms)))
-        }
-        val topSeries = sortedByRating(series).take(RAIL_CARDS)
-        if (topSeries.isNotEmpty()) {
-            rails.add(HomeRail("🔥 Top séries du moment", cards.cards(topSeries)))
+        val topMovieCards = (if (topFilms.size >= GENRE_MIN_CARDS) topFilms
+        else topRecent(films, RAIL_CARDS)).take(RAIL_CARDS)
+        if (topMovieCards.isNotEmpty()) {
+            rails.add(
+                HomeRail(
+                    id = "top_movies",
+                    title = "🔥 Top film du moment",
+                    subtitle = "Les films les plus populaires en ce moment",
+                    cards = cards.cards(topMovieCards)
+                )
+            )
         }
         val randomFilms = seededShuffle(films, seed).take(RAIL_CARDS)
         if (randomFilms.isNotEmpty()) {
-            rails.add(HomeRail("🎲 20 films au hasard", cards.cards(randomFilms)))
+            rails.add(
+                HomeRail(
+                    id = "random_movies",
+                    title = "🎲 20 Films Aléatoires",
+                    subtitle = "Renouvellement automatique toutes les 15 min",
+                    cards = cards.cards(randomFilms),
+                    actionLabel = "Mélanger 20 films"
+                )
+            )
+        }
+        val newSeries = recentByYear(series).take(RAIL_CARDS)
+        if (newSeries.isNotEmpty()) {
+            rails.add(
+                HomeRail(
+                    id = "recent_series",
+                    title = "🆕 Nouveautés Séries",
+                    subtitle = "Les dernières séries ajoutées",
+                    cards = cards.cards(newSeries)
+                )
+            )
+        }
+        val topSeriesCards = (if (topSeries.size >= GENRE_MIN_CARDS) topSeries
+        else topRecent(series, RAIL_CARDS)).take(RAIL_CARDS)
+        if (topSeriesCards.isNotEmpty()) {
+            rails.add(
+                HomeRail(
+                    id = "top_series",
+                    title = "🔥 Top séries du moment",
+                    subtitle = "Les séries les plus populaires en ce moment",
+                    cards = cards.cards(topSeriesCards)
+                )
+            )
+        }
+        val randomSeries = seededShuffle(series, seed).take(RAIL_CARDS)
+        if (randomSeries.isNotEmpty()) {
+            rails.add(
+                HomeRail(
+                    id = "random_series",
+                    title = "🎲 20 Séries Aléatoires",
+                    subtitle = "Renouvellement automatique toutes les 15 min",
+                    cards = cards.cards(randomSeries),
+                    actionLabel = "Mélanger 20 séries"
+                )
+            )
         }
         return HomeCore(featured, rails)
     }
@@ -186,25 +300,57 @@ object HomeRailBuilder {
         val out = ArrayList<HomeRail>(GENRES.size)
         val cards = prepared.cards
         for (genre in GENRES) {
-            // contains(..., ignoreCase) ne crée aucune chaîne : pas de minuscules à
-            // précalculer pour 20 000 titres.
-            val picks = prepared.films.filter { film ->
-                film.category?.contains(genre, ignoreCase = true) == true ||
-                    film.name.contains(genre, ignoreCase = true)
-            }
+            val picks = prepared.films.filter { film -> matchesGenre(film, genre) }
             if (picks.size < GENRE_MIN_CARDS) continue
-            val shuffled = seededShuffle(picks, seed xor genre.lowercase(Locale.ROOT).hashCode().toLong())
-                .take(RAIL_CARDS)
-            out.add(HomeRail(genre, cards.cards(shuffled)))
+            val shuffled = seededShuffle(
+                picks, seed xor genre.id.hashCode().toLong()
+            ).take(RAIL_CARDS)
+            out.add(
+                HomeRail(
+                    id = genre.id,
+                    title = "🎲 ${genre.label} (20 films aléatoires · 15 min)",
+                    subtitle = "Sélection de 20 films ${genre.label} renouvelée toutes les 15 min",
+                    cards = cards.cards(shuffled)
+                )
+            )
         }
         return out
     }
 
     /** Films d'un genre (pour un test ou un diagnostic). */
-    fun genrePool(prepared: Prepared, genre: String): List<VodItem> = prepared.films.filter { film ->
-        film.category?.contains(genre, ignoreCase = true) == true ||
-            film.name.contains(genre, ignoreCase = true)
+    fun genrePool(prepared: Prepared, genre: String): List<VodItem> {
+        val target = GENRES.firstOrNull { it.id == genre || it.label == genre }
+            ?: Genre(genre, genre, listOf(genre))
+        return prepared.films.filter { matchesGenre(it, target) }
     }
+
+    /** Classement local de secours : d'abord les titres récents, puis la note. */
+    fun topRecent(items: List<VodItem>, limit: Int): List<VodItem> {
+        if (items.isEmpty()) return items
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        val recent = items.filter { yearOf(it) == 0 || yearOf(it) >= currentYear - 3 }
+            .ifEmpty { items }
+        val rated = ArrayList<Pair<VodItem, Double>>(recent.size)
+        for (item in recent) {
+            rated.add(item to (item.rating?.replace(',', '.')?.toDoubleOrNull() ?: 0.0))
+        }
+        rated.sortWith(
+            compareByDescending<Pair<VodItem, Double>> { yearOf(it.first) >= currentYear }
+                .thenByDescending { it.second }
+                .thenByDescending { yearOf(it.first) }
+        )
+        return rated.map { it.first }.distinctBy { keyOf(it.name) }.take(limit)
+    }
+
+    private fun matchesGenre(item: VodItem, genre: Genre): Boolean {
+        val text = fold("${item.name} ${item.category.orEmpty()}")
+        return genre.words.any { text.contains(fold(it)) }
+    }
+
+    private fun fold(text: String): String =
+        java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase(Locale.ROOT)
 
     private val yearMark = Regex("\\[fr\\]|\\(19\\d{2}\\)|\\(20\\d{2}\\)")
     private val qualityMark =
@@ -250,20 +396,16 @@ object HomeRailBuilder {
         )
     }
 
-    /** Tri par note décroissante, note convertie une seule fois par titre. */
-    private fun sortedByRating(items: List<VodItem>): List<VodItem> {
-        if (items.isEmpty()) return items
-        val rated = ArrayList<Pair<VodItem, Double>>(items.size)
-        for (item in items) {
-            rated.add(item to (item.rating?.replace(',', '.')?.toDoubleOrNull() ?: 0.0))
-        }
-        rated.sortByDescending { it.second }
-        return rated.map { it.first }
-    }
-
     private val yearPattern = Regex("\\d{4}")
 
-    private fun yearOf(item: VodItem): Int = yearPattern.find(item.year ?: "")?.value?.toIntOrNull() ?: 0
+    private fun yearOf(item: VodItem): Int =
+        yearPattern.find(item.year ?: "")?.value?.toIntOrNull() ?: 0
+
+    /** Étiquette de qualité du titre, affichée sur la vignette (« 4K »…). */
+    private val qualityTagPattern = Regex("(?i)\\b(4K|UHD|HDR10\\+|HDR|FHD|HD)\\b")
+
+    private fun qualityTag(name: String): String =
+        qualityTagPattern.find(name)?.groupValues?.get(1)?.uppercase(Locale.ROOT).orEmpty()
 
     private fun normalizeChannel(name: String): String {
         var s = name.lowercase(Locale.ROOT)

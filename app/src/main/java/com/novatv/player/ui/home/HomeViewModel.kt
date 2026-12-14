@@ -4,8 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.novatv.player.App
+import com.novatv.player.data.Charts
 import com.novatv.player.data.FrenchFilter
 import com.novatv.player.data.Repo
+import com.novatv.player.data.Synopsis
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.home.HomeRailBuilder.Prepared
 import com.novatv.player.util.TimingLog
@@ -24,6 +26,10 @@ import kotlinx.coroutines.withContext
  * puis les genres. Tout le travail lourd (lecture du catalogue, index des
  * titres) se fait hors du fil principal. Chaque étape écrit sa durée dans le
  * journal du streaming.
+ *
+ * Le bandeau est un film récent tiré au hasard, avec sa description et sa note.
+ * Les rangées « Top du moment » suivent le classement de popularité TMDB (via
+ * le worker du site), et non plus la seule note du portail.
  */
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val repo: Repo by lazy { (app as App).repo }
@@ -32,14 +38,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var loadJob: Job? = null
 
     // Rotation des rangées « au hasard » : un tirage par quart d'heure.
-    private val rotationSeed: Long = System.currentTimeMillis() / (15 * 60 * 1000L)
+    private var rotationSeed: Long = System.currentTimeMillis() / (15 * 60 * 1000L)
+
+    /** Catalogue indexé gardé pour « Mélanger » et pour le classement. */
+    private var preparedCache: Prepared? = null
+    private var liveCache: List<HomeRail> = emptyList()
+    private var topFilmsCache: List<VodItem> = emptyList()
+    private var topSeriesCache: List<VodItem> = emptyList()
 
     fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val tAll = System.currentTimeMillis()
+            val hidden = withContext(Dispatchers.IO) { repo.store.homeHiddenRails.toSet() }
             val tDirect = System.currentTimeMillis()
-            _state.value = HomeUiState(loading = true)
+            _state.value = HomeUiState(loading = true, hidden = hidden)
 
             // 1. Direct : chaînes et reprises, sans lire le catalogue.
             val liveInput = withContext(Dispatchers.IO) {
@@ -53,7 +66,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val liveRails = withContext(Dispatchers.Default) {
                 HomeRailBuilder.liveRails(liveInput)
             }
-            _state.value = HomeUiState(loading = true, rails = liveRails)
+            liveCache = liveRails
+            _state.value = HomeUiState(loading = true, hidden = hidden, rails = liveRails)
             TimingLog.log(
                 "accueil: direct en ${System.currentTimeMillis() - tDirect} ms · " +
                     "${liveInput.channels.size} chaînes · ${liveRails.size} rangées"
@@ -70,6 +84,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
             val tIndex = System.currentTimeMillis()
             val prepared = withContext(Dispatchers.Default) { buildPrepared(liveInput, catalog) }
+            preparedCache = prepared
             TimingLog.log(
                 "accueil: index en ${System.currentTimeMillis() - tIndex} ms · " +
                     "${prepared.films.size} films · ${prepared.series.size} séries"
@@ -83,24 +98,165 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false,
                 extendedReady = true,
                 featured = core.featured,
-                rails = liveRails + core.rails
+                rails = liveRails + core.rails,
+                hidden = hidden
             )
             TimingLog.log(
                 "accueil: rangées en ${System.currentTimeMillis() - tCore} ms · ${core.rails.size} rangées"
             )
+
+            // 2b. Classement de popularité (TMDB) et description du bandeau :
+            //     publiés dès qu'ils arrivent, sans bloquer l'écran.
+            launch { updatePopularity(prepared, hidden) }
+            launch { loadFeaturedPlot(liveInput, prepared) }
 
             // 3. Genres : derniers, sur le même index (aucune lecture disque).
             val tGenres = System.currentTimeMillis()
             val genres = withContext(Dispatchers.Default) {
                 HomeRailBuilder.genres(prepared, rotationSeed)
             }
-            if (genres.isNotEmpty()) {
-                _state.value = _state.value.copy(rails = liveRails + core.rails + genres)
-            }
+            _state.value = _state.value.copy(
+                rails = (_state.value.rails + genres).distinctBy { it.id }
+            )
             TimingLog.log(
                 "accueil: genres en ${System.currentTimeMillis() - tGenres} ms · ${genres.size} rangées"
             )
             TimingLog.log("accueil: total en ${System.currentTimeMillis() - tAll} ms")
+        }
+    }
+
+    /**
+     * Classement « du moment » : les titres les plus populaires de TMDB (films
+     * et séries), complétés par le classement IMDb, rapprochés du catalogue de
+     * l'abonnement. On garde l'ordre du site, donc les films récents passent
+     * avant les anciens. Sans réseau, le classement local récent reste affiché.
+     */
+    private suspend fun updatePopularity(prepared: Prepared, hidden: Set<String>) {
+        val t0 = System.currentTimeMillis()
+        val tmdbMovies = withContext(Dispatchers.IO) {
+            runCatching { repo.tmdbTrending(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        }
+        val tmdbSeries = withContext(Dispatchers.IO) {
+            runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+        }
+        val imdbMovies = withContext(Dispatchers.IO) {
+            runCatching { repo.imdbMoviemeterCached(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        }
+        val imdbSeries = withContext(Dispatchers.IO) {
+            runCatching { repo.imdbMoviemeterCached(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+        }
+        val movieChart = (tmdbMovies + imdbMovies).distinct()
+        val seriesChart = (tmdbSeries + imdbSeries).distinct()
+        if (movieChart.isEmpty() && seriesChart.isEmpty()) {
+            TimingLog.log("accueil: classement du moment indisponible, classement local gardé")
+            return
+        }
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val pair = withContext(Dispatchers.Default) {
+            val recentFilms = prepared.films.filter { film ->
+                val year = film.year.orEmpty().filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
+                year == 0 || year >= currentYear - 3
+            }.ifEmpty { prepared.films }
+            val recentSeries = prepared.series.filter { film ->
+                val year = film.year.orEmpty().filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
+                year == 0 || year >= currentYear - 3
+            }.ifEmpty { prepared.series }
+            val films = if (movieChart.isEmpty()) emptyList()
+            else Charts.ranked(recentFilms, movieChart, HomeRailBuilder.RAIL_CARDS)
+            val series = if (seriesChart.isEmpty()) emptyList()
+            else Charts.ranked(recentSeries, seriesChart, HomeRailBuilder.RAIL_CARDS)
+            films to series
+        }
+        if (pair.first.size < 2 && pair.second.size < 2) return
+        topFilmsCache = pair.first
+        topSeriesCache = pair.second
+        val cards = prepared.cards
+        val rails = _state.value.rails.map { rail ->
+            when {
+                rail.id == "top_movies" && pair.first.isNotEmpty() ->
+                    rail.copy(cards = cards.cards(pair.first))
+                rail.id == "top_series" && pair.second.isNotEmpty() ->
+                    rail.copy(cards = cards.cards(pair.second))
+                else -> rail
+            }
+        }
+        if (loadJob?.isActive == false) return
+        _state.value = _state.value.copy(rails = rails, hidden = hidden)
+        TimingLog.log(
+            "accueil: classement du moment en ${System.currentTimeMillis() - t0} ms · " +
+                "${pair.first.size} films · ${pair.second.size} séries"
+        )
+    }
+
+    /**
+     * Description du film à l'affiche : elle vient du portail quand il la donne,
+     * sinon de la fiche publique (TMDB/IMDb/Wikipédia). Le bandeau affiche
+     * toujours une description, jamais un texte vide.
+     */
+    private suspend fun loadFeaturedPlot(input: HomeInputs, prepared: Prepared) {
+        val shown = _state.value.featured ?: return
+        if (shown.plot.length > 40) return
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val candidates = prepared.films.filter { film ->
+            val year = film.year.orEmpty().filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
+            !film.poster.isNullOrBlank() && (year == 0 || year >= currentYear - 1)
+        }.take(6)
+        if (candidates.isEmpty()) return
+        for (candidate in candidates) {
+            val known = input.plots[candidate.id].orEmpty()
+            val plot = if (known.length > 40) known else withContext(Dispatchers.IO) {
+                runCatching {
+                    val year = candidate.year.orEmpty().filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
+                    Synopsis.fetch(repo.httpClient(), candidate.name, year)
+                }.getOrDefault("")
+            }
+            if (plot.length > 40) {
+                val featured = _state.value.featured
+                if (featured?.vodItem?.id == shown.vodItem?.id) {
+                    _state.value = _state.value.copy(
+                        featured = featured?.copy(
+                            plot = plot,
+                            title = if (featured.vodItem?.id == candidate.id) candidate.name
+                            else featured.title,
+                            poster = prepared.cards.poster(candidate) ?: featured.poster,
+                            backdrop = prepared.cards.poster(candidate) ?: featured.backdrop,
+                            rating = candidate.rating.orEmpty().trim().replace('.', ','),
+                            vodItem = candidate
+                        )
+                    )
+                }
+                return
+            }
+        }
+    }
+
+    /** Coche ou décoche une ligne : le choix est gardé d'un lancement à l'autre. */
+    fun setRailHidden(id: String, hidden: Boolean) {
+        val set = _state.value.hidden.toMutableSet()
+        if (hidden) set.add(id) else set.remove(id)
+        _state.value = _state.value.copy(hidden = set)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repo.store.homeHiddenRails = set.toMutableSet() }
+        }
+    }
+
+    /** « Mélanger » : nouveau tirage des rangées aléatoires, sans relire le disque. */
+    fun mix() {
+        val prepared = preparedCache ?: return
+        rotationSeed = System.currentTimeMillis()
+        val seed = rotationSeed
+        viewModelScope.launch {
+            val core = withContext(Dispatchers.Default) {
+                HomeRailBuilder.core(prepared, seed, topFilmsCache, topSeriesCache)
+            }
+            val genres = withContext(Dispatchers.Default) {
+                HomeRailBuilder.genres(prepared, seed)
+            }
+            if (loadJob?.isActive == false) return@launch
+            _state.value = _state.value.copy(
+                featured = core.featured ?: _state.value.featured,
+                rails = liveCache + core.rails + genres
+            )
         }
     }
 
