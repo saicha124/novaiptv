@@ -312,8 +312,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                             .getOrDefault(emptyList())
                     }
                     if (movies.isEmpty() && series.isEmpty()) return@launch
-                    val newFilms = if (movies.isNotEmpty()) movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { movies } else prepared.films
-                    val newSeries = if (series.isNotEmpty()) series.filter { FrenchFilter.isFrench(it) }.ifEmpty { series } else prepared.series
+                    val newFilms = if (movies.isNotEmpty()) {
+                        val filtered = movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { movies }
+                        (prepared.films + filtered).distinctBy { it.id }
+                    } else prepared.films
+                    val newSeries = if (series.isNotEmpty()) {
+                        val filtered = series.filter { FrenchFilter.isFrench(it) }.ifEmpty { series }
+                        (prepared.series + filtered).distinctBy { it.id }
+                    } else prepared.series
                     val newPrepared = withContext(Dispatchers.Default) {
                         HomeRailBuilder.prepare(
                             HomeInputs(
@@ -374,10 +380,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val pair = withContext(Dispatchers.Default) {
-            val recentFilms = prepared.films.filter { film ->
-                val year = film.year.orEmpty().filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
-                year == 0 || year >= currentYear - 3
-            }.ifEmpty { prepared.films }
+            val recentFilms = prepared.films
             val recentSeries = prepared.series
             val films = if (movieChart.isEmpty()) emptyList()
             else Charts.ranked(recentFilms, movieChart, HomeRailBuilder.RAIL_CARDS)
@@ -469,9 +472,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun matchesKeyword(item: VodItem, keyword: String, alt: String): Boolean {
         if (keyword.isBlank()) return true
-        val text = (item.name + " " + (item.category ?: "")).lowercase(java.util.Locale.ROOT)
-        if (text.contains(keyword.lowercase(java.util.Locale.ROOT))) return true
-        if (alt.isNotBlank() && text.contains(alt.lowercase(java.util.Locale.ROOT))) return true
+        val text = HomeRailBuilder.fold(item.name + " " + (item.category ?: ""))
+        if (text.contains(HomeRailBuilder.fold(keyword))) return true
+        if (alt.isNotBlank() && text.contains(HomeRailBuilder.fold(alt))) return true
         return false
     }
 
