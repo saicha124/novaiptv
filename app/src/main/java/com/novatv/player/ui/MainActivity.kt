@@ -41,12 +41,7 @@ import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
 import com.novatv.player.ui.adapter.DownloadAdapter
 import com.novatv.player.ui.adapter.DownloadRow
-import com.novatv.player.ui.adapter.FeaturedFilm
 import com.novatv.player.ui.adapter.GroupAdapter
-import com.novatv.player.ui.adapter.HomeAdapter
-import com.novatv.player.ui.adapter.HomeCard
-import com.novatv.player.ui.adapter.HomeFilter
-import com.novatv.player.ui.adapter.HomeSection
 import com.novatv.player.ui.adapter.SourceCard
 import com.novatv.player.ui.adapter.SourceCardAdapter
 import com.novatv.player.util.OfflineDownloads
@@ -79,14 +74,6 @@ class MainActivity : AppCompatActivity() {
         /** Nombre de titres affichés dans les rails « Top film/série du moment ». */
         const val TOP_LIMIT = 20
 
-        /** Signes ajoutés aux lettres accentuées, retirés pour comparer les genres. */
-        val DIACRITICS = Regex("\\p{M}+")
-
-        /** Texte sans accents ni majuscules, pour comparer les noms de genre. */
-        fun foldAccents(text: String): String =
-            java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
-                .replace(DIACRITICS, "")
-                .lowercase()
         /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
         const val GENRE_FILL = 20
         /** Catégories du portail lues au plus hors genre, pour les rails de genre. */
@@ -196,7 +183,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var groupAdapter: GroupAdapter
     private lateinit var channelAdapter: ChannelAdapter
-    private lateinit var homeAdapter: HomeAdapter
 
     /** Mini-player de l'onglet TV : aperçu muet de la chaîne survolée. */
     private lateinit var preview: ChannelPreview
@@ -227,9 +213,6 @@ class MainActivity : AppCompatActivity() {
     /** Chronométrage du dernier clic sur un bouquet (clic → chaînes affichées). */
     private var bouquetTrace: BouquetTrace? = null
 
-    private var homeTab = true
-    private var homeBuilt = false
-    private var homeLoading = false
 
     /** IPTV dont les données sont actuellement chargées à l'écran. */
     private var loadedPlaylistId: String = ""
@@ -243,61 +226,34 @@ class MainActivity : AppCompatActivity() {
     private fun seriesCatalog(): List<VodItem> = repo.cachedVod(VodItem.KIND_SERIES)
 
     /** Rails lourds (Top 100, genres) calculés sur le cache, hors du fil principal. */
-    private val heavyTop = HashMap<String, List<VodItem>>()
-    private val heavyGenres = HashMap<String, List<VodItem>>()
     /** Rails « récents » alimentés par TMDB, calculés hors du fil principal. */
-    private var heavyRecentMovies: List<VodItem> = emptyList()
-    private var heavyRecentSeries: List<VodItem> = emptyList()
     /** Rangées de genre que le repli sur les catégories du portail a remplies. */
-    private val portalFilled = HashSet<String>()
-    private var heavyKey = ""
-    private var heavyJob: Job? = null
     /** Source et quart d'heure du repli des genres sur le portail. */
-    private var genrePortalKey = ""
     /** Essais du repli portail déjà faits dans ce quart d'heure. */
-    private var genrePortalTries = 0
     /** Lecture du portail des genres en cours. */
-    private var portalFillJob: Job? = null
 
     /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
-    private var featuredFilm: VodItem? = null
     /** Fond large TMDB du film du jour, quand il existe. */
-    private var featuredBackdrop = ""
     /** Note TMDB du film du jour, quand elle existe. */
-    private var featuredRating = 0.0
-    private var featuredPlot = ""
     /** Origine du résumé du bandeau (« IMDb en anglais », « Wikipédia… »). */
-    private var featuredPlotSource = ""
     /** Une recherche de description est en cours : pas de doublon. */
-    private var featuredLoading = false
     /** Films déjà essayés sans description : inutile de les redemander. */
-    private val featuredTried = HashSet<String>()
 
     /** Vrai jusqu'au premier focus posé sur le bandeau, au lancement uniquement. */
-    private var focusFeaturedOnce = true
 
     /** Rails « par catégorie » des films et des séries : même logique partagée. */
-    private lateinit var movieRail: CategoryRail
-    private lateinit var seriesRail: CategoryRail
 
     /** Rails « Top 100 du moment », films et séries. */
-    private lateinit var topMovieRail: TopRail
-    private lateinit var topSeriesRail: TopRail
 
     /** Rails de genre (Action, Comédie, Thriller, Animation, Science-fiction, Drame). */
-    private var genreRails: List<GenreRail> = emptyList()
 
     /** Rails de genre ajoutés depuis les catégories du portail, une par catégorie. */
-    private var portalGenreRails: List<GenreRail> = emptyList()
 
     /** Tous les rails de genre affichés : fixes puis ceux du portail. */
-    private fun allGenreRails(): List<GenreRail> = genreRails + portalGenreRails
 
     /** Rangée de l'accueil qui porte le focus, pour ne faire défiler que sur changement. */
-    private var focusedHomeRow = -1
 
     /** Puce de catégorie choisie, dont le focus doit revenir après reconstruction. */
-    private var pendingChipFocus: Pair<String, Int>? = null
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -335,14 +291,12 @@ class MainActivity : AppCompatActivity() {
     private var homeSeeded = false
 
     /** Dernière tentative de chargement de l'aperçu VOD pour l'accueil (réessai si vide). */
-    private var homeVodAttemptAt = 0L
 
     private val clockTick = object : Runnable {
         override fun run() {
             val clock = formatClock(System.currentTimeMillis())
             binding.clock.text = clock
-            binding.homeClock.text = clock
-            handler.postDelayed(this, 20_000L)
+                        handler.postDelayed(this, 20_000L)
         }
     }
 
@@ -355,10 +309,6 @@ class MainActivity : AppCompatActivity() {
             ) {
                 refreshChannelRows()
             }
-            movieRail.maybeRotate()
-            seriesRail.maybeRotate()
-            maybeRefreshEvening()
-            maybeRefreshFeatured()
             preview.refresh()
             handler.postDelayed(this, 60_000L)
         }
@@ -397,40 +347,6 @@ class MainActivity : AppCompatActivity() {
         binding.previewVideoFrame.setOnClickListener { preview.currentChannel()?.let { play(it) } }
         binding.previewVideoFrame.isClickable = true
         binding.previewVideoFrame.isFocusable = true
-        movieRail = CategoryRail(VodItem.KIND_MOVIE)
-        seriesRail = CategoryRail(VodItem.KIND_SERIES)
-        topMovieRail = TopRail(VodItem.KIND_MOVIE)
-        topSeriesRail = TopRail(VodItem.KIND_SERIES)
-        genreRails = listOf(
-            GenreRail(
-                "genre_action", "Action",
-                listOf("action", "guerre", "aventure", "أكشن", "اكشن", "مغامرة", "حرب")
-            ),
-            GenreRail("genre_comedy", "Comédie", GenreProbe.COMEDY_WORDS),
-            GenreRail(
-                "genre_thriller", "Thriller",
-                listOf(
-                    "thriller", "policier", "horreur", "épouvante", "suspense",
-                    "إثارة", "اثارة", "رعب", "جريمة", "بوليسي"
-                )
-            ),
-            GenreRail(
-                "genre_animation", "Animation",
-                listOf(
-                    "animation", "animé", "anime", "dessin anime", "dessin animé",
-                    "أنيميشن", "انيميشن", "كرتون", "رسوم متحركة"
-                )
-            ),
-            GenreRail(
-                "genre_scifi", "Science-fiction",
-                listOf(
-                    "science-fiction", "science fiction", "sci-fi", "scifi", "fantastique",
-                    "خيال علمي"
-                )
-            ),
-            GenreRail("genre_drama", "Drame", GenreProbe.DRAMA_WORDS)
-        )
-
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -440,7 +356,6 @@ class MainActivity : AppCompatActivity() {
 
         setupRail()
         setupLists()
-        setupHome()
         setupDownloads()
         // L'accueil s'affiche tout de suite ; les catalogues en cache sont relus
         // plus loin, hors du fil principal, sinon la transition reste figée.
@@ -455,8 +370,7 @@ class MainActivity : AppCompatActivity() {
         binding.sourceChip.setOnClickListener { showSourcePicker() }
         val clock = formatClock(System.currentTimeMillis())
         binding.clock.text = clock
-        binding.homeClock.text = clock
-        showLive()
+                showLive()
         loadData()
         TimingLog.log("MainActivity.onCreate fin en ${System.currentTimeMillis() - tCreate} ms")
     }
@@ -471,7 +385,7 @@ class MainActivity : AppCompatActivity() {
         // Le retour s'anime d'abord : le rafraîchissement attend la frame suivante
         // au lieu de bloquer la transition entre deux écrans.
         handler.post { refreshAfterReturn() }
-        if (!homeTab) handler.post { preview.resume() }
+        handler.post { preview.resume() }
         if (downloadsTab) handler.post { refreshDownloads() }
     }
 
@@ -501,15 +415,7 @@ class MainActivity : AppCompatActivity() {
             TimingLog.log("retour: contenu changé, onDataReady en ${System.currentTimeMillis() - t0} ms")
             return
         }
-        if (homeTab) {
-            val t1 = System.currentTimeMillis()
-            // Catégorie changée dans Films/Séries : le rail se recharge sur celle-ci.
-            movieRail.syncSavedCategory()
-            seriesRail.syncSavedCategory()
-            TimingLog.log("retour: accueil reconstruit en ${System.currentTimeMillis() - t1} ms")
-        } else {
-            TimingLog.log("retour: rien à faire en ${System.currentTimeMillis() - t0} ms")
-        }
+        TimingLog.log("retour: rien à faire en ${System.currentTimeMillis() - t0} ms")
     }
 
     private fun contentStamp(): String = listOf(
@@ -583,7 +489,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Retour progressif : on ne rouvre qu'un niveau à la fois, pour revenir
         // au panneau précédent au lieu de tout déplier d'un coup.
-        if (!homeTab && paneLevel > 0) {
+        if (paneLevel > 0) {
             setPaneLevel(paneLevel - 1)
             focusContent()
             return
@@ -606,8 +512,8 @@ class MainActivity : AppCompatActivity() {
      * pouvoir choisir une autre destination (catégorie) même après repli.
      */
     private fun applyPaneLevel() {
-        val level = if (homeTab) 0 else paneLevel
-        val compactRail = level >= 1 && !homeTab
+        val level = paneLevel
+        val compactRail = level >= 1
         // On ne masque jamais un composant qui a le focus : on le déplace d'abord.
         if (level >= 2 && binding.groupPane.hasFocus()) {
             binding.groupPane.clearFocus()
@@ -735,10 +641,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun focusContent() {
-        if (homeTab) {
-            focusHome()
-            return
-        }
         if (binding.channelList.adapter?.itemCount ?: 0 > 0) {
             binding.channelList.requestFocus()
         } else if (binding.groupPane.visibility == View.VISIBLE &&
@@ -873,53 +775,15 @@ class MainActivity : AppCompatActivity() {
         return position % spans
     }
 
-    private fun setupHome() {
-        homeAdapter = HomeAdapter(
-            onClick = { card -> openCard(card) },
-            onLongClick = { card -> showCardOptions(card) },
-            onFeaturedClick = { item -> openVodDetail(item) }
-        )
-        binding.homeRows.layoutManager = LinearLayoutManager(this)
-        // Le bandeau est la première ligne de la liste : il défile avec elle.
-        binding.homeRows.adapter = homeAdapter
-        binding.homeRows.itemAnimator = null
-        binding.homeRows.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
-            binding.homeRows.post { scrollHomeRowIntoView() }
-        }
-        // En-tête de l'accueil : choix des rails visibles, à la télécommande
-        // comme au doigt. ▼ rend la main à la première rangée.
-        binding.homeCustomize.setOnClickListener { showRailPicker() }
-        binding.homeCustomize.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                focusFirstCard()
-                true
-            } else {
-                false
-            }
-        }
-    }
 
     /**
      * Le focus change de rangée : celle-ci vient en haut de la page. Le bandeau
      * quitte donc l'écran dès que l'on descend dans les rangées.
      */
-    private fun scrollHomeRowIntoView() {
-        if (!homeTab) return
-        val focused = currentFocus ?: return
-        var row: View? = focused
-        while (row != null && row.parent !== binding.homeRows) row = row.parent as? View
-        row ?: return
-        val position = binding.homeRows.getChildAdapterPosition(row)
-        if (position < 0 || position == focusedHomeRow) return
-        focusedHomeRow = position
-        (binding.homeRows.layoutManager as? LinearLayoutManager)
-            ?.scrollToPositionWithOffset(position, 0)
-    }
 
 
     /** [collapse] : ouvre l'onglet avec la colonne des catégories repliée. */
     private fun showLive(collapse: Boolean = false) {
-        homeTab = false
         downloadsTab = false
         handler.removeCallbacks(downloadTick)
         binding.downloadsPane.visibility = View.GONE
@@ -932,7 +796,6 @@ class MainActivity : AppCompatActivity() {
         if (fits) applyPreviewSize()
         // Replié à l'ouverture de l'onglet TV, déplié pour les autres entrées.
         setPaneLevel(if (collapse) 2 else 0)
-        binding.homeStatus.visibility = View.GONE
         if (repo.visibleChannels().isNotEmpty()) binding.emptyPane.visibility = View.GONE
         preview.ensure(baseList.firstOrNull())
     }
@@ -974,24 +837,8 @@ class MainActivity : AppCompatActivity() {
      * Focus d'ouverture de l'accueil : au lancement le film à l'affiche, ensuite
      * la première vignette — le bandeau ne reprend jamais le focus au retour.
      */
-    private fun focusHome() {
-        if (focusFeatured()) return
-        focusFirstCard()
-    }
 
     /** Premier focus sur le bandeau : une seule fois, au lancement, si l'utilisateur n'a pas bougé. */
-    private fun focusFeatured(): Boolean {
-        if (!focusFeaturedOnce || !homeTab || !homeAdapter.hasFeatured()) return false
-        if (focusAlreadyPlaced()) return false
-        focusFeaturedOnce = false
-        binding.homeRows.scrollToPosition(0)
-        binding.homeRows.post {
-            if (focusAlreadyPlaced()) return@post
-            val hero = binding.homeRows.findViewHolderForAdapterPosition(0)?.itemView
-            if (hero?.requestFocus() != true) focusFirstCard()
-        }
-        return true
-    }
 
     /**
      * Règle unique de reprise du focus sur l'accueil : vrai quand l'utilisateur
@@ -1001,17 +848,6 @@ class MainActivity : AppCompatActivity() {
      * quand il est déjà dans [zone] (les rails, pour la première vignette).
      * Seul un focus resté sur « Accueil » — ou absent — autorise la reprise.
      */
-    private fun focusAlreadyPlaced(zone: View? = null): Boolean {
-        val focus = currentFocus ?: return false
-        if (focus === binding.navHome) return false
-        if (zone == null) return true
-        var view: View? = focus
-        while (view != null) {
-            if (view === zone) return true
-            view = view.parent as? View
-        }
-        return false
-    }
 
     /**
      * Focus sur la première vignette du premier rail.
@@ -1022,37 +858,7 @@ class MainActivity : AppCompatActivity() {
      * sur « Accueil » et ▶ semblait ne rien faire. On réessaie après les passes
      * de layout au lieu d'abandonner au premier essai.
      */
-    private fun focusFirstCard(attempt: Int = 0, origin: View? = null) {
-        if (!homeTab || isFinishing || isDestroyed) return
-        // Garde à tous les essais, y compris le premier : quand l'accueil se
-        // republie pendant que l'utilisateur lit une vignette ou une puce, le
-        // focus déjà posé dans les rails n'est pas ramené sur la première
-        // vignette (l'essai 0 repartait de zéro à chaque republication).
-        if (focusAlreadyPlaced(zone = binding.homeRows)) return
-        // Vue d'où l'utilisateur a demandé l'entrée dans le contenu : le menu
-        // (▶ depuis « Accueil », « TV », « Films »…). Tant que le focus y reste,
-        // on continue d'essayer ; s'il a bougé, l'utilisateur a pris la main et
-        // on s'arrête. Avant, cet arrêt se déclenchait dès que le focus n'était
-        // plus sur « Accueil » : ▶ depuis une autre tuile du menu ne faisait rien.
-        val start = origin ?: currentFocus
-        if (attempt > 0 && currentFocus !== start && focusAlreadyPlaced()) return
-        if (attempt == 0) binding.homeRows.scrollToPosition(homeAdapter.sectionStart())
-        val rail = binding.homeRows
-            .findViewHolderForAdapterPosition(homeAdapter.sectionStart())
-            ?.itemView
-            ?.findViewById<RecyclerView>(R.id.sectionList)
-        val first = rail?.findViewHolderForAdapterPosition(0)?.itemView ?: rail?.getChildAt(0)
-        if (first?.requestFocus() == true) return
-        // Après un retour d'écran, les rangées sont re-liées pendant plus d'une
-        // seconde sur une box : on réessaie plus longtemps au lieu d'abandonner
-        // et de laisser la touche ▶ sans effet.
-        if (attempt < 30) binding.homeRows.postDelayed({ focusFirstCard(attempt + 1, start) }, 120L)
-    }
 
-    private fun isForeignCategory(name: String): Boolean {
-        val code = ORIGIN_TAG.find(name)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
-        return code in FOREIGN_CODES || NON_LATIN.containsMatchIn(name)
-    }
 
     /**
      * Film en français. Le portail écrit les titres non français en arabe, en
@@ -1109,126 +915,27 @@ class MainActivity : AppCompatActivity() {
             ?.toIntOrNull()
             ?: 0
 
-    /** Chaînes de sport visibles, pour le rail « Chaînes Sport en direct ». */
-    private fun sportHomeChannels(): List<Channel> =
-        frenchChannels(repo.visibleChannels())
-            .filter { channel ->
-                SPORT_MARK.containsMatchIn("${channel.group} ${channel.name}")
-            }
-            .distinctBy { it.id }
-            .take(MAX_RAIL_CARDS)
-
     /**
      * Rails « récents » des films et des séries : l'année en cours d'abord, puis
      * les millésimes les plus proches. Un titre sans année reste affichable en
      * fin de liste, sinon un portail qui ne renseigne pas l'année viderait le
      * rail. Les doublons de titre et d'année sont retirés.
      */
-    private fun recentVod(items: List<VodItem>): List<VodItem> {
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        return items
-            .distinctBy { "${it.name.trim().lowercase()}|${vodYear(it)}" }
-            .sortedWith(
-                compareByDescending<VodItem> { vodYear(it) == currentYear }
-                    .thenByDescending { vodYear(it) }
-            )
-            .take(20)
-    }
 
     /**
      * Complète un rail jusqu'à [limit] titres : le contenu de [base] d'abord,
      * dans son ordre, puis les titres les plus récents de [pool] qui manquent.
      * Les titres de [exclude] sont ignorés.
      */
-    private fun padRail(
-        base: List<VodItem>,
-        pool: List<VodItem>,
-        limit: Int,
-        exclude: Set<String> = emptySet()
-    ): List<VodItem> {
-        val out = ArrayList<VodItem>(limit)
-        val seenIds = HashSet<String>()
-        val seenKeys = HashSet<String>()
-        fun add(item: VodItem): Boolean {
-            if (item.id in exclude) return false
-            if (!seenIds.add(item.id)) return false
-            val key = "${item.name.orEmpty().trim().lowercase()}|${vodYear(item)}"
-            if (!seenKeys.add(key)) return false
-            out.add(item)
-            return out.size >= limit
-        }
-        for (item in base) if (add(item)) return out
-        for (item in recentVod(pool)) if (add(item)) return out
-        return out
-    }
 
     /**
      * Titres de la catégorie « Nouveautés » du portail, dans l'ordre du portail.
      * C'est la même liste que celle de l'onglet Films (ou Séries) quand on
      * choisit cette catégorie. Le cache disque passe en premier.
      */
-    private suspend fun portalNewTitles(kind: String): List<VodItem> = runCatching {
-        if (!repo.store.hasSource) return@runCatching emptyList<VodItem>()
-        val cached = repo.cachedVod(kind)
-        val catName = cached.mapNotNull { it.category?.trim() }
-            .firstOrNull { it.contains("NOUVEAUT", ignoreCase = true) }
-        val fromCache = if (catName.isNullOrBlank()) emptyList<VodItem>()
-        else cached.filter { it.category?.trim() == catName }
-        if (fromCache.size >= MIN_RAIL_CARDS) return@runCatching fromCache
-        val cat = repo.vodCategories(kind)
-            .firstOrNull { it.id != "*" && it.name.contains("NOUVEAUT", ignoreCase = true) }
-            ?: return@runCatching emptyList<VodItem>()
-        if (kind == VodItem.KIND_SERIES) repo.loadVodCategory(kind, cat.id, cat.name)
-        else repo.moviesOfCategory(cat)
-    }.getOrDefault(emptyList())
 
     /** Classement des chaînes de l'accueil, mémorisé une minute (voir plus bas). */
-    private var liveHomeKey = ""
-    private var liveHomeCache: List<Channel> = emptyList()
 
-    private fun liveHomeChannels(): List<Channel> {
-        val hidden = repo.store.hiddenChannels
-        // publishHome est rappelé à chaque retour d'écran et à chaque guide
-        // installé : le classement parcourt toutes les chaînes du guide et
-        // refaisait donc 7 000 recherches EPG sur le fil principal, ce qui
-        // figeait l'application plusieurs secondes. Le résultat est gardé
-        // une minute (les programmes changent au plus toutes les minutes).
-        val key = buildString {
-            append(repo.channelCount).append('|')
-            append(repo.epgVersion).append('|')
-            append(hidden.hashCode()).append('|')
-            append(repo.store.favorites.hashCode()).append('|')
-            append(repo.store.recents.hashCode()).append('|')
-            append(System.currentTimeMillis() / 60_000L)
-        }
-        if (key == liveHomeKey) return liveHomeCache
-        val all = repo.visibleChannels()
-        if (all.isEmpty()) {
-            liveHomeKey = key
-            liveHomeCache = emptyList()
-            return emptyList()
-        }
-        val visible = all.filterNot { hidden.contains(it.id) }
-        // Pertinence : chaînes en diffusion d'un programme d'abord, puis
-        // favorites, puis récentes, puis le reste par numéro. On garde 24
-        // vignettes au maximum pour la Mi Box.
-        val now = System.currentTimeMillis()
-        val score: (Channel) -> Int = { channel ->
-            when {
-                repo.programAt(channel, now) != null -> 0
-                repo.isFavorite(channel.id) -> 1
-                repo.store.recents.contains(channel.id) -> 2
-                else -> 3
-            }
-        }
-        val french = frenchChannels(visible)
-        val result = french
-            .sortedWith(compareBy({ score(it) }, { it.number }))
-            .take(MAX_RAIL_CARDS)
-        liveHomeKey = key
-        liveHomeCache = result
-        return result
-    }
 
     /**
      * Choix de la source (playlist) depuis la catégorie TV. La playlist active
@@ -1342,8 +1049,6 @@ class MainActivity : AppCompatActivity() {
                     withContext(Dispatchers.IO) { repo.loadFromCache() }
                     homeSeeded = true
                     onDataReady()
-                    if (homeTab && !isFinishing && !isDestroyed) {
-                    }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1377,7 +1082,6 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showDownloads() {
         downloadsTab = true
-        homeTab = false
         preview.forget()
         preview.stop()
         binding.livePane.visibility = View.GONE
@@ -1551,32 +1255,7 @@ class MainActivity : AppCompatActivity() {
         baseList = emptyList()
         baseListKey = "all"
         lastStamp = ""
-        liveHomeKey = ""
-        liveHomeCache = emptyList()
-        heavyTop.clear()
-        heavyGenres.clear()
-        portalFilled.clear()
-        portalGenreRails = emptyList()
-        heavyKey = ""
-        heavyJob?.cancel()
-        heavyJob = null
-        portalFillJob?.cancel()
-        portalFillJob = null
-        genrePortalKey = ""
-        genrePortalTries = 0
-        homeBuilt = false
         homeSeeded = false
-        homeVodAttemptAt = 0L
-        featuredFilm = null
-        featuredBackdrop = ""
-        featuredRating = 0.0
-        featuredPlot = ""
-        featuredPlotSource = ""
-        movieRail.invalidate()
-        seriesRail.invalidate()
-        eveningKey = ""
-        eveningEntries = emptyList()
-        eveningEndsAt = Long.MAX_VALUE
         // Les catégories et les chaînes de l'ancienne IPTV quittent l'écran
         // tout de suite : pendant le téléchargement de la nouvelle source, la
         // liste ne doit pas continuer d'afficher l'abonnement précédent.
@@ -1661,29 +1340,11 @@ class MainActivity : AppCompatActivity() {
      */
     private data class EveningEntry(val channel: Channel, val program: Program)
 
-    private var eveningKey = ""
-    private var eveningEntries: List<EveningEntry> = emptyList()
 
     /** Fin de la première émission affichée : passée, le rail est reconstruit. */
-    private var eveningEndsAt = Long.MAX_VALUE
 
-    private fun eveningSlotKey(): String {
-        val day = eveningTarget(System.currentTimeMillis()) / (24 * 60 * 60 * 1000L)
-        // La version change à chaque guide installé : un nouveau guide de même
-        // taille doit invalider le rail, pas seulement un changement de chaînes.
-        return "${repo.channelCount}|${repo.epgVersion}|$day"
-    }
 
     /** 21 h du jour affiché : avant comme après, c'est le prime time de la soirée. */
-    private fun eveningTarget(now: Long): Long {
-        val cal = java.util.Calendar.getInstance()
-        cal.timeInMillis = now
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 21)
-        cal.set(java.util.Calendar.MINUTE, 0)
-        cal.set(java.util.Calendar.SECOND, 0)
-        cal.set(java.util.Calendar.MILLISECOND, 0)
-        return cal.timeInMillis
-    }
 
     /**
      * Programme de la soirée d'une chaîne, jamais une émission terminée : celui
@@ -1691,124 +1352,26 @@ class MainActivity : AppCompatActivity() {
      * prochain s'il commence dans les 30 minutes. Un trou de guide ne fait donc
      * jamais remonter une émission déjà passée.
      */
-    private fun eveningProgramAt(channel: Channel, now: Long): Program? {
-        val at = eveningTarget(now)
-        val programs = repo.programsFor(channel).filter { it.title.isNotBlank() && it.stop > now }
-        programs.firstOrNull { at >= it.start && at < it.stop }?.let { return it }
-        if (now >= at) programs.firstOrNull { now >= it.start }?.let { return it }
-        val from = maxOf(now, at)
-        return programs
-            .filter { it.start in from..(from + 30 * 60_000L) }
-            .minByOrNull { it.start }
-    }
 
     /** Chaînes françaises de la soirée, classées par l'heure de leur programme. */
-    private fun eveningRailEntries(): List<EveningEntry> {
-        val key = eveningSlotKey()
-        val now = System.currentTimeMillis()
-        if (key == eveningKey && now < eveningEndsAt) return eveningEntries
-        val at = eveningTarget(now)
-        val hidden = repo.store.hiddenChannels
-        // Chaque chaîne est classée par son groupe, pas par le nom du groupe :
-        // un fournisseur qui regroupe les chaînes françaises sous plusieurs
-        // libellés (France, FR, Sports FR) ne doit pas en exclure.
-        val entries = repo.visibleChannels()
-            .filter { channel ->
-                !hidden.contains(channel.id) &&
-                    com.novatv.player.util.CategoryOrder.rank(channel.group) == 0
-            }
-            .mapNotNull { channel ->
-                eveningProgramAt(channel, now)?.let { EveningEntry(channel, it) }
-            }
-            .sortedWith(compareBy({ kotlin.math.abs(it.program.start - at) }, { it.channel.number }))
-        eveningKey = key
-        eveningEntries = entries
-        eveningEndsAt = entries.take(MAX_RAIL_CARDS).minOfOrNull { it.program.stop }
-            ?: (now + 5 * 60_000L)
-        return entries
-    }
 
     /** Carte « Chaînes françaises · ce soir » : le programme choisi, ses
      * heures et son type (Film / Série / Sport / …). Moins de trois programmes
      * connus : la rangée est considérée comme vide.
      */
-    private fun eveningHomeCards(): List<HomeCard> =
-        eveningRailEntries().take(MAX_RAIL_CARDS).map { (channel, program) ->
-            HomeCard(
-                title = repo.displayName(channel),
-                meta = "${programKind(program)} · ${formatTime(program.start)} - " +
-                    "${formatTime(program.stop)}  ${program.title}",
-                image = channel.logo,
-                channel = channel
-            )
-        }.let { list ->
-            if (list.isEmpty()) emptyList() else list
-        }
 
     /** Type d'une émission, d'après la catégorie fournie par le guide. */
-    private fun programKind(program: Program): String {
-        val category = program.category.lowercase(java.util.Locale.ROOT)
-        return when {
-            "film" in category || "cinema" in category || "cinéma" in category -> "Film"
-            "serie" in category || "série" in category || "feuilleton" in category -> "Série"
-            "sport" in category -> "Sport"
-            "documentaire" in category -> "Documentaire"
-            "jeunesse" in category || "animation" in category -> "Jeunesse"
-            "info" in category -> "Info"
-            else -> "Émission"
-        }
-    }
 
     /**
      * Identifiants des films actuellement présents dans les rails de l'accueil
      * (films récents, top films, genres, catégorie). Le bandeau ne choisit
      * qu'au sein de cet ensemble, pour rester cohérent avec les rails affichés.
      */
-    private fun linkedRailMovieIds(filmPool: List<VodItem>): Set<String> {
-        val ids = LinkedHashSet<String>()
-        val recentRail = heavyRecentMovies.ifEmpty { recentVod(filmPool) }
-        if (recentRail.size >= MIN_RAIL_CARDS) ids += recentRail.map { it.id }
-        val topRail = if (heavyTop[VodItem.KIND_MOVIE].orEmpty().size >= MIN_RAIL_CARDS)
-            heavyTop[VodItem.KIND_MOVIE].orEmpty()
-        else topRanked(filmPool.filter { it.kind == VodItem.KIND_MOVIE })
-        if (topRail.size >= MIN_RAIL_CARDS) ids += topRail.map { it.id }
-        val genres = heavyGenres
-        if (genres.isNotEmpty()) {
-            genres.values.forEach { ids += it.map { v -> v.id } }
-        } else {
-            allGenreRails().forEach { rail -> ids += rail.items(filmPool).map { it.id } }
-        }
-        ids += movieRail.currentMovies().map { it.id }
-        return ids
-    }
 
     /**
      * Film du jour : sélection quotidienne TMDB + correspondance IPTV. Repli
      * sur l'ancienne sélection si TMDB ou le catalogue ne répondent pas.
      */
-    private fun refreshDailyFeatured(movies: List<VodItem>, allowedIds: Set<String> = emptySet()) {
-        lifecycleScope.launch {
-            val basePool = filmCatalog().ifEmpty { movies }
-            val filtered = if (allowedIds.isNotEmpty())
-                basePool.filter { it.id in allowedIds }.ifEmpty { basePool }
-            else basePool
-            val pool = filtered
-            val sel = runCatching {
-                DailyFrenchMovie.ensureDaily(this@MainActivity, repo, repo.httpClient(), pool, basePool)
-            }.getOrNull()
-            if (sel != null) {
-                featuredFilm = sel.iptvItem
-                featuredBackdrop = sel.backdrop
-                featuredRating = sel.rating
-                featuredPlot = sel.overview
-                featuredPlotSource = sel.source
-                repo.store.featuredFilmId = sel.iptvItem.id
-                bindFeatured()
-            } else {
-                refreshFeatured(movies, allowedIds)
-            }
-        }
-    }
 
     /**
      * « À l'affiche » : un seul film, choisi au démarrage, avec sa description
@@ -1818,78 +1381,10 @@ class MainActivity : AppCompatActivity() {
      * note. À égalité, on évite le film du démarrage précédent pour que le
      * bandeau change d'un lancement à l'autre.
      */
-    private fun refreshFeatured(movies: List<VodItem>, allowedIds: Set<String> = emptySet()) {
-        // Le catalogue complet connaît les films français ; l'aperçu du portail
-        // ne montre que les premières vignettes, souvent toutes tunisiennes.
-        val all = filmCatalog().ifEmpty { movies }
-        val pool = all.filter { it.kind.orEmpty() == VodItem.KIND_MOVIE }
-        if (pool.isEmpty()) {
-            bindFeatured()
-            return
-        }
-        // On ne garde que les films déjà présents dans les rails de l'accueil.
-        val railPool = if (allowedIds.isNotEmpty())
-            pool.filter { it.id in allowedIds }.ifEmpty { pool } else pool
-        // Films en français d'abord ; tout le catalogue à défaut.
-        val candidates = frenchFilms(railPool)
-        if (candidates.isEmpty()) {
-            bindFeatured()
-            return
-        }
-        val current = featuredFilm
-        val ordered = orderFeatured(candidates)
-        if (ordered.isEmpty()) {
-            bindFeatured()
-            return
-        }
-        // On garde le film déjà affiché s'il est toujours candidat et s'il n'y
-        // a pas de film marqué français qui doive prendre sa place.
-        val currentMarked = current != null &&
-            FRENCH_MARK.containsMatchIn(current.name.orEmpty())
-        val anyMarked = candidates.any { FRENCH_MARK.containsMatchIn(it.name.orEmpty()) }
-        if (current != null && candidates.any { it.id == current.id } &&
-            (!anyMarked || currentMarked)) {
-            // Le film affiché est déjà français : on ne le change pas à chaque
-            // republication de l'accueil. Sa description, elle, est redemandée
-            // tant qu'elle manque.
-            bindFeatured()
-            if (featuredPlot.isBlank()) loadFeaturedPlot(ordered, current)
-            return
-        }
-        // Le film retenu à l'instant venait de l'aperçu du portail (aucun titre
-        // français) : dès que le catalogue complet arrive, un vrai film français
-        // prend sa place.
-        val pick = ordered.first()
-        featuredFilm = pick
-        // Film choisi sans fiche TMDB : ni fond large ni note TMDB.
-        featuredBackdrop = ""
-        featuredRating = 0.0
-        repo.store.featuredFilmId = pick.id
-        // Description déjà reçue pour ce film : elle s'affiche tout de suite,
-        // même sans réseau, au lieu de laisser le bandeau muet.
-        featuredPlot = repo.store.vodPlot(pick.id)
-        featuredPlotSource = repo.store.vodPlotSource(pick.id)
-        bindFeatured()
-        loadFeaturedPlot(ordered, pick)
-    }
 
     /** Candidats du bandeau : films français des deux dernières années, affiche
      *  présente, tirés au hasard (graine par date + playlist) pour varier le
      *  poster d'un jour à l'autre, en évitant le film précédent. */
-    private fun orderFeatured(candidates: List<VodItem>): List<VodItem> {
-        val last = repo.store.featuredFilmId
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val withPoster = candidates.filter { it.poster.orEmpty().isNotBlank() }.ifEmpty { candidates }
-        // Deux années : l'année en cours et la précédente.
-        val recent = withPoster.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
-        val base = (if (recent.isNotEmpty()) recent else withPoster)
-            .distinctBy { "${it.name.trim().lowercase()}|${vodYear(it)}" }
-        val seedStr = "${DailyFrenchMovie.today()}|${repo.store.activePlaylistId}|featured"
-        val rnd = java.util.Random(seedStr.hashCode().toLong())
-        val shuffled = base.shuffled(rnd)
-        val withoutLast = shuffled.filter { it.id != last }
-        return (withoutLast.ifEmpty { shuffled }).ifEmpty { candidates }
-    }
 
     /**
      * Description du film affiché. Le portail envoie souvent la fiche sans
@@ -1897,129 +1392,18 @@ class MainActivity : AppCompatActivity() {
      * titre dont la description est connue. Un titre déjà essayé sans succès
      * n'est pas redemandé, pour ne pas relancer le réseau en boucle.
      */
-    private fun loadFeaturedPlot(ordered: List<VodItem>, shown: VodItem) {
-        if (featuredLoading) return
-        featuredLoading = true
-        lifecycleScope.launch {
-            try {
-                val queue = (listOf(shown) + ordered)
-                    .distinctBy { it.id }
-                    .filter { it.id == shown.id || it.id !in featuredTried }
-                    .take(4)
-                var chosen = shown
-                var plot = ""
-                // Origine du texte retenu : affichée dans la ligne d'infos.
-                var plotSource = ""
-                for ((index, candidate) in queue.withIndex()) {
-                    if (isFinishing || isDestroyed) return@launch
-                    if (index > 0) kotlinx.coroutines.delay(400L)
-                    val known = if (candidate.id == shown.id) featuredPlot
-                    else repo.store.vodPlot(candidate.id)
-                    var details: VodDetails? = null
-                    plot = if (known.isNotBlank()) {
-                        known
-                    } else {
-                        details = runCatching { repo.vodDetails(candidate) }.getOrNull()
-                        details?.plot.orEmpty().trim()
-                    }
-                    if (plot.isNotBlank()) {
-                        chosen = candidate
-                        plotSource = if (known.isNotBlank()) {
-                            repo.store.vodPlotSource(candidate.id)
-                        } else {
-                            details?.plotSource.orEmpty()
-                        }
-                        break
-                    }
-                    featuredTried.add(candidate.id)
-                }
-                if (isFinishing || isDestroyed) return@launch
-                if (plot.isNotBlank()) {
-                    if (chosen.id != featuredFilm?.id) {
-                        featuredFilm = chosen
-                        repo.store.featuredFilmId = chosen.id
-                    }
-                    featuredPlot = plot
-                    featuredPlotSource = plotSource
-                }
-                bindFeatured()
-            } finally {
-                featuredLoading = false
-            }
-        }
-    }
 
     /** Note du portail, « 7.8 » ou « 7,8 » ; 0 quand elle manque. */
-    private fun ratingValue(rating: String): Double =
-        rating.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
 
-    private fun bindFeatured() {
-        val item = featuredFilm ?: return
-        homeAdapter.submitFeatured(
-            FeaturedFilm(
-                item,
-                featuredPlot,
-                repo.store.vodPosition(item.id) > 0L,
-                featuredPlotSource,
-                featuredBackdrop,
-                featuredRating
-            )
-        )
-        // Le catalogue arrive après le premier rendu : le bandeau prend le focus ici.
-        focusFeatured()
-    }
 
     /** Nouveau guide, minuit ou fin d'une émission : le rail du soir est republié. */
-    private fun maybeRefreshEvening() {
-        if (!homeTab || eveningKey.isEmpty()) return
-        if (eveningSlotKey() != eveningKey || System.currentTimeMillis() >= eveningEndsAt) {
-        }
-    }
 
     /**
      * Le film à l'affiche est choisi pour une journée : à minuit, la date
      * change et l'affiche est renouvelée (film du jour suivant).
      */
-    private fun maybeRefreshFeatured() {
-        if (!homeTab) return
-        if (DailyFrenchMovie.storedDate(this) != DailyFrenchMovie.today()) {
-        }
-    }
 
-    private fun channelCard(channel: Channel): HomeCard {
-        val now = repo.programAt(channel)?.title.orEmpty()
-        val meta = when {
-            repo.isLocked(channel) -> "Verrouillée"
-            now.isNotBlank() -> "EN DIRECT · $now"
-            else -> channel.group
-        }
-        return HomeCard(
-            title = repo.displayName(channel),
-            meta = meta,
-            image = channel.logo,
-            channel = channel
-        )
-    }
 
-    private fun vodCard(item: VodItem, resume: Boolean = false): HomeCard {
-        val position = if (resume) repo.store.vodPosition(item.id) else 0L
-        val meta = if (position > 0L) {
-            "Reprendre à ${formatDuration(position)}"
-        } else {
-            val kind = if (item.kind.orEmpty() == VodItem.KIND_SERIES) "Série" else "Film"
-            val lang = item.language.orEmpty().ifBlank { com.novatv.player.util.detectLanguage(item.name.orEmpty() + " " + item.category.orEmpty()) }
-            listOf(lang, item.year.orEmpty(), item.rating.orEmpty(), kind)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-        }
-        return HomeCard(
-            title = item.name.orEmpty(),
-            meta = meta,
-            image = item.poster.orEmpty(),
-            vod = item,
-            progress = if (resume) repo.store.vodProgressPermille(item.id) else 0
-        )
-    }
 
     private fun loadData() {
         loadedPlaylistId = repo.store.activePlaylistId
@@ -2157,8 +1541,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onDataReady() {
-        movieRail.ensure()
-        seriesRail.ensure()
         // Le panneau Téléchargements ne dépend pas des chaînes : il ne doit
         // pas être recouvert par le message « aucune source ».
         if (downloadsTab) return
@@ -2179,7 +1561,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.emptyPane.visibility = View.GONE
         refreshGroups()
-        if (!homeTab) {
+        if (repo.hasChannels) {
             // Données arrivées sur l'onglet TV : les bouquets doivent être
             // navigables immédiatement, sans attendre que l'utilisateur presse
             // à gauche depuis la liste des chaînes.
@@ -2359,8 +1741,7 @@ class MainActivity : AppCompatActivity() {
             binding.liveEyebrow.text = if (searchActive) "● Recherche" else "● En direct"
             binding.listHeaderDate.text = listHeaderDate()
             binding.listHeaderCount.text = "${rows.size} ch."
-            if (!homeTab) preview.ensure(list.firstOrNull())
-            if (homeTab) return@launch
+            preview.ensure(list.firstOrNull())
             if (rows.isEmpty()) {
                 binding.emptyPane.visibility = View.VISIBLE
                 binding.emptyTitle.text = noProgram
@@ -2373,7 +1754,7 @@ class MainActivity : AppCompatActivity() {
             // Effondrement du menu des bouquets : fait dans le même passage de
             // layout que la mise à jour de la liste, pour n'avoir qu'un seul
             // recalcul (et pas un gel de plusieurs secondes sur les box TV).
-            if (collapsePane && !homeTab) {
+            if (collapsePane) {
                 val tCollapse = System.currentTimeMillis()
                 binding.channelList.requestFocus()
                 setPaneLevel(2)
@@ -2480,14 +1861,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openCard(card: HomeCard) {
-        card.channel?.let { channel ->
-            play(channel)
-            return
-        }
-        card.vod?.let { openVodDetail(it) }
-    }
-
     private fun openVodDetail(item: VodItem) {
         startActivity(
             Intent(this, VodDetailActivity::class.java)
@@ -2495,139 +1868,23 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** Appui long sur une vignette : mêmes options que l'appui long sur une chaîne. */
-    private fun showCardOptions(card: HomeCard) {
-        card.channel?.let { channel ->
-            ChannelOptions.show(
-                activity = this,
-                repo = repo,
-                channel = channel,
-                onWatch = { play(channel) },
-                onChanged = {
-                    refreshGroups()
-                }
-            )
-            return
-        }
-        val item = card.vod ?: return
-        val position = repo.store.vodPosition(item.id)
-        val favorite = repo.store.isVodFavorite(item.id)
-        val labels = ArrayList<String>()
-        val actions = ArrayList<() -> Unit>()
-
-        labels.add(if (position > 0L) "▶  Reprendre la lecture" else "▶  Regarder")
-        actions.add { openVodDetail(item) }
-        labels.add(if (favorite) "Retirer des favoris" else "Ajouter aux favoris")
-        actions.add {
-            repo.store.toggleVodFavorite(item)
-        }
-        if (repo.store.vodRecent.any { it.id == item.id }) {
-            labels.add("Retirer de Reprendre la lecture")
-            actions.add {
-                repo.store.removeVodRecent(item.id)
-            }
-        }
-        labels.add("Fiche détaillée")
-        actions.add { openVodDetail(item) }
-
-        AlertDialog.Builder(this)
-            .setTitle(item.name)
-            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
     /**
      * « Personnaliser les rails » : cocher les rangées visibles sur l'accueil.
      * Tout est coché par défaut ; un rail décoché reste enregistré par titre et
      * n'est plus republié, sans toucher aux autres.
      */
-    private fun showRailPicker() {
-        val hidden = repo.store.homeHiddenRails
-        // Les rangées venues des catégories du portail sont proposées elles
-        // aussi : leur nom n'est connu qu'après la lecture du portail.
-        val options = HOME_RAILS + portalGenreRails.map {
-            it.railId to "🎲 ${it.label} (catégorie du portail)"
-        }
-        val labels = options.map { it.second }.toTypedArray()
-        val checked = options.map { it.first !in hidden }.toBooleanArray()
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.home_customize))
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                checked[which] = isChecked
-            }
-            .setPositiveButton("Enregistrer") { _, _ ->
-                // Les choix des rangées encore affichées sont repris ; un rail
-                // disparu garde son état coché, sans quoi il reviendrait coché.
-                val chosen = options.filterIndexed { index, _ -> !checked[index] }
-                    .mapTo(HashSet()) { it.first }
-                repo.store.homeHiddenRails = chosen
-            }
-            .setNeutralButton("Tout afficher") { _, _ ->
-                repo.store.homeHiddenRails = HashSet()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
 
     /**
      * Classement du « Top 100 du moment » : la catégorie de classement du
      * portail (Top 100, Top Films…) quand elle existe dans le catalogue, sinon
      * tout le catalogue, par note décroissante puis par année récente.
      */
-    private fun topRanked(pool: List<VodItem>, limit: Int = TOP_LIMIT): List<VodItem> {
-        val topCategory = pool
-            .mapNotNull { item ->
-                item.category?.trim()?.takeIf { name -> name.isNotBlank() && TOP_CATEGORY.containsMatchIn(name) }
-            }
-            .firstOrNull()
-        val scoped = if (topCategory != null) {
-            pool.filter { it.category?.trim() == topCategory }.ifEmpty { pool }
-        } else {
-            pool
-        }
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val films = frenchFilms(scoped)
-        // Priorité aux titres récents et bien notés : d'abord les films/séries
-        // des trois dernières années classés par note, puis les autres.
-        val recent = films.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 2 }
-        val older = films.filter { vodYear(it) != 0 && vodYear(it) < currentYear - 2 }
-        return (recent.sortedByDescending { ratingValue(it.rating.orEmpty()) } +
-            older.sortedByDescending { ratingValue(it.rating.orEmpty()) })
-            .distinctBy { "${it.name.trim().lowercase()}|${vodYear(it)}" }
-            .take(limit)
-    }
 
     /**
      * Rail « Top 100 du moment » d'un type de catalogue. Le classement se fait
      * sur place, à partir de l'aperçu déjà en mémoire : aucune requête réseau,
      * aucun état à tenir, et la rangée est prête au premier rendu.
      */
-    private inner class TopRail(private val kind: String) {
-
-        private val railId = if (kind == VodItem.KIND_SERIES) "top_series" else "top_movies"
-
-        /** [ready] vient du cache complet ; sinon on classe l'aperçu en mémoire. */
-        fun section(preview: List<VodItem>, ready: List<VodItem> = emptyList()): HomeSection? {
-            // Un classement TMDB qui ne donne pas assez de titres présents dans
-            // l'abonnement ne doit pas cacher le rail : on retombe sur le
-            // classement local des films français.
-            val items = if (ready.size >= MIN_RAIL_CARDS) ready
-            else topRanked(preview.filter { it.kind == kind })
-            if (items.size < MIN_RAIL_CARDS) return null
-            return HomeSection(
-                eyebrow = getString(R.string.home_eyebrow_top),
-                title = getString(
-                    if (kind == VodItem.KIND_SERIES) R.string.home_top_series
-                    else R.string.home_top_movies
-                ),
-                cards = items.map { vodCard(it) },
-                actionLabel = getString(R.string.home_see_all),
-                onAction = { openVod(kind) },
-                id = railId
-            )
-        }
-    }
 
     /**
      * Rail d'un genre : films français du catalogue qui portent ce genre dans
@@ -2636,121 +1893,8 @@ class MainActivity : AppCompatActivity() {
      * cache ne donne pas assez de titres, les catégories du portail servent de
      * source de secours (voir [fillGenresFromPortal]).
      */
-    private inner class GenreRail(
-        val railId: String,
-        val label: String,
-        private val keywords: List<String>,
-        /** Nom exact de la catégorie du portail, pour un rail venu du portail. */
-        private val portalCategory: String? = null,
-        /** Identifiant de cette catégorie, pour ouvrir son écran « Tout voir ». */
-        private val portalCategoryId: String = ""
-    ) {
-        /** Vrai si un titre ou un nom de catégorie du portail parle de ce genre. */
-        fun matches(text: String): Boolean {
-            if (portalCategory != null) {
-                return text.trim().equals(portalCategory.trim(), ignoreCase = true)
-            }
-            // Les accents ne changent pas le genre : « Comedie » vaut « Comédie ».
-            val lower = foldAccents(text)
-            return foldedKeywords.any { lower.contains(it) }
-        }
-
-        /** Mots-clés du genre, sans accents ni majuscules. */
-        private val foldedKeywords = keywords.map { foldAccents(it) }
-
-        /** Vrai si le film est rangé par le portail dans la catégorie du rail. */
-        private fun owns(item: VodItem): Boolean {
-            val name = portalCategory ?: return false
-            return item.category.orEmpty().trim().equals(name.trim(), ignoreCase = true)
-        }
-
-        /**
-         * Films du genre, français seulement, mélangés et stables pendant le
-         * quart d'heure courant. Aucun film d'un autre genre n'est ajouté :
-         * une rangée courte reste courte plutôt que fausse.
-         */
-        fun pick(pool: List<VodItem>): List<VodItem> {
-            val slot = System.currentTimeMillis() / RAIL_SLOT_MS
-            val seed = slot xor railId.hashCode().toLong()
-            val films = pool.filter { it.kind == VodItem.KIND_MOVIE }
-                .distinctBy { it.name.orEmpty().trim().lowercase() }
-            // Un portail qui ne marque aucune langue garde son catalogue,
-            // sinon la rangée resterait vide.
-            val scoped = films.filter { isFrench(it) }.ifEmpty { films }
-            // Rail venu du portail : seuls les films de cette catégorie, jamais
-            // un film d'une autre catégorie en complément.
-            if (portalCategory != null) {
-                return scoped.filter { owns(it) }
-                    .shuffled(java.util.Random(seed))
-                    .take(GENRE_FILL)
-            }
-            return scoped
-                .filter { matches("${it.name.orEmpty()} ${it.category.orEmpty()}") }
-                .shuffled(java.util.Random(seed))
-                .take(GENRE_FILL)
-        }
-
-        /** Films du genre trouvés dans le pool donné (aperçu ou cache complet). */
-        fun items(pool: List<VodItem>): List<VodItem> = pick(pool)
-
-        /** Films de la catégorie du portail, gardés d'un calcul à l'autre. */
-        private var portalItems: List<VodItem> = emptyList()
-
-        /** Garde les films lus dans la catégorie du portail pour les slots suivants. */
-        fun remember(items: List<VodItem>) {
-            if (portalCategory != null) portalItems = items.take(PORTAL_ITEMS_KEEP)
-        }
-
-        /**
-         * Titres à publier pour ce pool. Le catalogue est cherché d'abord ;
-         * s'il ne rend rien (le cache ne porte pas le nom de la catégorie), les
-         * films gardés du portail prennent le relais : la rangée ne disparaît
-         * pas au recalcul des rails lourds.
-         */
-        fun stableItems(pool: List<VodItem>): List<VodItem> {
-            val fresh = items(pool)
-            if (portalCategory == null || fresh.size >= MIN_RAIL_CARDS) return fresh
-            if (portalItems.size < MIN_RAIL_CARDS) return fresh
-            // Le nom de catégorie peut manquer sur les films gardés : dans ce
-            // cas la liste gardée sert telle quelle, sans filtre.
-            return items(portalItems).ifEmpty { portalItems.take(GENRE_FILL) }
-        }
-
-        /** Nombre de films que la rangée affichera (0 si elle reste masquée). */
-        fun shownCount(preview: List<VodItem>, ready: List<VodItem>): Int {
-            val films = ready.ifEmpty { items(preview) }
-            return if (films.size < MIN_RAIL_CARDS) 0 else films.size
-        }
-
-        /** [ready] vient du cache complet ; sinon on cherche dans l'aperçu. */
-        fun section(preview: List<VodItem>, ready: List<VodItem> = emptyList()): HomeSection? {
-            val films = ready.ifEmpty { items(preview) }
-            if (films.size < MIN_RAIL_CARDS) return null
-            return HomeSection(
-                eyebrow = getString(R.string.home_eyebrow_movies),
-                title = "$label · ${films.size} films",
-                cards = films.map { vodCard(it) },
-                actionLabel = getString(R.string.home_see_all),
-                // Rail venu du portail : « Tout voir » ouvre sa catégorie, dans
-                // l'ordre du portail, au lieu de la liste complète des films.
-                onAction = {
-                    if (portalCategoryId.isNotBlank()) {
-                        openVod(VodItem.KIND_MOVIE, portalCategoryId)
-                    } else {
-                        openVodGenre(label, keywords)
-                    }
-                },
-                id = railId
-            )
-        }
-    }
 
     /** Résultat du calcul des rails lourds, prêt à être publié. */
-    private class HeavyRails(
-        val topMovies: List<VodItem>,
-        val topSeries: List<VodItem>,
-        val genres: Map<String, List<VodItem>>
-    )
 
     /**
      * Calcule les rails « Top 100 » et par genre sur le catalogue en cache, hors
@@ -2758,146 +1902,6 @@ class MainActivity : AppCompatActivity() {
      * republié une seule fois quand le calcul est prêt. Un nouveau calcul part
      * à chaque changement de catalogue ou de quart d'heure.
      */
-    private fun ensureHeavyRails() {
-        val movies = filmCatalog()
-        val series = seriesCatalog()
-        if (movies.isEmpty() && series.isEmpty()) return
-        val key = "${repo.store.activePlaylistId}|${System.currentTimeMillis() / RAIL_SLOT_MS}" +
-            "|${movies.size}|${series.size}"
-        if (key == heavyKey || heavyJob?.isActive == true) return
-        heavyJob = lifecycleScope.launch {
-            // Classement TMDB du moment (top films / top séries), via le worker.
-            // Renvoie vide si le worker n'a pas de clé : on retombe sur le
-            // classement local.
-            val tmdbMovieTitles = withContext(Dispatchers.IO) {
-                runCatching { repo.tmdbTrending(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-            }
-            val imdbMovieTitles = withContext(Dispatchers.IO) {
-                runCatching { repo.imdbMoviemeterCached(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-            }
-            val imdbSeriesTitles = withContext(Dispatchers.IO) {
-                runCatching { repo.imdbMoviemeterCached(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-            }
-            val allocineTopMovieTitles = withContext(Dispatchers.IO) {
-                runCatching { repo.topChart(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-            }
-            val allocineTopSeriesTitles = withContext(Dispatchers.IO) {
-                runCatching { repo.topChart(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-            }
-            val tmdbSeriesTitles = withContext(Dispatchers.IO) {
-                runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-            }
-            // Films et séries récents selon TMDB (découverte sur 24 mois).
-            val tmdbRecentMovieTitles = withContext(Dispatchers.IO) {
-                runCatching {
-                    Synopsis.fetchDiscover(repo.httpClient(), "movie", 5)
-                        .flatMap { listOf(it.title, it.originalTitle) }
-                        .filter { it.isNotBlank() }
-                }.getOrDefault(emptyList())
-            }
-            val allocineRecentTitles = withContext(Dispatchers.IO) {
-                runCatching { repo.allocineVodNewTop() }.getOrDefault(emptyList())
-            }
-            val tmdbRecentSeriesTitles = withContext(Dispatchers.IO) {
-                runCatching {
-                    Synopsis.fetchDiscover(repo.httpClient(), "series", 5)
-                        .flatMap { listOf(it.title, it.originalTitle) }
-                        .filter { it.isNotBlank() }
-                }.getOrDefault(emptyList())
-            }
-            // Catégories « Nouveautés » du portail : même liste et même ordre
-            // que dans l'onglet Films (et Séries).
-            val portalRecentMovies = withContext(Dispatchers.IO) {
-                portalNewTitles(VodItem.KIND_MOVIE)
-            }
-            val portalRecentSeries = withContext(Dispatchers.IO) {
-                portalNewTitles(VodItem.KIND_SERIES)
-            }
-            val computed = withContext(Dispatchers.Default) {
-                val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                val filmPool = frenchFilms(movies).ifEmpty { movies }
-                val seriesPool = frenchFilms(series).ifEmpty { series }
-                // Top film/série : français des deux dernières années, comparés
-                // d'abord avec le classement TMDB (cross-check), puis repli local.
-                val recentFilmPool = filmPool.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
-                val recentSeriesPool = seriesPool.filter { vodYear(it) == 0 || vodYear(it) >= currentYear - 1 }
-                val topFilmPool = if (recentFilmPool.isNotEmpty()) recentFilmPool else filmPool
-                val topSeriesPool = if (recentSeriesPool.isNotEmpty()) recentSeriesPool else seriesPool
-                // Classements fusionnés : TMDB d'abord, puis IMDb pour compléter
-                // le rail quand TMDB donne peu de titres présents dans
-                // l'abonnement, puis AlloCiné en dernier.
-                val topChartTitles =
-                    (tmdbMovieTitles + imdbMovieTitles + allocineTopMovieTitles).distinct()
-                val topMovies = if (topChartTitles.isNotEmpty()) {
-                    Charts.ranked(topFilmPool, topChartTitles, TOP_LIMIT)
-                        .ifEmpty { topRanked(filmPool) }
-                } else {
-                    topRanked(filmPool)
-                }
-                val seriesChartTitles =
-                    (tmdbSeriesTitles + imdbSeriesTitles + allocineTopSeriesTitles).distinct()
-                val topSeries = if (seriesChartTitles.isNotEmpty()) {
-                    Charts.ranked(topSeriesPool, seriesChartTitles, TOP_LIMIT)
-                        .ifEmpty { topRanked(seriesPool) }
-                } else {
-                    topRanked(seriesPool)
-                }
-                val recentChartTitles = (tmdbRecentMovieTitles + allocineRecentTitles).distinct()
-                val rankedRecentMovies = if (recentChartTitles.isNotEmpty())
-                    Charts.ranked(filmPool, recentChartTitles, 20) else emptyList()
-                // La catégorie « Nouveautés » du portail passe en premier : le
-                // rail montre les mêmes films, dans le même ordre, que cette
-                // catégorie de l'onglet Films.
-                val recentMovies = if (portalRecentMovies.size >= MIN_RAIL_CARDS) {
-                    padRail(portalRecentMovies, filmPool, 20)
-                } else {
-                    val base = if (rankedRecentMovies.size >= MIN_RAIL_CARDS)
-                        rankedRecentMovies else recentVod(filmPool)
-                    // Les rails « récents » ne reprennent pas les titres déjà
-                    // dans le rail « Top », sauf s'il n'y a pas assez de titres.
-                    val topMovieIds = topMovies.map { it.id }.toSet()
-                    val deduped = padRail(base, filmPool, 20, topMovieIds)
-                    if (deduped.size >= MIN_RAIL_CARDS) deduped else padRail(base, filmPool, 20)
-                }
-                val rankedRecentSeries = if (tmdbRecentSeriesTitles.isNotEmpty())
-                    Charts.ranked(seriesPool, tmdbRecentSeriesTitles, 20) else emptyList()
-                val recentSeries = if (portalRecentSeries.size >= MIN_RAIL_CARDS) {
-                    padRail(portalRecentSeries, seriesPool, 20)
-                } else {
-                    val base = if (rankedRecentSeries.size >= MIN_RAIL_CARDS)
-                        rankedRecentSeries else recentVod(seriesPool)
-                    val topSeriesIds = topSeries.map { it.id }.toSet()
-                    val deduped = padRail(base, seriesPool, 20, topSeriesIds)
-                    if (deduped.size >= MIN_RAIL_CARDS) deduped else padRail(base, seriesPool, 20)
-                }
-                // Rails fixes puis rails venus des catégories du portail :
-                // ils sont recalculés sur le catalogue courant à chaque slot.
-                val genres = LinkedHashMap<String, List<VodItem>>()
-                genreRails.forEach { genres[it.railId] = it.items(filmPool) }
-                portalGenreRails.forEach { rail ->
-                    val items = rail.stableItems(filmPool)
-                    if (items.size >= MIN_RAIL_CARDS) genres[rail.railId] = items
-                }
-                HeavyRails(
-                    topMovies = topMovies,
-                    topSeries = topSeries,
-                    genres = genres
-                ) to Pair(recentMovies, recentSeries)
-            }
-            if (isFinishing || isDestroyed) return@launch
-            heavyTop[VodItem.KIND_MOVIE] = computed.first.topMovies
-            heavyTop[VodItem.KIND_SERIES] = computed.first.topSeries
-            heavyGenres.clear()
-            heavyGenres.putAll(computed.first.genres)
-            heavyRecentMovies = computed.second.first
-            heavyRecentSeries = computed.second.second
-            portalFilled.clear()
-            heavyKey = key
-            // Première republication : le cache local est déjà affichable.
-            // Si une rangée de genre reste courte, publishHome lance le repli
-            // sur le portail, catégories de genre d'abord.
-        }
-    }
 
     /**
      * Repli de secours des genres sur le portail. Il part dès qu'une rangée est
@@ -2905,21 +1909,6 @@ class MainActivity : AppCompatActivity() {
      * relancé tant qu'une rangée reste courte, dans la limite de
      * [PORTAL_FILL_TRIES] essais par source et par quart d'heure.
      */
-    private fun ensureGenrePortalFill() {
-        if (!repo.store.hasSource) return
-        if (portalFillJob?.isActive == true) return
-        // Rien à faire quand toutes les rangées ont déjà 20 films.
-        val someShort = allGenreRails().any { heavyGenres[it.railId].orEmpty().size < GENRE_FILL }
-        if (!someShort && portalGenreRails.isNotEmpty()) return
-        val key = "${repo.store.activePlaylistId}|${System.currentTimeMillis() / RAIL_SLOT_MS}"
-        if (key != genrePortalKey) {
-            genrePortalKey = key
-            genrePortalTries = 0
-        }
-        if (genrePortalTries >= PORTAL_FILL_TRIES) return
-        genrePortalTries++
-        portalFillJob = lifecycleScope.launch { fillGenresFromPortal(heavyGenres.toMap()) }
-    }
 
     /**
      * Complète les rails de genre et ajoute une rangée par catégorie du portail.
@@ -2928,135 +1917,15 @@ class MainActivity : AppCompatActivity() {
      * nom ni dans leur catégorie enregistrée. Chaque catégorie est lue une fois,
      * puis sert d'abord aux genres fixes, ensuite aux rangées du portail.
      */
-    private suspend fun fillGenresFromPortal(local: Map<String, List<VodItem>>) {
-        // Le calcul des rails lourds ne doit pas effacer ce que le portail
-        // remplit : il est annulé, puis repart au prochain publishHome.
-        heavyJob?.cancel()
-        heavyJob = null
-        val sourceId = repo.store.activePlaylistId
-        val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
-            .getOrElse { error ->
-                if (error is java.util.concurrent.CancellationException) throw error
-                emptyList()
-            }
-            .filter { it.id != "*" && it.name.isNotBlank() && isGenreCategoryName(it.name) }
-        if (categories.isEmpty()) return
-        // Les catégories qui portent un genre fixe passent en premier : situées
-        // loin dans la liste du portail, elles étaient auparavant jamais lues.
-        val genreCats = categories.filter { cat -> genreRails.any { it.matches(cat.name) } }
-        val ordered = genreCats + categories.filter { cat -> cat !in genreCats }
-        // Une seule lecture par catégorie, plafonnée : on ne télécharge pas tout
-        // l'abonnement à chaque quart d'heure.
-        val loaded = LinkedHashMap<String, Pair<VodCategory, List<VodItem>>>()
-        val loadStart = System.currentTimeMillis()
-        for (category in ordered) {
-            // Toutes les catégories de genre sont lues, même loin dans la liste
-            // du portail ; le plafond ne vaut que pour les autres.
-            val isGenreCat = genreCats.any { it.id == category.id }
-            if (!isGenreCat && loaded.size >= PORTAL_CATEGORY_LIMIT) break
-            if (System.currentTimeMillis() - loadStart > PORTAL_LOAD_MS) break
-            if (portalStopped(sourceId)) return
-            val items = runCatching { repo.moviesOfCategory(category) }
-                .getOrElse { error ->
-                    if (error is java.util.concurrent.CancellationException) throw error
-                    emptyList()
-                }
-            // Les films lus après un changement de source ne sont pas gardés.
-            if (portalStopped(sourceId)) return
-            if (items.isNotEmpty()) loaded[category.id] = category to items
-        }
-        if (loaded.isEmpty()) return
-        val filled = LinkedHashMap<String, List<VodItem>>()
-        for (rail in genreRails) {
-            val pool = ArrayList<VodItem>()
-            local[rail.railId]?.let { pool.addAll(it) }
-            // Chaque catégorie du même genre est lue, sans arrêt avant la fin :
-            // une rangée courte ne vient pas d'un manque de catégories lues.
-            // La catégorie prouve le genre : ses films gardent son nom, même si
-            // le portail en note un autre. Aucun film d'un autre genre n'entre.
-            for ((_, entry) in loaded) {
-                val category = entry.first
-                if (!rail.matches(category.name)) continue
-                pool.addAll(entry.second.map { it.copy(category = category.name) })
-            }
-            val picked = rail.pick(pool)
-            if (picked.size > (local[rail.railId]?.size ?: 0)) filled[rail.railId] = picked
-        }
-        // Puis une rangée par catégorie du portail qui n'alimente aucun genre fixe.
-        val taken = genreRails.filter {
-            (filled[it.railId] ?: local[it.railId]).orEmpty().size >= MIN_RAIL_CARDS
-        }
-        val dynamic = ArrayList<GenreRail>()
-        for ((_, entry) in loaded) {
-            if (dynamic.size >= PORTAL_GENRE_RAILS) break
-            val (category, items) = entry
-            if (taken.any { it.matches(category.name) }) continue
-            val rail = GenreRail(
-                "genre_portal_" + Integer.toHexString(category.id.hashCode()),
-                portalRailLabel(category.name),
-                emptyList(),
-                category.name,
-                category.id
-            )
-            // La catégorie est la preuve du genre : ses films gardent son nom,
-            // même si le portail en note un autre.
-            val pool = items.map { it.copy(category = category.name) }
-            rail.remember(pool)
-            val picked = rail.pick(pool)
-            if (picked.size < MIN_RAIL_CARDS) continue
-            dynamic.add(rail)
-            filled[rail.railId] = picked
-        }
-        if ((filled.isEmpty() && portalGenreRails.isEmpty()) || portalStopped(sourceId)) return
-        portalGenreRails = dynamic
-        heavyGenres.putAll(filled)
-        portalFilled.addAll(filled.keys)
-        TimingLog.log(
-            "rails genre: repli portail · " + filled.entries.joinToString(" · ") { entry ->
-                "${allGenreRails().firstOrNull { it.railId == entry.key }?.label ?: entry.key}" +
-                    "=${entry.value.size}"
-            }
-        )
-    }
 
     /**
      * Vrai si la catégorie du portail nomme un vrai genre ([GENRE_WORDS]).
      * « 4K », « BOLLYWOOD », « |FR| AFRICAIN » ou une plateforme ne passent pas.
      */
-    private fun isGenreCategoryName(name: String): Boolean {
-        if (TOP_CATEGORY.containsMatchIn(name)) return false
-        // Un nom avec un chiffre (« 4K », « HDR10+ », « 18+ ») n'est pas un genre.
-        if (name.any { it.isDigit() }) return false
-        // Lettres seulement, sans accents : « Comédie » devient « comedie ».
-        val words = foldAccents(name)
-            .replace(Regex("[^a-z]+"), " ")
-            .trim()
-            .split(" ")
-            .filter { it.isNotEmpty() }
-        if (words.isEmpty()) return false
-        val skip = listOf("nouveaut", "new", "recent", "dernier", "adult", "xxx", "porn")
-        val joined = words.joinToString(" ")
-        if (skip.any { joined.contains(it) }) return false
-        // Un genre est présent quand ses mots forment une suite du nom.
-        return GENRE_WORDS.any { genre ->
-            val want = genre.split(" ")
-            if (want.size > words.size) return@any false
-            (0..words.size - want.size).any { start ->
-                words.subList(start, start + want.size) == want
-            }
-        }
-    }
 
     /** Nom de rail lisible : le compte du portail (« Action (120) ») est retiré. */
-    private fun portalRailLabel(name: String): String =
-        name.replace(GROUP_COUNT_REGEX, "").trim().ifBlank { name.trim() }
 
     /** Vrai si le repli sur le portail doit s'arrêter : source changée ou annulé. */
-    private suspend fun portalStopped(sourceId: String): Boolean {
-        if (isFinishing || isDestroyed) return true
-        if (repo.store.activePlaylistId != sourceId) return true
-        return !currentCoroutineContext().isActive
-    }
 
     // ---------- Rail « par catégorie » commun aux films et aux séries ----------
 
@@ -3067,230 +1936,6 @@ class MainActivity : AppCompatActivity() {
      * que le nouveau soit prêt, pour qu'il ne disparaisse jamais pendant un
      * rechargement ou une erreur du portail.
      */
-    private inner class CategoryRail(private val kind: String) {
-
-        private val noun = if (kind == VodItem.KIND_SERIES) "Séries" else "Films"
-        private val eyebrow =
-            if (kind == VodItem.KIND_SERIES) "Séries par catégorie" else "Films par catégorie"
-        /** Identifiant du rail pour « Personnaliser les rails ». */
-        private val railId =
-            if (kind == VodItem.KIND_SERIES) "series_category" else "movie_category"
-
-        private var categories: List<VodCategory> = emptyList()
-        private var category: VodCategory? = null
-        private var items: List<VodItem> = emptyList()
-        private var seed = 0L
-        private var slot = 0L
-        private var loading = false
-        private var reload = false
-        private var lastFailure = 0L
-
-        /** Incrémenté à chaque changement de source : ignore les chargements périmés. */
-        private var generation = 0
-
-        /**
-         * Changement de source IPTV : les catégories et les titres de l'ancien
-         * abonnement sont oubliés, et un chargement encore en cours ne peut plus
-         * réinjecter ses résultats dans le rail.
-         */
-        fun invalidate() {
-            generation++
-            categories = emptyList()
-            category = null
-            items = emptyList()
-            seed = 0L
-            slot = 0L
-            loading = false
-            reload = false
-            lastFailure = 0L
-        }
-
-        /** Titres actuellement retenus par le rail, pour réutilisation (bandeau). */
-        fun currentMovies(): List<VodItem> = items
-
-        /** Section d'accueil, ou null tant qu'aucun titre n'est disponible. */
-        fun section(): HomeSection? {
-            val current = category ?: return null
-            // Chaque rangée ne montre que son type : jamais un film dans la
-            // rangée des séries, ni l'inverse, même si un cache est mélangé.
-            val scoped = frenchFilms(items.filter { it.kind == kind })
-            if (scoped.isEmpty()) return null
-            // Puces de catégories, comme sur l'écran des films : « Auto »
-            // (rotation toutes les 15 min) puis les catégories du portail.
-            val labels = ArrayList<String>(categories.size + 1)
-            labels.add("Auto")
-            categories.forEach { labels.add(it.name) }
-            val index = categories.indexOfFirst { it.id == current.id }
-            return HomeSection(
-                eyebrow = eyebrow,
-                title = "$noun · ${current.name}",
-                cards = scoped.shuffled(java.util.Random(seed)).take(20).map { vodCard(it) },
-                actionLabel = "Changer",
-                onAction = { choose() },
-                filter = HomeFilter(
-                    labels = labels,
-                    selected = if (index < 0) 0 else index + 1,
-                    onSelect = { picked ->
-                        pendingChipFocus = railId to picked
-                        saveCategory(if (picked == 0) "" else categories[picked - 1].id)
-                        ensure(reset = true)
-                    }
-                ),
-                id = railId
-            )
-        }
-
-        fun ensure(reset: Boolean = false) {
-            if (!repo.store.hasSource) return
-            if (loading) {
-                if (reset) reload = true
-                return
-            }
-            val now = System.currentTimeMillis()
-            val nextSlot = now / RAIL_SLOT_MS
-            if (!reset && items.isNotEmpty() && nextSlot == slot) return
-            // Portail muet : nouvelle tentative à la minute suivante, pas à chaque image.
-            if (!reset && now - lastFailure < RAIL_RETRY_MS) return
-            loading = true
-            val gen = generation
-            lifecycleScope.launch {
-                var known = categories
-                if (known.isEmpty()) {
-                    known = runCatching {
-                        if (kind == VodItem.KIND_SERIES) repo.seriesCategoriesForRail()
-                        else repo.movieCategoriesForRail()
-                    }.getOrDefault(emptyList())
-                }
-                if (gen != generation) {
-                    loading = false
-                    return@launch
-                }
-                var chosen: VodCategory? = null
-                var loaded: List<VodItem> = emptyList()
-                if (known.isNotEmpty()) {
-                    categories = known
-                    val saved = savedCategory()
-                    val preferred = known.indexOfFirst {
-                        it.id == saved || it.name == saved
-                    }
-                    // Catégorie choisie par l'utilisateur : elle passe avant tout,
-                    // même quand le rail affichait déjà une autre catégorie (sinon
-                    // le choix restait sans effet et l'ancien rail revenait).
-                    val lastSuccess = category
-                    val first = when {
-                        reset && preferred >= 0 -> preferred
-                        lastSuccess != null && known.any { it.id == lastSuccess.id } ->
-                            known.indexOfFirst { it.id == lastSuccess.id }
-                        preferred >= 0 -> preferred
-                        else -> {
-                            // Rotation automatique : les catégories dont le nom
-                            // marque le français (FR, VF, « films français »…)
-                            // passent d'abord, pour ne pas tomber sur une
-                            // catégorie de films en version originale.
-                            val french = known.withIndex()
-                                .filter { FRENCH_MARK.containsMatchIn(it.value.name) }
-                            if (french.isNotEmpty()) french[(nextSlot % french.size).toInt()].index
-                            else known.withIndex()
-                                .filterNot { isForeignCategory(it.value.name) }
-                                .takeIf { it.isNotEmpty() }
-                                ?.let { it[(nextSlot % it.size).toInt()].index }
-                                ?: (nextSlot % known.size).toInt()
-                        }
-                    }
-                    // Une catégorie vide ou cassée ne doit pas vider le rail : on
-                    // essaie les suivantes, mais une seule fois hors Stalker pour
-                    // ne pas recharger tout le catalogue plusieurs fois.
-                    val attempts = if (repo.store.sourceMode == Store.MODE_STALKER) {
-                        minOf(known.size, 4)
-                    } else {
-                        1
-                    }
-                    for (step in 0 until attempts) {
-                        val candidate = known[(first + step) % known.size]
-                        val list = runCatching {
-                            if (kind == VodItem.KIND_SERIES) repo.seriesOfCategory(candidate)
-                            else repo.moviesOfCategory(candidate)
-                        }.getOrDefault(emptyList()).filter { it.kind == kind }
-                        if (list.isNotEmpty()) {
-                            chosen = candidate
-                            loaded = list
-                            break
-                        }
-                    }
-                }
-                if (gen != generation) {
-                    loading = false
-                    return@launch
-                }
-                val found = chosen
-                if (found != null && loaded.isNotEmpty()) {
-                    category = found
-                    items = loaded
-                    slot = nextSlot
-                    // Nouveau tirage à chaque rotation ou choix manuel, stable
-                    // tant que l'on reste dans le même quart d'heure.
-                    seed = if (reset) System.currentTimeMillis() else nextSlot
-                } else {
-                    lastFailure = System.currentTimeMillis()
-                }
-                loading = false
-                // Un choix demandé pendant le chargement est rejoué maintenant.
-                if (reload && !isFinishing && !isDestroyed) {
-                    reload = false
-                    ensure(reset = true)
-                }
-            }
-        }
-
-        fun maybeRotate() {
-            if (!homeTab) return
-            val nextSlot = System.currentTimeMillis() / RAIL_SLOT_MS
-            if (items.isEmpty() || nextSlot != slot) ensure()
-        }
-
-        /**
-         * Catégorie choisie depuis l'écran Films ou Séries : le rail de l'accueil
-         * doit la reprendre, sinon il continuait d'afficher l'ancienne catégorie.
-         */
-        fun syncSavedCategory() {
-            val saved = savedCategory()
-            if (saved.isBlank()) return
-            val current = category ?: return
-            if (current.id != saved && current.name != saved) ensure(reset = true)
-        }
-
-        fun choose() {
-            if (categories.isEmpty()) {
-                android.widget.Toast.makeText(
-                    this@MainActivity,
-                    "$noun : catégories en cours de chargement…",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-                ensure(reset = true)
-                return
-            }
-            val labels = ArrayList<String>()
-            labels.add("Rotation automatique (toutes les 15 min)")
-            categories.forEach { labels.add(it.name) }
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("$noun · catégorie du rail")
-                .setItems(labels.toTypedArray()) { _, which ->
-                    saveCategory(if (which == 0) "" else categories[which - 1].id)
-                    ensure(reset = true)
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-
-        private fun savedCategory(): String =
-            if (kind == VodItem.KIND_SERIES) repo.store.homeSeriesCategory
-            else repo.store.homeMovieCategory
-
-        private fun saveCategory(value: String) {
-            if (kind == VodItem.KIND_SERIES) repo.store.homeSeriesCategory = value
-            else repo.store.homeMovieCategory = value
-        }
-    }
 
     private fun openVod(kind: String, category: String = "") {
         val intent = Intent(this, VodActivity::class.java)
