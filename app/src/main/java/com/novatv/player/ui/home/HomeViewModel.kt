@@ -8,6 +8,7 @@ import com.novatv.player.data.Charts
 import com.novatv.player.data.FrenchFilter
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Synopsis
+import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.home.HomeRailBuilder.Prepared
 import com.novatv.player.util.TimingLog
@@ -259,13 +260,38 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val hasGenreRails = _state.value.rails.any { it.id.startsWith("genre_") }
             if (prepared.films.isEmpty() || prepared.series.isEmpty() || !hasGenreRails) {
                 launch {
-                    // Chargement léger : première page du catalogue au lieu de tout
-                    // le portail, pour ne pas bloquer la box.
+                    // Chargement ciblé : une catégorie du portail par genre, pour
+                    // remplir les rangées de genre sans télécharger tout le portail.
                     val movies = withContext(Dispatchers.IO) {
-                        runCatching { repo.vodPreview(VodItem.KIND_MOVIE, 80) }.getOrDefault(emptyList())
+                        val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
+                            .getOrDefault(emptyList())
+                        val used = mutableSetOf<String>()
+                        val collected = LinkedHashMap<String, VodItem>()
+                        for (genre in HomeRailBuilder.GENRES) {
+                            val match = categories.firstOrNull { cat ->
+                                !used.contains(cat.id) &&
+                                    genre.words.any { word ->
+                                        cat.name.lowercase(java.util.Locale.ROOT)
+                                            .contains(word.lowercase(java.util.Locale.ROOT))
+                                    }
+                            }
+                            if (match == null) continue
+                            used.add(match.id)
+                            val items = runCatching {
+                                repo.loadVodCategory(VodItem.KIND_MOVIE, match.id, match.name)
+                            }.getOrDefault(emptyList())
+                            items.forEach { collected[it.id] = it }
+                        }
+                        if (collected.isEmpty()) {
+                            runCatching { repo.vodPreview(VodItem.KIND_MOVIE, 80) }
+                                .getOrDefault(emptyList())
+                        } else {
+                            collected.values.toList()
+                        }
                     }
                     val series = withContext(Dispatchers.IO) {
-                        runCatching { repo.vodPreview(VodItem.KIND_SERIES, 80) }.getOrDefault(emptyList())
+                        runCatching { repo.vodPreview(VodItem.KIND_SERIES, 80) }
+                            .getOrDefault(emptyList())
                     }
                     if (movies.isEmpty() && series.isEmpty()) return@launch
                     val newFilms = if (movies.isNotEmpty()) movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { movies } else prepared.films

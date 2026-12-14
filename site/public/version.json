@@ -1,7 +1,7 @@
 {
-  "versionCode": 348,
-  "versionName": "2.13.250",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.250.apk",
-  "changelog": "2.13.250 : accueil corrigé (chargement du cache et rafraîchissement de la source, chargement léger du catalogue pour les films, retour qui revient à l'accueil au lieu de quitter).",
+  "versionCode": 349,
+  "versionName": "2.13.251",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.251.apk",
+  "changelog": "2.13.251 : accueil corrigé (cache et rafraîchissement, une catégorie du portail par genre, retour à l'accueil).",
   "minSdk": 21
 }
