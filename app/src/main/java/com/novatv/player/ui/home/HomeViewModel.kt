@@ -281,8 +281,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // Si le catalogue en cache ne suffit pas (aucun film ou aucune rangée
             // de genre), on charge le catalogue complet du portail en arrière-plan
             // puis on republie l'accueil. Cela ramène les films des catégories.
-            val hasGenreRails = _state.value.rails.any { it.id.startsWith("genre_") }
-            if (prepared.films.isEmpty() || prepared.series.isEmpty() || !hasGenreRails) {
+            val hasAllGenreRails = HomeRailBuilder.GENRES.all { g ->
+                _state.value.rails.any { it.id == g.id }
+            }
+            if (prepared.films.isEmpty() || prepared.series.isEmpty() || !hasAllGenreRails) {
                 launch {
                     // Chargement ciblé : une catégorie du portail par genre, pour
                     // remplir les rangées de genre sans télécharger tout le portail.
