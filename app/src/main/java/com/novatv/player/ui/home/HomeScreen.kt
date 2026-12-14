@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,7 @@ fun HomeScreen(
     onRandomSeriesGenreSelect: (com.novatv.player.ui.home.HomeViewModel.Companion.GenreSection) -> Unit = {},
     onRandomSeriesRefresh: () -> Unit = {}
 ) {
+    BackHandler { onBack() }
     val choices = ALL_WALL_SECTIONS
     var showPicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showPicker.value) {

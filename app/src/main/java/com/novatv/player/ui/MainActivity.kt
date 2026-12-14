@@ -344,6 +344,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Retour depuis l'accueil : on demande toujours avant de fermer l'application. */
     private fun handleBack() {
+        // Si un écran (l'accueil) est sous celui-ci dans la pile, on y revient
+        // au lieu de quitter l'application.
+        if (!isTaskRoot) {
+            finish()
+            return
+        }
         if (searchActive) {
             hideSearch()
             binding.navSearch.requestFocus()

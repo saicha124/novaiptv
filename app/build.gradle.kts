@@ -11,8 +11,8 @@ android {
         applicationId = "com.novatv.player"
         minSdk = 21
         targetSdk = 34
-        versionCode = 347
-        versionName = "2.13.249"
+        versionCode = 348
+        versionName = "2.13.250"
         // Clé TMDB injectée via gradle.properties (tmdb.api.key=...), jamais en dur.
         buildConfigField("String", "TMDB_API_KEY", "\"${project.findProperty("tmdb.api.key") ?: ""}\"")
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"${project.findProperty("trakt.client.id") ?: ""}\"")

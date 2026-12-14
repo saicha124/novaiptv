@@ -1,7 +1,7 @@
 {
-  "versionCode": 347,
-  "versionName": "2.13.249",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.249.apk",
-  "changelog": "2.13.249 : page d'accueil complète (rails Live/Prime-Time/Sport, 20 films et 20 séries aléatoires avec onglets de catégories, rails de genres cochés, bouton Mélanger).",
+  "versionCode": 348,
+  "versionName": "2.13.250",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.250.apk",
+  "changelog": "2.13.250 : accueil corrigé (chargement du cache et rafraîchissement de la source, chargement léger du catalogue pour les films, retour qui revient à l'accueil au lieu de quitter).",
   "minSdk": 21
 }

@@ -162,6 +162,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         loadJob = viewModelScope.launch {
             val tAll = System.currentTimeMillis()
             val hidden = withContext(Dispatchers.IO) { repo.store.homeHiddenRails.toSet() }
+            // Les chaînes et le catalogue appartiennent à l'IPTV active : on les
+            // lit depuis le cache avant d'afficher quoi que ce soit, et on
+            // rafraîchit si la source n'est pas encore chargée (premier lancement
+            // après le choix du profil).
+            withContext(Dispatchers.IO) {
+                if (!repo.loadedForActivePlaylist()) repo.loadFromCache()
+                if (repo.visibleChannels().isEmpty() && repo.store.hasSource) {
+                    runCatching { repo.refresh(includeEpg = true) { } }
+                    if (!repo.loadedForActivePlaylist()) repo.loadFromCache()
+                }
+            }
             val tDirect = System.currentTimeMillis()
             _state.value = HomeUiState(loading = true, hidden = hidden)
 
@@ -241,6 +252,51 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 "accueil: genres en ${System.currentTimeMillis() - tGenres} ms · ${genres.size} rangées"
             )
             TimingLog.log("accueil: total en ${System.currentTimeMillis() - tAll} ms")
+
+            // Si le catalogue en cache ne suffit pas (aucun film ou aucune rangée
+            // de genre), on charge le catalogue complet du portail en arrière-plan
+            // puis on republie l'accueil. Cela ramène les films des catégories.
+            val hasGenreRails = _state.value.rails.any { it.id.startsWith("genre_") }
+            if (prepared.films.isEmpty() || prepared.series.isEmpty() || !hasGenreRails) {
+                launch {
+                    // Chargement léger : première page du catalogue au lieu de tout
+                    // le portail, pour ne pas bloquer la box.
+                    val movies = withContext(Dispatchers.IO) {
+                        runCatching { repo.vodPreview(VodItem.KIND_MOVIE, 80) }.getOrDefault(emptyList())
+                    }
+                    val series = withContext(Dispatchers.IO) {
+                        runCatching { repo.vodPreview(VodItem.KIND_SERIES, 80) }.getOrDefault(emptyList())
+                    }
+                    if (movies.isEmpty() && series.isEmpty()) return@launch
+                    val newFilms = if (movies.isNotEmpty()) movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { movies } else prepared.films
+                    val newSeries = if (series.isNotEmpty()) series.filter { FrenchFilter.isFrench(it) }.ifEmpty { series } else prepared.series
+                    val newPrepared = withContext(Dispatchers.Default) {
+                        HomeRailBuilder.prepare(
+                            HomeInputs(
+                                channels = emptyList(),
+                                recent = emptyList(),
+                                films = newFilms,
+                                series = newSeries,
+                                plots = liveInput.plots,
+                                imageBase = liveInput.imageBase
+                            )
+                        )
+                    }
+                    preparedCache = newPrepared
+                    _preparedFlow.value = newPrepared
+                    val seed = currentSeed()
+                    val core = withContext(Dispatchers.Default) {
+                        HomeRailBuilder.core(newPrepared, seed, topFilmsCache, topSeriesCache)
+                    }
+                    val genres = withContext(Dispatchers.Default) {
+                        HomeRailBuilder.genres(newPrepared, seed)
+                    }
+                    _state.value = _state.value.copy(
+                        featured = core.featured ?: _state.value.featured,
+                        rails = orderRails(liveCache + core.rails + genres).distinctBy { it.id }
+                    )
+                }
+            }
         }
     }
 
