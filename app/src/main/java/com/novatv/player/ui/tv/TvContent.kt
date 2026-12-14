@@ -48,16 +48,14 @@ data class ChannelRow(val id: String, val name: String, val number: Int, val qua
 @Composable
 fun ContentColumn(
     modifier: Modifier = Modifier,
-    activeFocusArea: String,
     onFocusAreaChange: (String) -> Unit,
     channels: List<Channel> = emptyList(),
     onChannelClick: (Channel) -> Unit = {},
     playingChannelId: String? = null,
     onPlayingChannelChange: (Channel) -> Unit = {},
-    programsFor: (Channel) -> List<Program> = { emptyList() },
     programAt: (Channel) -> Program? = { null },
     nextProgram: (Channel) -> Program? = { null },
-    onFavoriteClick: () -> Unit = {},
+    onFavoriteClick: (Channel?) -> Unit = {},
     onEnterPip: () -> Unit = {}
 ) {
     val rows = remember(channels) {
@@ -70,7 +68,6 @@ fun ContentColumn(
         ?: channels.firstOrNull { it.id == focusedChannel?.id }
 
     // Zapping anti-spam (debounce 450 ms)
-    val scope = rememberCoroutineScope()
     LaunchedEffect(focusedChannel) {
         val ch = channels.firstOrNull { it.id == focusedChannel?.id } ?: return@LaunchedEffect
         delay(450)
@@ -91,20 +88,24 @@ fun ContentColumn(
             currentProgram = currentProg,
             nextProgram = nextProg,
             onMiniPlayerClick = { playingChannel?.let(onChannelClick) },
-            onFavoriteClick = onFavoriteClick,
+            onFavoriteClick = { onFavoriteClick(playingChannel) },
             onEnterPip = onEnterPip
         )
         TimelineHeader(channelCount = channels.size)
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(rows) { row ->
                 val ch = channels.firstOrNull { it.id == row.id }
+                val cur = ch?.let { programAt(it) }
+                val nxt = ch?.let { nextProgram(it) }
                 ChannelEpgRow(
                     channel = row,
                     isFocused = row.id == focusedChannel?.id,
                     isPlaying = row.id == playingChannel?.id,
-                    currentProgramTitle = ch?.let { programAt(it)?.title } ?: "",
+                    currentProgram = cur,
+                    nextProgram = nxt,
                     onFocus = { focusedChannel = row; onFocusAreaChange("CHANNELS_LIST") },
-                    onClick = { if (ch != null) onChannelClick(ch) }
+                    onClick = { if (ch != null) onChannelClick(ch) },
+                    onFavoriteClick = { if (ch != null) onFavoriteClick(ch) }
                 )
             }
         }
@@ -319,9 +320,11 @@ fun ChannelEpgRow(
     channel: ChannelRow,
     isFocused: Boolean,
     isPlaying: Boolean = false,
-    currentProgramTitle: String = "",
+    currentProgram: Program? = null,
+    nextProgram: Program? = null,
     onFocus: () -> Unit,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
+    onFavoriteClick: () -> Unit = {}
 ) {
     val bg = when {
         isFocused -> Color(0xFF193552)
@@ -379,10 +382,17 @@ fun ChannelEpgRow(
                         Spacer(Modifier.width(6.dp))
                         Text("● En lecture", color = TvColors.Green, fontSize = 10.sp)
                     }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "★",
+                        color = Color(0xFFFFD700),
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { onFavoriteClick() }
+                    )
                 }
                 Text(
-                    text = if (currentProgramTitle.isNotBlank()) currentProgramTitle else "● En direct",
-                    color = if (currentProgramTitle.isNotBlank()) Color.White.copy(alpha = 0.7f) else TvColors.Green,
+                    text = if (currentProgram != null && currentProgram.title.isNotBlank()) currentProgram.title else "● En direct",
+                    color = if (currentProgram != null && currentProgram.title.isNotBlank()) Color.White.copy(alpha = 0.7f) else TvColors.Green,
                     fontSize = 11.sp,
                     maxLines = 1
                 )
@@ -394,46 +404,73 @@ fun ChannelEpgRow(
             modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(1.15f)
-                    .fillMaxHeight()
-                    .background(
-                        if (isFocused) Color(0xFF16426B) else Color(0xFF11263D),
-                        RoundedCornerShape(6.dp)
-                    )
-                    .border(
-                        if (isFocused) 2.dp else 0.8.dp,
-                        TvColors.Accent.copy(alpha = if (isFocused) 1f else 0.25f),
-                        RoundedCornerShape(6.dp)
-                    )
-                    .padding(6.dp)
-            ) {
-                Column {
-                    Text("EN COURS", color = TvColors.Accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("20:00 – 21:30", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
-                    Text(channel.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (currentProgram == null && nextProgram == null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(Color(0xFF161B26), RoundedCornerShape(6.dp))
+                        .padding(6.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).background(TvColors.Green.copy(alpha = 0.7f), RoundedCornerShape(3.dp)))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${channel.name}  •  Diffusion en direct (guide EPG non fourni)", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
+                    }
                 }
-            }
-            Box(
-                modifier = Modifier
-                    .weight(0.85f)
-                    .fillMaxHeight()
-                    .background(
-                        if (isFocused) Color(0xFF1F2B3D) else Color(0xFF171C26),
-                        RoundedCornerShape(6.dp)
-                    )
-                    .border(
-                        if (isFocused) 2.dp else 0.dp,
-                        if (isFocused) TvColors.Accent else Color.Transparent,
-                        RoundedCornerShape(6.dp)
-                    )
-                    .padding(6.dp)
-            ) {
-                Column {
-                    Text("À SUIVRE", color = Color.White.copy(alpha = 0.45f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text("21:30 – 23:00", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
-                    Text("Programme suivant", color = Color.White, fontSize = 12.sp, maxLines = 1)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .fillMaxHeight()
+                        .background(
+                            if (isFocused) Color(0xFF16426B) else Color(0xFF11263D),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .border(
+                            if (isFocused) 2.dp else 0.8.dp,
+                            TvColors.Accent.copy(alpha = if (isFocused) 1f else 0.25f),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(6.dp)
+                ) {
+                    Column {
+                        Text("EN COURS", color = TvColors.Accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                        if (currentProgram != null) {
+                            Text("${formatTime(currentProgram.start)} – ${formatTime(currentProgram.stop)}", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+                            Text(currentProgram.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        } else {
+                            Text("En direct", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+                            Text(channel.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .fillMaxHeight()
+                        .background(
+                            if (isFocused) Color(0xFF1F2B3D) else Color(0xFF171C26),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .border(
+                            if (isFocused) 2.dp else 0.dp,
+                            if (isFocused) TvColors.Accent else Color.Transparent,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(6.dp)
+                ) {
+                    Column {
+                        Text("À SUIVRE", color = Color.White.copy(alpha = 0.45f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        if (nextProgram != null) {
+                            Text("${formatTime(nextProgram.start)} – ${formatTime(nextProgram.stop)}", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+                            Text(nextProgram.title, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                        } else {
+                            Text("", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+                            Text("Programme suivant", color = Color.White, fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
                 }
             }
         }

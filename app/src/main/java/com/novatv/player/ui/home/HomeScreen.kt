@@ -3,6 +3,8 @@ package com.novatv.player.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -86,6 +90,7 @@ fun HomeScreen(
     state: HomeUiState,
     onNavigate: (String) -> Unit = {},
     onCardClick: (RailCard) -> Unit = {},
+    onFeaturedClick: () -> Unit = {},
     onBack: () -> Unit = {}
 ) {
     Row(modifier = Modifier.fillMaxSize().background(HomeColors.Bg)) {
@@ -94,6 +99,7 @@ fun HomeScreen(
                 .width(72.dp)
                 .fillMaxHeight()
                 .background(HomeColors.CardBg)
+                .verticalScroll(rememberScrollState())
                 .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -119,7 +125,7 @@ fun HomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
+                    .height(200.dp)
                     .background(
                         Brush.verticalGradient(listOf(Color(0xFF1A2333), Color(0xFF0A0A0F)))
                     )
@@ -155,12 +161,19 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = state.featured?.plot ?: "Description du film du jour.",
+                        text = state.featured?.plot ?: "Description non disponible.",
                         color = HomeColors.White.copy(alpha = 0.65f),
                         fontSize = 13.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onFeaturedClick,
+                        colors = ButtonDefaults.buttonColors(containerColor = HomeColors.Accent)
+                    ) {
+                        Text("Regarder", color = HomeColors.White, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             if (state.loading && state.rails.isEmpty()) {

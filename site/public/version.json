@@ -1,7 +1,7 @@
 {
-  "versionCode": 337,
-  "versionName": "2.13.239",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.239.apk",
-  "changelog": "2.13.239 : écran TV Compose — déduplication des chaînes, zapping avec anti-spam 450 ms, EPG par recherche binaire, dialogs favoris/bouquets, mode PiP. Page d'accueil — descriptions réelles (résumé) sur les vignettes au lieu de la catégorie et de la note.",
+  "versionCode": 338,
+  "versionName": "2.13.240",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.240.apk",
+  "changelog": "2.13.240 : page d'accueil — vignettes et affiches visibles (adresses d'images complètes), menu défilant avec les 14 destinations de l'application, bandeau plus petit, bouton « Regarder » et description du film, sélection d'une chaîne qui lance bien le direct. Écran TV — dialogs favoris et bouquets réels, horaires EPG réels.",
   "minSdk": 21
 }

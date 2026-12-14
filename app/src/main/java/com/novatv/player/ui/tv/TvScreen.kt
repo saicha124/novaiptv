@@ -5,6 +5,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -24,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TextButton
 
 @Composable
@@ -35,16 +42,18 @@ fun TvScreen(
     onHomeClick: () -> Unit = {},
     onBack: () -> Unit = {},
     isPipMode: Boolean = false,
-    programsFor: (Channel) -> List<Program> = { emptyList() },
     programAt: (Channel) -> Program? = { null },
     nextProgram: (Channel) -> Program? = { null },
     onEnterPip: () -> Unit = {},
-    onPlayingChannelChange: (Channel) -> Unit = {}
+    onPlayingChannelChange: (Channel) -> Unit = {},
+    onToggleFavorite: (String) -> Unit = {},
+    onToggleGroup: (String) -> Unit = {}
 ) {
     var activeFocusArea by rememberSaveable { mutableStateOf("CATEGORIES") }
     var showFavDialog by remember { mutableStateOf(false) }
     var showBouquetsDialog by remember { mutableStateOf(false) }
     var playingChannelId by rememberSaveable { mutableStateOf<String?>(null) }
+    var favTargetChannel by remember { mutableStateOf<Channel?>(null) }
 
     if (isPipMode) {
         val ch = state.channels.firstOrNull { it.id == playingChannelId }
@@ -117,7 +126,6 @@ fun TvScreen(
             }
             ContentColumn(
                 modifier = Modifier.weight(1f),
-                activeFocusArea = activeFocusArea,
                 onFocusAreaChange = { activeFocusArea = it },
                 channels = if (state.selectedChannels.isNotEmpty()) state.selectedChannels else state.channels,
                 onChannelClick = onChannelClick,
@@ -126,10 +134,9 @@ fun TvScreen(
                     playingChannelId = ch.id
                     onPlayingChannelChange(ch)
                 },
-                programsFor = programsFor,
                 programAt = programAt,
                 nextProgram = nextProgram,
-                onFavoriteClick = { showFavDialog = true },
+                onFavoriteClick = { ch -> favTargetChannel = ch; showFavDialog = true },
                 onEnterPip = onEnterPip
             )
         }
@@ -140,7 +147,25 @@ fun TvScreen(
             onDismissRequest = { showFavDialog = false },
             confirmButton = { TextButton(onClick = { showFavDialog = false }) { Text("Fermer") } },
             title = { Text("Ajouter aux favoris") },
-            text = { Text("Fonctionnalité en cours de portage.") }
+            text = {
+                Column {
+                    val ch = favTargetChannel
+                    if (ch != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = state.favoriteIds.contains(ch.id),
+                                onCheckedChange = { onToggleFavorite(ch.id) }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("⭐ Favoris Généraux  (${ch.name})")
+                        }
+                    } else {
+                        Text("Aucune chaîne sélectionnée.")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Favoris actuels : ${state.favoriteIds.size}", fontSize = 12.sp)
+                }
+            }
         )
     }
     if (showBouquetsDialog) {
@@ -148,7 +173,24 @@ fun TvScreen(
             onDismissRequest = { showBouquetsDialog = false },
             confirmButton = { TextButton(onClick = { showBouquetsDialog = false }) { Text("Fermer") } },
             title = { Text("Gestion des bouquets") },
-            text = { Text("${state.groups.size} bouquets disponibles.") }
+            text = {
+                Column {
+                    Text("Masquer / afficher les bouquets", fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.height(240.dp)) {
+                        items(state.rawGroups) { g ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = !state.hiddenGroups.contains(g),
+                                    onCheckedChange = { onToggleGroup(g) }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(g, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
         )
     }
 }

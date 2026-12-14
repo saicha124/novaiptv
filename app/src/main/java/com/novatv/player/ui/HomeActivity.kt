@@ -51,8 +51,15 @@ class HomeActivity : ComponentActivity() {
                             }
                             card.channel?.let { ch ->
                                 val intent = Intent(this, PlayerActivity::class.java)
-                                intent.putExtra(PlayerActivity.EXTRA_URL, ch.url)
-                                intent.putExtra(PlayerActivity.EXTRA_TITLE, ch.name)
+                                intent.putExtra(PlayerActivity.EXTRA_CHANNEL_ID, ch.id)
+                                intent.putExtra(PlayerActivity.EXTRA_LIST_KEY, "all")
+                                startActivity(intent)
+                            }
+                        },
+                        onFeaturedClick = {
+                            state.featured?.vodItem?.let { item ->
+                                val intent = Intent(this, VodDetailActivity::class.java)
+                                intent.putExtra(VodDetailActivity.EXTRA_ITEM, item)
                                 startActivity(intent)
                             }
                         },

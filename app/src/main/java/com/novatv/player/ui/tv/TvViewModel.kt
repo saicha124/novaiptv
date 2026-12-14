@@ -18,7 +18,10 @@ data class TvUiState(
     val channels: List<Channel> = emptyList(),
     val groups: List<GroupItem> = emptyList(),
     val selectedGroupKey: String = "all",
-    val selectedChannels: List<Channel> = emptyList()
+    val selectedChannels: List<Channel> = emptyList(),
+    val favoriteIds: Set<String> = emptySet(),
+    val hiddenGroups: Set<String> = emptySet(),
+    val rawGroups: List<String> = emptyList()
 )
 
 class TvViewModel(app: Application) : AndroidViewModel(app) {
@@ -33,7 +36,16 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
             val raw = repo.visibleChannels()
             val channels = deduplicateChannels(raw)
             val groups = repo.groups(channels)
-            _state.value = TvUiState(loading = false, channels = channels, groups = groups, selectedGroupKey = groups.firstOrNull()?.key ?: "all", selectedChannels = channels)
+            _state.value = TvUiState(
+                loading = false,
+                channels = channels,
+                groups = groups,
+                selectedGroupKey = groups.firstOrNull()?.key ?: "all",
+                selectedChannels = channels,
+                favoriteIds = repo.store.favorites,
+                hiddenGroups = repo.store.hiddenGroups,
+                rawGroups = channels.map { it.group }.distinct()
+            )
         }
     }
 
@@ -97,6 +109,27 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
     fun programAt(channel: Channel): Program? = repo.programAt(channel)
     fun nextProgram(channel: Channel): Program? =
         repo.programsFor(channel).firstOrNull { it.start > System.currentTimeMillis() }
+
+    fun toggleFavorite(id: String): Boolean {
+        val added = repo.toggleFavorite(id)
+        val s = _state.value
+        _state.value = s.copy(
+            favoriteIds = repo.store.favorites,
+            groups = repo.groups(s.channels)
+        )
+        return added
+    }
+
+    fun toggleGroupHidden(name: String) {
+        val hidden = repo.store.hiddenGroups.toMutableSet()
+        if (hidden.contains(name)) hidden.remove(name) else hidden.add(name)
+        repo.store.hiddenGroups = hidden
+        val s = _state.value
+        _state.value = s.copy(
+            hiddenGroups = hidden,
+            groups = repo.groups(s.channels)
+        )
+    }
 
     fun channelsForSelected(): List<Channel> {
         val s = _state.value

@@ -419,7 +419,7 @@ class Repo(context: Context) {
     }
 
     /** Racine du serveur de la playlist, pour compléter les affiches relatives. */
-    private fun imageBase(): String? = when (store.sourceMode) {
+    fun imageBase(): String? = when (store.sourceMode) {
         Store.MODE_XTREAM -> store.xtreamHost.trim().let {
             when {
                 it.isEmpty() -> null

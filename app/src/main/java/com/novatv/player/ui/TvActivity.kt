@@ -35,20 +35,16 @@ class TvActivity : ComponentActivity() {
             val state by vm.state.collectAsState()
             androidx.compose.runtime.LaunchedEffect(Unit) { vm.load() }
             val scope = rememberCoroutineScope()
-            val repo = (application as App).repo
             MaterialTheme {
                 Surface(color = TvColors.Bg) {
                     TvScreen(
                         state = state,
                         onGroupSelect = { vm.selectGroup(it) },
                         onChannelClick = { ch ->
-                            scope.launch {
-                                val url = repo.streamUrl(ch)
-                                val intent = Intent(this@TvActivity, PlayerActivity::class.java)
-                                intent.putExtra(PlayerActivity.EXTRA_URL, url)
-                                intent.putExtra(PlayerActivity.EXTRA_TITLE, ch.name)
-                                startActivity(intent)
-                            }
+                            val intent = Intent(this@TvActivity, PlayerActivity::class.java)
+                            intent.putExtra(PlayerActivity.EXTRA_CHANNEL_ID, ch.id)
+                            intent.putExtra(PlayerActivity.EXTRA_LIST_KEY, "all")
+                            startActivity(intent)
                         },
                         onNavigate = { key ->
                             when (key) {
@@ -62,11 +58,12 @@ class TvActivity : ComponentActivity() {
                         onHomeClick = { finish() },
                         onBack = { finish() },
                         isPipMode = isPip,
-                        programsFor = { ch -> vm.programsFor(ch) },
                         programAt = { ch -> vm.programAt(ch) },
                         nextProgram = { ch -> vm.nextProgram(ch) },
                         onEnterPip = { enterPip() },
-                        onPlayingChannelChange = { ch -> scope.launch { } }
+                        onPlayingChannelChange = { ch -> scope.launch { } },
+                        onToggleFavorite = { id -> vm.toggleFavorite(id) },
+                        onToggleGroup = { name -> vm.toggleGroupHidden(name) }
                     )
                 }
             }
