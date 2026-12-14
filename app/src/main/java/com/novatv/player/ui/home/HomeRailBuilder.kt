@@ -356,7 +356,12 @@ object HomeRailBuilder {
             val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
             !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc")
         }
-        val sport = hd.filter { isSportChannel(it) }
+        // Uniquement les chaînes sport demandées : sport français (Infosport,
+        // Canal+ Foot, RMC) et beIN en arabe. Les autres chaînes sport sont
+        // écartées.
+        val sport = hd.filter { ch ->
+            isSportChannel(ch) && (isWantedFrenchSportChannel(ch) || isArabicBein(ch))
+        }
         if (sport.isEmpty()) return emptyList()
         val seen = HashSet<String>()
         val out = ArrayList<Channel>(24)
@@ -370,9 +375,20 @@ object HomeRailBuilder {
                 }
             }
         }
-        take(sport.filter { isFrenchSportChannel(it) }, 15)
+        take(sport.filter { !isArabicBein(it) }, 15)
         take(sport.filter { isArabicBein(it) }, 10)
         return out
+    }
+
+    /** Chaîne sport française retenue pour le rail : Infosport, Canal+ Foot, RMC. */
+    private fun isWantedFrenchSportChannel(ch: Channel): Boolean {
+        val n = fold("${ch.group} ${ch.name}")
+        if (n.contains("infosport")) return true
+        if (n.contains("canal") && n.contains("foot")) return true
+        if (n.contains("rmc")) return true
+        // beIN en français (marqueur FR ou chaîne française).
+        if (n.contains("bein") && isFrenchChannel(ch)) return true
+        return false
     }
 
     /** Chaînes françaises en direct, avec repli sur les noms connus si aucun
