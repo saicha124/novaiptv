@@ -1363,10 +1363,45 @@ class Repo(context: Context) {
         }
     }
 
-    /** Catalogue en cache, déjà filtré, pour un premier rendu sans attendre le réseau. */
-    fun cachedVod(kind: String): List<VodItem> = visibleVod(tagSource(store.loadVod(kind)))
+    /**
+     * Catalogue en cache, déjà filtré, pour un premier rendu sans attendre le réseau.
+     *
+     * La liste est gardée en mémoire après la première lecture : relire et
+     * analyser le fichier JSON du catalogue à chaque ouverture de l'accueil
+     * coûtait plusieurs secondes sur un gros abonnement. L'entrée est validée
+     * par l'empreinte du fichier (taille et date), donc un nouveau catalogue
+     * la remplace tout seul.
+     */
+    fun cachedVod(kind: String): List<VodItem> {
+        val key = sourceSnapshot() + "|" + store.vodCacheStamp(kind)
+        synchronized(vodMemoryLock) { vodMemory[key]?.let { return it } }
+        val loaded = visibleVod(tagSource(store.loadVod(kind)))
+        // Un très gros catalogue n'est pas gardé : la mémoire de la box est limitée.
+        if (loaded.size <= VOD_MEMORY_MAX) {
+            synchronized(vodMemoryLock) {
+                if (vodMemory.size >= 2) vodMemory.clear()
+                vodMemory[key] = loaded
+            }
+        }
+        return loaded
+    }
+
+    /** Vrai si le catalogue de ce type est déjà en mémoire (aucune lecture disque). */
+    fun hasVodInMemory(kind: String): Boolean = synchronized(vodMemoryLock) {
+        vodMemory.containsKey(sourceSnapshot() + "|" + store.vodCacheStamp(kind))
+    }
+
+    /** Catalogue gardé en mémoire, par type (films, séries) et par empreinte. */
+    private val vodMemory = HashMap<String, List<VodItem>>()
+    private val vodMemoryLock = Any()
+
+    private companion object {
+        /** Au-delà, le catalogue n'est pas gardé en mémoire. */
+        const val VOD_MEMORY_MAX = 40_000
+    }
 
     /**
+     * Classement « Top 100 du moment »
      * Classement « Top 100 du moment » publié par AlloCiné pour ce type de
      * catalogue. Il est gardé six heures : l'accueil ne relance pas de requête
      * à chaque republication, et le rail survit à une coupure réseau.

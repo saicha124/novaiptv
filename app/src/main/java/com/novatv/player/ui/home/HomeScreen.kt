@@ -53,18 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.novatv.player.model.Channel
-import com.novatv.player.model.VodItem
-
-data class RailCard(
-    val title: String,
-    val subtitle: String = "",
-    val imageUrl: String? = null,
-    val vodItem: VodItem? = null,
-    val channel: Channel? = null
-)
-
-data class HomeRail(val title: String, val cards: List<RailCard>)
 
 data class HomeNavItem(val label: String, val icon: ImageVector, val key: String)
 

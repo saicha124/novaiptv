@@ -6,205 +6,135 @@ import androidx.lifecycle.viewModelScope
 import com.novatv.player.App
 import com.novatv.player.data.FrenchFilter
 import com.novatv.player.data.Repo
-import com.novatv.player.model.Channel
 import com.novatv.player.model.VodItem
-import com.novatv.player.util.ImageUrls
-import kotlinx.coroutines.delay
+import com.novatv.player.ui.home.HomeRailBuilder.Prepared
+import com.novatv.player.util.TimingLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import kotlin.math.abs
 
-data class HomeFeatured(val title: String, val plot: String, val poster: String? = null, val vodItem: VodItem? = null)
-
-data class HomeUiState(
-    val loading: Boolean = true,
-    val extendedReady: Boolean = false,
-    val featured: HomeFeatured? = null,
-    val rails: List<HomeRail> = emptyList()
-)
-
+/**
+ * Accueil Compose.
+ *
+ * Le chargement est découpé en trois publications pour que l'écran ne reste
+ * jamais vide : le direct d'abord, puis le bandeau et les rangées de catalogue,
+ * puis les genres. Tout le travail lourd (lecture du catalogue, index des
+ * titres) se fait hors du fil principal. Chaque étape écrit sa durée dans le
+ * journal du streaming.
+ */
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val repo: Repo by lazy { (app as App).repo }
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state
+    private var loadJob: Job? = null
 
-    // 15-min rotation tick
-    private var rotationSeed: Long = System.currentTimeMillis() / (15 * 60 * 1000L)
+    // Rotation des rangées « au hasard » : un tirage par quart d'heure.
+    private val rotationSeed: Long = System.currentTimeMillis() / (15 * 60 * 1000L)
 
     fun load() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val tAll = System.currentTimeMillis()
+            val tDirect = System.currentTimeMillis()
             _state.value = HomeUiState(loading = true)
-            // t=0 : live rails first
-            val liveRails = buildLiveRails()
-            _state.value = HomeUiState(loading = false, extendedReady = false, rails = liveRails)
 
-            // t=350ms : unlock VOD rails
-            delay(350)
-            _state.value = _state.value.copy(extendedReady = true, loading = true)
-
-            val (movies, series) = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val m = repo.cachedVod(VodItem.KIND_MOVIE)
-                val s = repo.cachedVod(VodItem.KIND_SERIES)
-                if (m.isEmpty() && s.isEmpty()) {
-                    repo.vodPreview(VodItem.KIND_MOVIE, 40) to repo.vodPreview(VodItem.KIND_SERIES, 40)
-                } else m to s
+            // 1. Direct : chaînes et reprises, sans lire le catalogue.
+            val liveInput = withContext(Dispatchers.IO) {
+                HomeInputs(
+                    channels = repo.visibleChannels(),
+                    recent = repo.store.vodRecent,
+                    plots = HashMap(repo.store.vodPlots),
+                    imageBase = repo.imageBase().orEmpty()
+                )
             }
-
-            val films = dedupVods(movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { movies })
-            val seriesFr = dedupSeries(series.filter { FrenchFilter.isFrench(it) }.ifEmpty { series })
-
-            val rails = ArrayList<HomeRail>()
-            rails.addAll(liveRails)
-
-            // Continue watching
-            val recents = repo.store.vodRecent
-                .filter { it.id in (movies + series).map { v -> v.id }.toSet() }
-                .filter { FrenchFilter.isFrench(it) }
-                .take(15)
-            if (recents.isNotEmpty()) {
-                rails.add(HomeRail("⏱️ Reprendre", recents.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
+            val liveRails = withContext(Dispatchers.Default) {
+                HomeRailBuilder.liveRails(liveInput)
             }
+            _state.value = HomeUiState(loading = true, rails = liveRails)
+            TimingLog.log(
+                "accueil: direct en ${System.currentTimeMillis() - tDirect} ms · " +
+                    "${liveInput.channels.size} chaînes · ${liveRails.size} rangées"
+            )
 
-            // Hero featured selection order
-            val newMovies = recentByYear(films).take(30)
-            val top15 = films.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(15)
-            val featuredItem = top15.firstOrNull { !it.poster.isNullOrBlank() }
-                ?: newMovies.firstOrNull { !it.poster.isNullOrBlank() }
-                ?: top15.firstOrNull()
-                ?: newMovies.firstOrNull()
-                ?: films.firstOrNull()
-            val featured = featuredItem?.let { HomeFeatured(it.name, repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, it) }
+            // 2. Catalogue : mémoire quand il est déjà chargé, sinon disque.
+            val tCatalog = System.currentTimeMillis()
+            val catalog = withContext(Dispatchers.IO) { readCatalog() }
+            TimingLog.log(
+                "accueil: catalogue en ${System.currentTimeMillis() - tCatalog} ms · " +
+                    "${catalog.movies.size} films · ${catalog.series.size} séries · " +
+                    if (catalog.fromMemory) "depuis la mémoire" else "lu sur le disque"
+            )
 
-            // Nouveautés
-            if (newMovies.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Films", newMovies.take(20).map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
-            }
-            val newSeries = recentByYear(seriesFr).take(30)
-            if (newSeries.isNotEmpty()) {
-                rails.add(HomeRail("🆕 Nouveautés Séries", newSeries.take(20).map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
-            }
+            val tIndex = System.currentTimeMillis()
+            val prepared = withContext(Dispatchers.Default) { buildPrepared(liveInput, catalog) }
+            TimingLog.log(
+                "accueil: index en ${System.currentTimeMillis() - tIndex} ms · " +
+                    "${prepared.films.size} films · ${prepared.series.size} séries"
+            )
 
-            // Top 100 by rating (local) - TMDB cross-match not ported
-            val topFilms = films.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
-            if (topFilms.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top film du moment", topFilms.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
+            val tCore = System.currentTimeMillis()
+            val core = withContext(Dispatchers.Default) {
+                HomeRailBuilder.core(prepared, rotationSeed)
             }
-            val topSeries = seriesFr.sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(20)
-            if (topSeries.isNotEmpty()) {
-                rails.add(HomeRail("🔥 Top séries du moment", topSeries.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
-            }
+            _state.value = HomeUiState(
+                loading = false,
+                extendedReady = true,
+                featured = core.featured,
+                rails = liveRails + core.rails
+            )
+            TimingLog.log(
+                "accueil: rangées en ${System.currentTimeMillis() - tCore} ms · ${core.rails.size} rangées"
+            )
 
-            // Random rails with 15-min rotation
-            val randomFilms = seededShuffle(films, rotationSeed).take(20)
-            if (randomFilms.isNotEmpty()) {
-                rails.add(HomeRail("🎲 20 films au hasard", randomFilms.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
+            // 3. Genres : derniers, sur le même index (aucune lecture disque).
+            val tGenres = System.currentTimeMillis()
+            val genres = withContext(Dispatchers.Default) {
+                HomeRailBuilder.genres(prepared, rotationSeed)
             }
-            // Genre rails
-            listOf("Action", "Comédie", "Thriller", "Animation", "Science", "Drame", "Horreur", "Romance").forEach { g ->
-                val picks = films.filter { (it.category ?: "").contains(g, ignoreCase = true) || it.name.contains(g, ignoreCase = true) }
-                val deduped = dedupVods(picks).take(20)
-                if (deduped.size >= 2) {
-                    val shuffled = seededShuffle(deduped, rotationSeed xor g.lowercase().hashCode().toLong()).take(20)
-                    rails.add(HomeRail(g, shuffled.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
-                }
+            if (genres.isNotEmpty()) {
+                _state.value = _state.value.copy(rails = liveRails + core.rails + genres)
             }
-
-            _state.value = HomeUiState(loading = false, extendedReady = true, featured = featured, rails = rails)
+            TimingLog.log(
+                "accueil: genres en ${System.currentTimeMillis() - tGenres} ms · ${genres.size} rangées"
+            )
+            TimingLog.log("accueil: total en ${System.currentTimeMillis() - tAll} ms")
         }
     }
 
-    private fun buildLiveRails(): List<HomeRail> {
-        val out = ArrayList<HomeRail>()
-        val channels = repo.visibleChannels()
-        val french = channels.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            n.contains("fr:") || n.contains("fr|") || n.contains("france") || n.contains("tnt") || n.contains("[fr]")
-        }.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc") && !n.contains("afrique")
-        }.distinctBy { normalizeChannel(it.name) }.take(25)
-        if (french.isNotEmpty()) {
-            out.add(HomeRail("📺 En ce moment à la TV", french.map { RailCard(it.name, subtitle = it.group, imageUrl = ImageUrls.absolute(it.logo, repo.imageBase()).takeIf { it.isNotBlank() }, channel = it) }))
+    private class Catalog(
+        val movies: List<VodItem>,
+        val series: List<VodItem>,
+        val fromMemory: Boolean
+    )
+
+    private suspend fun readCatalog(): Catalog {
+        val moviesInMemory = repo.hasVodInMemory(VodItem.KIND_MOVIE)
+        val seriesInMemory = repo.hasVodInMemory(VodItem.KIND_SERIES)
+        var movies = repo.cachedVod(VodItem.KIND_MOVIE)
+        var series = repo.cachedVod(VodItem.KIND_SERIES)
+        if (movies.isEmpty() && series.isEmpty()) {
+            movies = repo.vodPreview(VodItem.KIND_MOVIE, 40)
+            series = repo.vodPreview(VodItem.KIND_SERIES, 40)
+            return Catalog(movies, series, fromMemory = false)
         }
-        val sport = channels.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            n.contains("sport") || n.contains("bein") || n.contains("foot") || n.contains("rmc") || n.contains("eurosport") || n.contains("dazn")
-        }.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc")
-        }.distinctBy { normalizeChannel(it.name) }.take(20)
-        if (sport.isNotEmpty()) {
-            out.add(HomeRail("⚽ Chaînes Sport en direct", sport.map { RailCard(it.name, subtitle = it.group, imageUrl = ImageUrls.absolute(it.logo, repo.imageBase()).takeIf { it.isNotBlank() }, channel = it) }))
-        }
-        val recent = repo.store.vodRecent.take(15)
-        if (recent.isNotEmpty()) {
-            out.add(HomeRail("🕒 Chaînes récentes", recent.map { RailCard(it.name, subtitle = repo.store.vodPlot(it.id).ifBlank { it.year ?: it.category ?: "Description non disponible" }, imageUrl = ImageUrls.absolute(it.poster.orEmpty(), repo.imageBase()).takeIf { it.isNotBlank() }, vodItem = it) }))
-        }
-        return out
+        return Catalog(movies, series, fromMemory = moviesInMemory && seriesInMemory)
     }
 
-    private fun recentByYear(items: List<VodItem>): List<VodItem> {
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        return items.sortedWith(
-            compareByDescending<VodItem> { yearOf(it) == currentYear }
-                .thenByDescending { yearOf(it) }
+    private fun buildPrepared(input: HomeInputs, catalog: Catalog): Prepared {
+        val films = catalog.movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { catalog.movies }
+        val series = catalog.series.filter { FrenchFilter.isFrench(it) }.ifEmpty { catalog.series }
+        return HomeRailBuilder.prepare(
+            HomeInputs(
+                channels = emptyList(),
+                recent = emptyList(),
+                films = films,
+                series = series,
+                plots = input.plots,
+                imageBase = input.imageBase
+            )
         )
-    }
-
-    private fun yearOf(item: VodItem): Int {
-        val y = item.year ?: ""
-        return Regex("\\d{4}").find(y)?.value?.toIntOrNull() ?: 0
-    }
-
-    private fun dedupVods(items: List<VodItem>): List<VodItem> {
-        val groups = LinkedHashMap<String, MutableList<VodItem>>()
-        for (v in items) {
-            val key = normalizeVodName(v.name)
-            groups.getOrPut(key) { mutableListOf() }.add(v)
-        }
-        val out = ArrayList<VodItem>()
-        for ((_, group) in groups) {
-            if (group.size == 1) { out.add(group[0]); continue }
-            val best = group.maxByOrNull { qualityScore(it.name) } ?: group[0]
-            out.add(best)
-        }
-        return out
-    }
-
-    private fun dedupSeries(items: List<VodItem>): List<VodItem> = dedupVods(items)
-
-    private fun normalizeVodName(name: String): String {
-        var s = name.lowercase(Locale.ROOT)
-        s = s.replace(Regex("\\[fr\\]|\\(19\\d{2}\\)|\\(20\\d{2}\\)"), " ")
-        s = s.replace(Regex("4k|uhd|fhd|1080p|720p|hd|sd|hevc|h265|hdr|atmos|bluray|truefrench|multi|vf|vostfr"), " ")
-        s = s.replace(Regex("[^a-z0-9 ]"), " ")
-        s = s.replace(Regex("\\s+"), " ").trim()
-        return s
-    }
-
-    private fun normalizeChannel(name: String): String {
-        var s = name.lowercase(Locale.ROOT)
-        s = s.replace(Regex("\\[fr\\]|fr:|fr\\||tnt"), " ")
-        s = s.replace(Regex("4k|uhd|fhd|hd|hevc"), " ")
-        s = s.replace(Regex("[^a-z0-9 ]"), " ")
-        s = s.replace(Regex("\\s+"), " ").trim()
-        return s
-    }
-
-    private fun qualityScore(name: String): Int {
-        val n = name.lowercase(Locale.ROOT)
-        return when {
-            n.contains("720") || n.contains("hd") -> 5
-            n.contains("1080") || n.contains("fhd") -> 4
-            n.contains("4k") || n.contains("uhd") || n.contains("2160") -> 3
-            else -> 2
-        }
-    }
-
-    private fun seededShuffle(items: List<VodItem>, seed: Long): List<VodItem> {
-        return items.shuffled(java.util.Random(seed))
     }
 }

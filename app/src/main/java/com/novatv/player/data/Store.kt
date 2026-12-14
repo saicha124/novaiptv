@@ -1749,6 +1749,19 @@ class Store(context: Context) {
         return emptyList()
     }
 
+    /**
+     * Empreinte du fichier de catalogue : taille et date de dernière écriture.
+     * Elle change dès qu'un nouveau catalogue est enregistré. L'accueil peut
+     * donc garder le catalogue en mémoire sans risquer d'afficher l'ancien.
+     */
+    fun vodCacheStamp(kind: String): String {
+        val primary = File(dir, cacheFile("vod_$kind.json"))
+        val global = File(dir, "vod_$kind.json")
+        fun stamp(file: File) =
+            if (file.exists()) "${file.length()}|${file.lastModified()}" else "-"
+        return stamp(primary) + "/" + stamp(global)
+    }
+
     /** Cache d'une catégorie Stalker, pour ne pas re-télécharger les pages. */
     fun saveVodCategory(kind: String, genreId: String, list: List<VodItem>) =
         saveVodCategoryForPlaylist(kind, genreId, list, activePlaylistId)

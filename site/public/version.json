@@ -1,7 +1,7 @@
 {
-  "versionCode": 338,
-  "versionName": "2.13.240",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.240.apk",
-  "changelog": "2.13.240 : page d'accueil — vignettes et affiches visibles (adresses d'images complètes), menu défilant avec les 14 destinations de l'application, bandeau plus petit, bouton « Regarder » et description du film, sélection d'une chaîne qui lance bien le direct. Écran TV — dialogs favoris et bouquets réels, horaires EPG réels.",
+  "versionCode": 339,
+  "versionName": "2.13.241",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.241.apk",
+  "changelog": "2.13.241 : accueil plus rapide — le catalogue reste en mémoire après la première lecture, donc le gros fichier JSON n'est plus relu à chaque ouverture. Chaque étape de l'accueil écrit sa durée dans le journal : direct, catalogue (mémoire ou disque), index, rangées, genres, total. Mesure locale : ancien calcul des rangées 322 ms, nouveau 139 ms ; lecture et analyse du fichier de 3,2 Mo 49 ms, supprimées quand le catalogue est déjà en mémoire.",
   "minSdk": 21
 }
