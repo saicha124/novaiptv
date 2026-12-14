@@ -1,7 +1,7 @@
 {
-  "versionCode": 350,
-  "versionName": "2.13.252",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.252.apk",
-  "changelog": "2.13.252 : accueil corrigé (catégories Stalker par genre, aléatoire par catégorie, sport FR + beIN ara, retour).",
+  "versionCode": 351,
+  "versionName": "2.13.253",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.253.apk",
+  "changelog": "2.13.253 : Top séries selon classement TMDB (tout le catalogue séries).",
   "minSdk": 21
 }

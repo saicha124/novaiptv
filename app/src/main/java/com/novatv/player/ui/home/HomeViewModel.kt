@@ -376,10 +376,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val year = film.year.orEmpty().filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
                 year == 0 || year >= currentYear - 3
             }.ifEmpty { prepared.films }
-            val recentSeries = prepared.series.filter { film ->
-                val year = film.year.orEmpty().filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
-                year == 0 || year >= currentYear - 3
-            }.ifEmpty { prepared.series }
+            val recentSeries = prepared.series
             val films = if (movieChart.isEmpty()) emptyList()
             else Charts.ranked(recentFilms, movieChart, HomeRailBuilder.RAIL_CARDS)
             val series = if (seriesChart.isEmpty()) emptyList()
