@@ -378,7 +378,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val imdbSeries = withContext(Dispatchers.IO) {
             runCatching { repo.imdbMoviemeterCached(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
         }
-        val movieChart = (tmdbMovies + imdbMovies).distinct()
+        // Films : classement AlloCiné (français) en priorité, sinon TMDB + IMDb.
+        val allocineMovies = withContext(Dispatchers.IO) {
+            runCatching { repo.topChart(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        }
+        val movieChart = if (allocineMovies.isNotEmpty()) allocineMovies
+        else (tmdbMovies + imdbMovies).distinct()
         val seriesChart = (tmdbSeries + imdbSeries).distinct()
         if (movieChart.isEmpty() && seriesChart.isEmpty()) {
             TimingLog.log("accueil: classement du moment indisponible, classement local gardé")
