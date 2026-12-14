@@ -106,40 +106,54 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val selectedRandomSeriesGenre = MutableStateFlow(RANDOM_SERIES_CATEGORIES.first())
     private val _movieRandomTrigger = MutableStateFlow(0L)
     private val _seriesRandomTrigger = MutableStateFlow(0L)
+    private val _randomMoviePool = MutableStateFlow<List<VodItem>>(emptyList())
+    private val _randomSeriesPool = MutableStateFlow<List<VodItem>>(emptyList())
+
+    private data class RotInput2(
+        val genre: GenreSection,
+        val trigger: Long,
+        val tick: Long,
+        val prepared: HomeRailBuilder.Prepared?,
+        val pool: List<VodItem>
+    )
 
     val rotatingMovies: StateFlow<List<VodItem>> = combine(
-        selectedRandomMovieGenre, _movieRandomTrigger, rotationTickFlow, _preparedFlow
-    ) { genre, trigger, tick, prepared ->
-        RotInput(genre, trigger, tick, prepared)
+        selectedRandomMovieGenre, _movieRandomTrigger, rotationTickFlow, _preparedFlow, _randomMoviePool
+    ) { genre, trigger, tick, prepared, pool ->
+        RotInput2(genre, trigger, tick, prepared, pool)
     }.flatMapLatest { input ->
         val genre = input.genre
         val trigger = input.trigger
         val tick = input.tick
         val prepared = input.prepared
+        val pool = input.pool
         if (prepared == null) flowOf(emptyList())
         else flow {
-            val pool = if (genre.searchKeyword.isBlank()) prepared.films
+            val base = if (genre.searchKeyword.isBlank()) prepared.films
+            else if (pool.isNotEmpty()) pool
             else prepared.films.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
-            val deduped = dedupByTitle(pool).take(80)
+            val deduped = dedupByTitle(base).take(80)
             emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random(trigger xor tick)).take(20))
         }
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val rotatingSeries: StateFlow<List<VodItem>> = combine(
-        selectedRandomSeriesGenre, _seriesRandomTrigger, rotationTickFlow, _preparedFlow
-    ) { genre, trigger, tick, prepared ->
-        RotInput(genre, trigger, tick, prepared)
+        selectedRandomSeriesGenre, _seriesRandomTrigger, rotationTickFlow, _preparedFlow, _randomSeriesPool
+    ) { genre, trigger, tick, prepared, pool ->
+        RotInput2(genre, trigger, tick, prepared, pool)
     }.flatMapLatest { input ->
         val genre = input.genre
         val trigger = input.trigger
         val tick = input.tick
         val prepared = input.prepared
+        val pool = input.pool
         if (prepared == null) flowOf(emptyList())
         else flow {
-            val pool = if (genre.searchKeyword.isBlank()) prepared.series
+            val base = if (genre.searchKeyword.isBlank()) prepared.series
+            else if (pool.isNotEmpty()) pool
             else prepared.series.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
-            val deduped = dedupByTitle(pool).take(80)
+            val deduped = dedupByTitle(base).take(80)
             emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random((trigger xor tick) xor 0x5DEECE66DL)).take(20))
         }
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)
@@ -213,6 +227,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val prepared = withContext(Dispatchers.Default) { buildPrepared(liveInput, catalog) }
             preparedCache = prepared
             _preparedFlow.value = prepared
+            if (selectedRandomMovieGenre.value.searchKeyword.isNotBlank())
+                loadRandomMovieCategory(selectedRandomMovieGenre.value)
+            if (selectedRandomSeriesGenre.value.searchKeyword.isNotBlank())
+                loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
             TimingLog.log(
                 "accueil: index en ${System.currentTimeMillis() - tIndex} ms · " +
                     "${prepared.films.size} films · ${prepared.series.size} séries"
@@ -470,6 +488,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun selectRandomMovieGenre(genre: GenreSection) {
         selectedRandomMovieGenre.value = genre
         _movieRandomTrigger.value = System.nanoTime()
+        if (genre.searchKeyword.isNotBlank()) loadRandomMovieCategory(genre)
+        else _randomMoviePool.value = emptyList()
+    }
+
+    private fun loadRandomMovieCategory(genre: GenreSection) {
+        viewModelScope.launch {
+            val categories = withContext(Dispatchers.IO) {
+                runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+            }
+            val match = categories.firstOrNull { cat ->
+                val n = cat.name.lowercase(java.util.Locale.ROOT)
+                n.contains(genre.searchKeyword.lowercase(java.util.Locale.ROOT)) ||
+                    (genre.altKeyword.isNotBlank() &&
+                        n.contains(genre.altKeyword.lowercase(java.util.Locale.ROOT)))
+            }
+            if (match == null) {
+                _randomMoviePool.value = emptyList()
+                return@launch
+            }
+            val items = withContext(Dispatchers.IO) {
+                runCatching { repo.loadVodCategory(VodItem.KIND_MOVIE, match.id, match.name) }
+                    .getOrDefault(emptyList())
+            }
+            _randomMoviePool.value = items.filter { FrenchFilter.isFrench(it) }.ifEmpty { items }
+        }
     }
 
     fun triggerRandomMoviesRefresh() {
@@ -479,6 +522,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun selectRandomSeriesGenre(genre: GenreSection) {
         selectedRandomSeriesGenre.value = genre
         _seriesRandomTrigger.value = System.nanoTime()
+        if (genre.searchKeyword.isNotBlank()) loadRandomSeriesCategory(genre)
+        else _randomSeriesPool.value = emptyList()
+    }
+
+    private fun loadRandomSeriesCategory(genre: GenreSection) {
+        viewModelScope.launch {
+            val categories = withContext(Dispatchers.IO) {
+                runCatching { repo.vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+            }
+            val match = categories.firstOrNull { cat ->
+                val n = cat.name.lowercase(java.util.Locale.ROOT)
+                n.contains(genre.searchKeyword.lowercase(java.util.Locale.ROOT)) ||
+                    (genre.altKeyword.isNotBlank() &&
+                        n.contains(genre.altKeyword.lowercase(java.util.Locale.ROOT)))
+            }
+            if (match == null) {
+                _randomSeriesPool.value = emptyList()
+                return@launch
+            }
+            val items = withContext(Dispatchers.IO) {
+                runCatching { repo.loadVodCategory(VodItem.KIND_SERIES, match.id, match.name) }
+                    .getOrDefault(emptyList())
+            }
+            _randomSeriesPool.value = items.filter { FrenchFilter.isFrench(it) }.ifEmpty { items }
+        }
     }
 
     fun triggerRandomSeriesRefresh() {

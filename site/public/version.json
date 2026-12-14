@@ -1,7 +1,7 @@
 {
-  "versionCode": 349,
-  "versionName": "2.13.251",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.251.apk",
-  "changelog": "2.13.251 : accueil corrigé (cache et rafraîchissement, une catégorie du portail par genre, retour à l'accueil).",
+  "versionCode": 350,
+  "versionName": "2.13.252",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.252.apk",
+  "changelog": "2.13.252 : accueil corrigé (catégories Stalker par genre, aléatoire par catégorie, sport FR + beIN ara, retour).",
   "minSdk": 21
 }

@@ -372,7 +372,6 @@ object HomeRailBuilder {
         }
         take(sport.filter { isFrenchSportChannel(it) }, 15)
         take(sport.filter { isArabicBein(it) }, 10)
-        take(sport, 24)
         return out
     }
 
@@ -477,8 +476,7 @@ object HomeRailBuilder {
             rated.add(item to (item.rating?.replace(',', '.')?.toDoubleOrNull() ?: 0.0))
         }
         rated.sortWith(
-            compareByDescending<Pair<VodItem, Double>> { yearOf(it.first) >= currentYear }
-                .thenByDescending { it.second }
+            compareByDescending<Pair<VodItem, Double>> { it.second }
                 .thenByDescending { yearOf(it.first) }
         )
         return rated.map { it.first }.distinctBy { keyOf(it.name) }.take(limit)
