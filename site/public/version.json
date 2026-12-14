@@ -1,7 +1,7 @@
 {
-  "versionCode": 343,
-  "versionName": "2.13.245",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.245.apk",
-  "changelog": "2.13.245 : second nettoyage du code. Les fichiers DailyFrenchMovie et CacheManager, les fonctions et constantes sans appel (rails d'accueil, classements AlloCiné/IMDb, cache VOD de catégorie, diagnostics de lecture) et 36 imports inutiles sont supprimés. L'écran et le comportement ne changent pas.",
+  "versionCode": 344,
+  "versionName": "2.13.246",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.246.apk",
+  "changelog": "2.13.246 : corrections de l'accueil. « Mélanger » change de nouveau les 20 films et les 20 séries. Les lignes cochées dans « Personnaliser les lignes » s'affichent toutes, et la liste ne montre que les lignes qui existent. Le Top film et le Top séries prennent le classement TMDB et ne restent plus sur le classement local. Le menu de l'accueil est celui de l'écran TV : mêmes icônes, mêmes libellés, mêmes destinations. Le rail Sport montre les chaînes sport françaises puis beIN en arabe.",
   "minSdk": 21
 }

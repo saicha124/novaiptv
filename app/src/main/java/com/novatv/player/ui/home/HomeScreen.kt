@@ -20,21 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocalMovies
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,32 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-
-data class HomeNavItem(val label: String, val icon: ImageVector, val key: String)
-
-val HOME_NAV_ITEMS = listOf(
-    HomeNavItem("Accueil", Icons.Default.Home, "home"),
-    HomeNavItem("TV", Icons.Default.Tv, "tv"),
-    HomeNavItem("Guide", Icons.Default.DateRange, "guide"),
-    HomeNavItem("Films", Icons.Default.Movie, "movies"),
-    HomeNavItem("Séries", Icons.Default.LocalMovies, "series"),
-    HomeNavItem("Ma liste", Icons.Default.BookmarkBorder, "myList"),
-    HomeNavItem("Replay", Icons.Default.History, "replay"),
-    HomeNavItem("Mosaïque", Icons.Default.Dashboard, "multi"),
-    HomeNavItem("Enregistrements", Icons.Default.FiberManualRecord, "recordings"),
-    HomeNavItem("Téléchargements", Icons.Default.Download, "downloads"),
-    HomeNavItem("Sources IPTV", Icons.Default.PlaylistAdd, "sources"),
-    HomeNavItem("Recherche", Icons.Default.Search, "search"),
-    HomeNavItem("Découverte", Icons.Default.Explore, "discovery"),
-    HomeNavItem("Paramètres", Icons.Default.Settings, "settings")
-)
+import com.novatv.player.ui.tv.SIDEBAR_ITEMS
 
 /** Accueil : menu à gauche, bandeau « À l'affiche », puis les rangées. */
 @Composable
@@ -87,12 +53,10 @@ fun HomeScreen(
     onRailHidden: (String, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit = {}
 ) {
-    // Lignes proposées dans « Personnaliser » : la liste fixe, plus les lignes
-    // déjà construites qui ne seraient pas dans cette liste.
-    val choices = HomeRailBuilder.RAIL_CHOICES +
-        state.rails.map { it.id to it.title }.filter { pair ->
-            HomeRailBuilder.RAIL_CHOICES.none { it.first == pair.first }
-        }
+    // Lignes proposées dans « Personnaliser » : seulement celles qui existent
+    // vraiment. Une ligne cochée est donc toujours affichée, et une ligne
+    // cochée ne peut pas rester invisible.
+    val choices = state.rails.filter { it.cards.isNotEmpty() }.map { it.id to it.title }
     var showPicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showPicker.value) {
         AlertDialog(
@@ -205,7 +169,7 @@ private fun HomeSidebar(onNavigate: (String) -> Unit) {
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.padding(bottom = 10.dp)
         )
-        HOME_NAV_ITEMS.forEach { item ->
+        SIDEBAR_ITEMS.forEach { item ->
             val selected = item.key == "home"
             Column(
                 modifier = Modifier

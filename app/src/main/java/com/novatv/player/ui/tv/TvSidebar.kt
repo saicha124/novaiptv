@@ -1,5 +1,7 @@
 package com.novatv.player.ui.tv
 
+import android.app.Activity
+import android.content.Intent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -55,6 +57,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.novatv.player.model.VodItem
+import com.novatv.player.ui.GuideActivity
+import com.novatv.player.ui.MainActivity
+import com.novatv.player.ui.MultiScreenActivity
+import com.novatv.player.ui.PlaylistsActivity
+import com.novatv.player.ui.PreferencesActivity
+import com.novatv.player.ui.ProfileActivity
+import com.novatv.player.ui.RecordingsActivity
+import com.novatv.player.ui.SearchActivity
+import com.novatv.player.ui.VodActivity
 
 data class SidebarItem(val label: String, val icon: ImageVector, val key: String)
 
@@ -80,6 +92,45 @@ val SIDEBAR_ITEMS = listOf(
     SidebarItem("Aide", Icons.Default.HelpOutline, "help"),
     SidebarItem("Ambiance", Icons.Default.Spa, "ambiance")
 )
+
+/**
+ * Ouvre l'écran d'une entrée du menu principal.
+ *
+ * Le même code sert à l'accueil et à l'écran TV : une entrée a donc partout
+ * la même icône, le même libellé et la même fonction. Renvoie false quand
+ * l'entrée n'ouvre rien de nouveau (« Accueil », déjà affiché).
+ */
+fun openSidebarDestination(activity: Activity, key: String): Boolean {
+    val intent: Intent = when (key) {
+        "home" -> return false
+        // Ces entrées restent sur l'écran TV, qui montre bouquets, catégories
+        // et programmes du moment.
+        "tv", "bouquet", "now", "evening", "history" ->
+            Intent(activity, MainActivity::class.java)
+        "movies" -> Intent(activity, VodActivity::class.java)
+            .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+        "series" -> Intent(activity, VodActivity::class.java)
+            .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_SERIES)
+        "favorites" -> Intent(activity, VodActivity::class.java)
+            .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+            .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_FAVORITES)
+        "mylist" -> Intent(activity, VodActivity::class.java)
+            .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+            .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_MYLIST)
+        "downloads" -> Intent(activity, VodActivity::class.java)
+            .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
+            .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_DOWNLOADS)
+        "mosaic" -> Intent(activity, MultiScreenActivity::class.java)
+        "guide" -> Intent(activity, GuideActivity::class.java)
+        "search" -> Intent(activity, SearchActivity::class.java)
+        "accounts" -> Intent(activity, ProfileActivity::class.java)
+        "sources" -> Intent(activity, PlaylistsActivity::class.java)
+        "recordings" -> Intent(activity, RecordingsActivity::class.java)
+        else -> Intent(activity, PreferencesActivity::class.java)
+    }
+    activity.startActivity(intent)
+    return true
+}
 
 @Composable
 fun SidebarColumn(

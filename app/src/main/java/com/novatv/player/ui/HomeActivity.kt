@@ -9,10 +9,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.novatv.player.model.VodItem
 import com.novatv.player.ui.home.HomeColors
 import com.novatv.player.ui.home.HomeScreen
 import com.novatv.player.ui.home.HomeViewModel
+import com.novatv.player.ui.tv.openSidebarDestination
 
 /**
  * Page d'accueil : c'est le premier écran après le choix du profil. Elle
@@ -30,34 +30,9 @@ class HomeActivity : ComponentActivity() {
                 Surface(color = HomeColors.Bg) {
                     HomeScreen(
                         state = state,
-                        onNavigate = { key ->
-                            when (key) {
-                                "home" -> { /* déjà ici */ }
-                                "tv" -> startActivity(Intent(this, MainActivity::class.java))
-                                "guide" -> startActivity(Intent(this, GuideActivity::class.java))
-                                "movies" -> startActivity(
-                                    Intent(this, VodActivity::class.java)
-                                        .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
-                                )
-                                "series" -> startActivity(
-                                    Intent(this, VodActivity::class.java)
-                                        .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_SERIES)
-                                )
-                                "myList" -> startActivity(
-                                    Intent(this, VodActivity::class.java)
-                                        .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
-                                        .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_MYLIST)
-                                )
-                                "replay" -> startActivity(Intent(this, ReplayActivity::class.java))
-                                "multi" -> startActivity(Intent(this, MultiScreenActivity::class.java))
-                                "recordings" -> startActivity(Intent(this, RecordingsActivity::class.java))
-                                "downloads" -> startActivity(Intent(this, MainActivity::class.java))
-                                "sources" -> startActivity(Intent(this, PlaylistsActivity::class.java))
-                                "search" -> startActivity(Intent(this, SearchActivity::class.java))
-                                "discovery" -> startActivity(Intent(this, DiscoveryActivity::class.java))
-                                "settings" -> startActivity(Intent(this, PreferencesActivity::class.java))
-                            }
-                        },
+                        // Même menu que l'écran TV : mêmes icônes, mêmes
+                        // libellés et mêmes destinations.
+                        onNavigate = { key -> openSidebarDestination(this, key) },
                         onCardClick = { card ->
                             card.vodItem?.let { item ->
                                 val intent = Intent(this, VodDetailActivity::class.java)

@@ -19,10 +19,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.novatv.player.App
-import com.novatv.player.model.VodItem
 import com.novatv.player.ui.tv.TvColors
 import com.novatv.player.ui.tv.TvScreen
 import com.novatv.player.ui.tv.TvViewModel
+import com.novatv.player.ui.tv.openSidebarDestination
 import kotlinx.coroutines.launch
 
 class TvActivity : ComponentActivity() {
@@ -47,13 +47,8 @@ class TvActivity : ComponentActivity() {
                             startActivity(intent)
                         },
                         onNavigate = { key ->
-                            when (key) {
-                                "home" -> finish()
-                                "movies" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE))
-                                "series" -> startActivity(Intent(this, VodActivity::class.java).putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_SERIES))
-                                "downloads" -> startActivity(Intent(this, MainActivity::class.java))
-                                "settings" -> startActivity(Intent(this, PreferencesActivity::class.java))
-                            }
+                            if (key == "home") finish()
+                            else openSidebarDestination(this, key)
                         },
                         onHomeClick = { finish() },
                         onBack = { finish() },

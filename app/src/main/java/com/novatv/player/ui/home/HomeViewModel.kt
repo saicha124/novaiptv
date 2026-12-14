@@ -180,7 +180,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 else -> rail
             }
         }
-        if (loadJob?.isActive == false) return
         _state.value = _state.value.copy(rails = rails, hidden = hidden)
         TimingLog.log(
             "accueil: classement du moment en ${System.currentTimeMillis() - t0} ms · " +
@@ -252,7 +251,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val genres = withContext(Dispatchers.Default) {
                 HomeRailBuilder.genres(prepared, seed)
             }
-            if (loadJob?.isActive == false) return@launch
             _state.value = _state.value.copy(
                 featured = core.featured ?: _state.value.featured,
                 rails = liveCache + core.rails + genres

@@ -143,20 +143,13 @@ object HomeRailBuilder {
                 )
             )
         }
-        val sport = channels.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            n.contains("sport") || n.contains("bein") || n.contains("foot") ||
-                n.contains("rmc") || n.contains("eurosport") || n.contains("dazn")
-        }.filter { ch ->
-            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
-            !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc")
-        }.distinctBy { normalizeChannel(it.name) }.take(20)
+        val sport = sportChannels(channels)
         if (sport.isNotEmpty()) {
             out.add(
                 HomeRail(
                     id = "sport",
                     title = "⚽ Chaînes Sport en direct",
-                    subtitle = "Le sport en direct, en HD",
+                    subtitle = "Sport français et beIN en arabe, en direct",
                     cards = sport.map {
                         RailCard(
                             it.name,
@@ -293,6 +286,82 @@ object HomeRailBuilder {
             )
         }
         return HomeCore(featured, rails)
+    }
+
+    /** Mots qui désignent une chaîne de sport. */
+    private val SPORT_WORDS = listOf(
+        "sport", "bein", "rmc", "eurosport", "dazn", "equipe", "foot",
+        "ligue 1", "nba", "ufc", "formule 1"
+    )
+
+    /** Marques sport françaises, souvent sans mention de pays dans le nom. */
+    private val FRENCH_SPORT_BRANDS = listOf(
+        "rmc sport", "rmc", "equipe", "canal+ sport", "canal sport", "eurosport",
+        "dazn", "multisports", "foot+", "telefoot"
+    )
+
+    /** Lettres arabes : une chaîne qui en porte est une chaîne arabe. */
+    private val arabicLetters = Regex("[\u0600-\u06FF]")
+
+    private fun isSportChannel(ch: Channel): Boolean {
+        val n = fold("${ch.group} ${ch.name}")
+        return SPORT_WORDS.any { n.contains(fold(it)) }
+    }
+
+    /** Chaîne française : le portail met souvent le pays dans le groupe. */
+    private fun isFrenchChannel(ch: Channel): Boolean {
+        val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
+        return n.contains("fr:") || n.contains("fr|") || n.contains("[fr]") ||
+            n.contains(" fr ") || n.endsWith(" fr") || n.contains("france") ||
+            n.contains("francais") || n.contains("français") || n.contains("tnt")
+    }
+
+    private fun isFrenchSportChannel(ch: Channel): Boolean {
+        if (isFrenchChannel(ch)) return true
+        val n = fold("${ch.group} ${ch.name}")
+        return FRENCH_SPORT_BRANDS.any { n.contains(fold(it)) }
+    }
+
+    /** beIN en arabe : beIN Sports plus un marqueur arabe (ou des lettres arabes). */
+    private fun isArabicBein(ch: Channel): Boolean {
+        val raw = "${ch.group} ${ch.name}"
+        val n = raw.lowercase(Locale.ROOT)
+        if (!n.contains("bein")) return false
+        if (arabicLetters.containsMatchIn(raw)) return true
+        return n.contains(" ar ") || n.contains("ar:") || n.contains("ar|") ||
+            n.contains("[ar]") || n.endsWith(" ar") || n.contains("arabe") ||
+            n.contains("arabic") || n.contains("mena") || n.contains("arab")
+    }
+
+    /**
+     * Chaînes du rail sport : d'abord les chaînes sport françaises, puis beIN
+     * en arabe, puis le reste du sport. Un même nom n'apparaît qu'une fois et
+     * les versions 4K, UHD et HEVC sont écartées.
+     */
+    fun sportChannels(channels: List<Channel>): List<Channel> {
+        if (channels.isEmpty()) return channels
+        val hd = channels.filter { ch ->
+            val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
+            !n.contains("4k") && !n.contains("uhd") && !n.contains("hevc")
+        }
+        val sport = hd.filter { isSportChannel(it) }
+        if (sport.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<Channel>(24)
+        fun take(list: List<Channel>, max: Int) {
+            var added = 0
+            for (ch in list) {
+                if (out.size >= 24 || added >= max) return
+                if (seen.add(normalizeChannel(ch.name))) {
+                    out.add(ch)
+                    added++
+                }
+            }
+        }
+        take(sport.filter { isFrenchSportChannel(it) }, 15)
+        take(sport.filter { isArabicBein(it) }, 10)
+        take(sport, 24)
+        return out
     }
 
     /** Rangées de genre, calculées sur l'index déjà préparé. */

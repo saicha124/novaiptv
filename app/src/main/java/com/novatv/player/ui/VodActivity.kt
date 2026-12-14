@@ -61,7 +61,8 @@ class VodActivity : AppCompatActivity() {
         const val CATEGORY_MYLIST = "ml"
 
         /** Catégorie synthétique des films ou séries mis en favori. */
-        private const val FAVORITES = "fav"
+        const val CATEGORY_FAVORITES = "fav"
+        private const val FAVORITES = CATEGORY_FAVORITES
         /** Catégorie synthétique des titres téléchargés hors-ligne. */
         private const val DOWNLOADS = CATEGORY_DOWNLOADS
         /** Catégorie synthétique des titres ajoutés à « Ma liste ». */
