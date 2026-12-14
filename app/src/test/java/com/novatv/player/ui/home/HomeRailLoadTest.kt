@@ -4,7 +4,6 @@ import com.novatv.player.model.VodItem
 import com.novatv.player.util.ImageUrls
 import org.junit.Test
 import java.util.Locale
-import kotlin.math.min
 
 /**
  * Mesure le temps de construction des rangées de l'accueil sur un catalogue

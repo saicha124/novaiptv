@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
-import com.novatv.player.data.Repo
 import com.novatv.player.discovery.DiscoveryCache
 import com.novatv.player.discovery.DiscoveryConfig
 import com.novatv.player.discovery.DiscoveryRepository

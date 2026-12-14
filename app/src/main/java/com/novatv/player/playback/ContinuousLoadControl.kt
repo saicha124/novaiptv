@@ -137,10 +137,6 @@ class ContinuousLoadControl private constructor(
         return bufferedDurationUs
     }
 
-    /** Tampon utile en millisecondes, pour l'affichage. */
-    fun effectiveBufferedMs(bufferedDurationUs: Long): Long =
-        effectiveBufferedUs(bufferedDurationUs) / 1000L
-
     override fun shouldContinueLoading(
         playbackPositionUs: Long,
         bufferedDurationUs: Long,

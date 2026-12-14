@@ -60,19 +60,6 @@ class SettingsActivity : AppCompatActivity() {
         Toast.makeText(this, "Playlist locale sélectionnée", Toast.LENGTH_SHORT).show()
     }
 
-    private val pickEpg = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        }
-        binding.epgUrl.setText(uri.toString())
-        binding.xtreamEpgUrl.setText(uri.toString())
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

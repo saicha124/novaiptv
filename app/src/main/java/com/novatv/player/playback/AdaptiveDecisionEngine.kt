@@ -40,13 +40,4 @@ class AdaptiveDecisionEngine(private val config: RecoveryConfig) {
 
     fun resetHysteresis() { lastQualityChangeMs = 0L }
 
-    fun bufferTarget(mediaType: MediaType): Int =
-        if (mediaType == MediaType.LIVE) config.liveMaxBufferSec else config.vodMaxBufferSec
-
-    fun startupBuffer(mediaType: MediaType, rebuffer: Boolean): Int =
-        if (mediaType == MediaType.LIVE) {
-            if (rebuffer) config.liveRebufferStartupSec else config.liveStartupBufferSec
-        } else {
-            if (rebuffer) config.vodRebufferStartupSec else config.vodStartupBufferSec
-        }
 }

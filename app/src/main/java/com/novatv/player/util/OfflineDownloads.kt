@@ -3,12 +3,10 @@ package com.novatv.player.util
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
-import androidx.core.app.NotificationCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -19,12 +17,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadHelper
 import androidx.media3.exoplayer.offline.DownloadManager
-import androidx.media3.exoplayer.offline.DownloadNotificationHelper
-import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import com.novatv.player.App
-import com.novatv.player.R
-import com.novatv.player.data.Store
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.novatv.player.model.VodEpisode
@@ -262,12 +256,6 @@ object OfflineDownloads {
     private fun seriesPrefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(SERIES_MAP_PREF, Context.MODE_PRIVATE)
 
-    /** Mémorise l'association épisode → série pour la progression et la lecture. */
-    fun recordSeries(context: Context, seriesId: String, episodeId: String) {
-        if (seriesId.isBlank() || episodeId.isBlank()) return
-        seriesPrefs(context).edit().putString(episodeId, seriesId).apply()
-    }
-
     /** Série parente d'un épisode téléchargé (ou vide). */
     fun seriesOf(context: Context, episodeId: String): String =
         seriesPrefs(context).getString(episodeId, "").orEmpty()
@@ -319,10 +307,6 @@ object OfflineDownloads {
             getDownload(context, item.id) ?: findDownload(context, item.id)
         }
     }
-
-    /** Ensemble des ids de séries ayant au moins un téléchargement. */
-    fun seriesDownloadIds(context: Context): Set<String> =
-        allDownloads(context).mapNotNullTo(HashSet()) { seriesOf(context, it.request.id).takeIf { s -> s.isNotBlank() } }
 
     // ---------------------------------------------------------------- titres téléchargés persistés
 

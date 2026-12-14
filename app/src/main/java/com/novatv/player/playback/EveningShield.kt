@@ -104,13 +104,6 @@ class EveningShield {
         return wanted
     }
 
-    /** Retour à la vitesse normale (fin de lecture, sortie du mode soirée). */
-    fun restore(): Float {
-        active = false
-        speed = NORMAL_SPEED
-        return NORMAL_SPEED
-    }
-
     /** Libellé court pour l'interface (« Éco 0.90x »). */
     fun label(): String = if (active && speed < 0.999f) "Éco %.2fx".format(speed) else ""
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -193,11 +192,4 @@ fun TvScreen(
             }
         )
     }
-}
-
-private fun filterChannels(state: TvUiState): List<Channel> = when {
-    state.selectedGroupKey == "all" -> state.channels
-    state.selectedGroupKey.startsWith("g:") -> state.channels.filter { it.group == state.selectedGroupKey.removePrefix("g:") }
-    state.selectedGroupKey == "fav" -> state.channels.filter { /* favorites resolved by caller */ true }
-    else -> state.channels
 }

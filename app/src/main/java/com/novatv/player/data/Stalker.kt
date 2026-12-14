@@ -499,18 +499,6 @@ object Stalker {
         return out.values.sortedBy { it.name.lowercase(Locale.ROOT) }
     }
 
-    /** Nombre d'éléments annoncé par le portail pour une catégorie (`total_items`). */
-    fun vodCategoryTotal(
-        http: OkHttpClient,
-        session: Session,
-        kind: String,
-        genreId: String
-    ): Int {
-        val type = vodType(kind)
-        return orderedPage(http, session, type, genreId, 1, "added")
-            ?.num("total_items")?.toInt() ?: 0
-    }
-
     /** Nombre d'éléments annoncé par le portail pour chaque catégorie (`total_items`). */
     fun vodCategoryCounts(
         http: OkHttpClient,

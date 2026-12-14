@@ -1,6 +1,5 @@
 package com.novatv.player.ui
 
-import android.app.ActivityManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction

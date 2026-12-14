@@ -11,6 +11,4 @@ class LiveController(private val config: RecoveryConfig) {
     val rebufferStartupSec: Int get() = config.liveRebufferStartupSec
     val evalIntervalMs: Long get() = config.evalIntervalMs
 
-    val disablePreloading: Boolean = true
-    val cacheLiveStream: Boolean = false
 }

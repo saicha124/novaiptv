@@ -317,13 +317,6 @@ object HomeRailBuilder {
         return out
     }
 
-    /** Films d'un genre (pour un test ou un diagnostic). */
-    fun genrePool(prepared: Prepared, genre: String): List<VodItem> {
-        val target = GENRES.firstOrNull { it.id == genre || it.label == genre }
-            ?: Genre(genre, genre, listOf(genre))
-        return prepared.films.filter { matchesGenre(it, target) }
-    }
-
     /** Classement local de secours : d'abord les titres récents, puis la note. */
     fun topRecent(items: List<VodItem>, limit: Int): List<VodItem> {
         if (items.isEmpty()) return items

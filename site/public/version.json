@@ -1,7 +1,7 @@
 {
-  "versionCode": 342,
-  "versionName": "2.13.244",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.244.apk",
-  "changelog": "2.13.244 : code allégé. L'ancien accueil XML de MainActivity (panneau, rangées, adaptateur, choix des lignes) est supprimé, avec ses constantes, ses fonctions et ses imports devenus inutiles. L'écran affiché et son comportement ne changent pas.",
+  "versionCode": 343,
+  "versionName": "2.13.245",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.245.apk",
+  "changelog": "2.13.245 : second nettoyage du code. Les fichiers DailyFrenchMovie et CacheManager, les fonctions et constantes sans appel (rails d'accueil, classements AlloCiné/IMDb, cache VOD de catégorie, diagnostics de lecture) et 36 imports inutiles sont supprimés. L'écran et le comportement ne changent pas.",
   "minSdk": 21
 }

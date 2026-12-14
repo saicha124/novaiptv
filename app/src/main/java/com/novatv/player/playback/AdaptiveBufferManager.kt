@@ -2,9 +2,7 @@ package com.novatv.player.playback
 
 import java.util.Calendar
 import kotlin.math.exp
-import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /**
  * Mesure du débit réel et décisions de tampon (guide §5).
@@ -93,20 +91,9 @@ class AdaptiveBufferManager {
         }
     }
 
-    /** Vitesse lissée, en Mo/s (octets par seconde). */
-    fun downloadBytesPerSecond(): Double = smoothedDownloadSpeedBps
-
     fun downloadMbps(): Double = smoothedDownloadSpeedBps * 8.0 / 1_000_000.0
 
     fun videoMbps(): Double = effectiveVideoBitrateBps * 8.0 / 1_000_000.0
-
-    /** Score de stabilité de 0,1 (dents de scie) à 1,0 (débit régulier). */
-    fun stabilityScore(): Double {
-        val speed = smoothedDownloadSpeedBps
-        if (speed <= 1.0) return 0.1
-        val sigma = sqrt(speedVarianceBps)
-        return (1.0 - sigma / speed).coerceIn(0.1, 1.0)
-    }
 
     /** Débit vidéo estimé : taille du fichier divisée par la durée. */
     fun updateBitrateFromLength(totalBytes: Long, durationSec: Double) {
@@ -151,60 +138,6 @@ class AdaptiveBufferManager {
         if (smoothedDownloadSpeedBps <= 0.0) return true
         return ratio() < 0.95
     }
-
-    /** Vrai quand le réseau ne couvre pas 85 % du flux (seuil du guide). */
-    fun isCriticalDeficit(): Boolean = ratio() < 0.85
-
-    /**
-     * Calibration basse : si le tampon grandit malgré un débit mesuré inférieur
-     * à l'estimation, c'est que le flux demande moins. On abaisse l'estimation,
-     * jamais au-dessous de 800 kbit/s. On ne l'abaisse jamais quand le tampon
-     * diminue (sinon on croit à tort que le flux est léger).
-     */
-    fun calibrateFromBuffer(bufferGrowing: Boolean) {
-        if (!bufferGrowing) return
-        val video = effectiveVideoBitrateBps
-        if (video <= 800_000.0) return
-        val speed = smoothedDownloadSpeedBps
-        if (speed <= 0.0 || speed >= video) return
-        effectiveVideoBitrateBps = max(800_000.0, speed * 1.10)
-    }
-
-    /** Tampon « sain » visé en VOD selon le ratio de débit (guide §5.3). */
-    fun healthyBufferSec(isLive: Boolean): Double {
-        if (isLive) return 25.0
-        // Non calibré : on reste sur la cible normale.
-        if (effectiveVideoBitrateBps <= 0.0) return 40.0
-        val r = ratio()
-        return when {
-            r < 0.50 -> 100.0
-            r < 0.70 -> 80.0
-            r < 0.95 -> 60.0
-            else -> 40.0
-        }
-    }
-
-    /**
-     * Secondes avant la fin du tampon, en tenant compte de la vitesse de
-     * lecture. Quand le débit est suffisant, l'infini n'a pas de sens ici :
-     * on renvoie une valeur très grande bornée.
-     */
-    fun timeToStarvationSec(bufferedSec: Double, playbackSpeed: Float): Double {
-        if (bufferedSec <= 0.0) return 0.0
-        val need = effectiveVideoBitrateBps * playbackSpeed
-        val speed = smoothedDownloadSpeedBps
-        if (need <= 0.0) return Double.MAX_VALUE
-        if (speed >= need) {
-            // Le tampon grandit : pas de coupure prévisible.
-            val gain = speed - need
-            return bufferedSec * gain / gain.coerceAtLeast(1.0) * 10.0
-        }
-        return bufferedSec * need / (need - speed)
-    }
-
-    /** Silence réseau depuis le dernier octet reçu. */
-    fun silenceMs(nowMs: Long = System.currentTimeMillis()): Long =
-        if (lastByteAtMs <= 0L) 0L else max(0L, nowMs - lastByteAtMs)
 
     /**
      * Heures chargées : 18 h - 23 h 59, la plage où les fournisseurs d'accès

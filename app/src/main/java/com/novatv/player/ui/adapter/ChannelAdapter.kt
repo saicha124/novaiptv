@@ -133,8 +133,6 @@ class ChannelAdapter(
         }
     }
 
-    fun rowCount(): Int = items.size
-
     override fun getItemCount(): Int = items.size
 
     override fun getItemViewType(position: Int): Int = if (grid) TYPE_GRID else TYPE_ROW

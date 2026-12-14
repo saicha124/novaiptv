@@ -111,9 +111,6 @@ object PopcornProxy {
         return (cachedAheadBytes() * 8.0 / bitrate).toInt().coerceAtLeast(0)
     }
 
-    /** Taille du fichier distant, 0 si le serveur ne l'a pas annoncée. */
-    fun knownTotalBytes(): Long = totalBytes
-
     /**
      * Vrai si le cache ne peut plus nourrir la lecture : le serveur ne donne
      * plus d'octets depuis quelques secondes, ou il répond une erreur, et la

@@ -19,8 +19,6 @@ object SpeedProbe {
     }
 
     private const val SAMPLE_BYTES = 512 * 1024
-    private const val MAX_SAMPLE_MS = 2_500L
-
     /**
      * Mesure le débit sur [url]. Renvoie 0 si le flux refuse la requête ou ne
      * répond pas dans le budget (on garde alors la qualité automatique).

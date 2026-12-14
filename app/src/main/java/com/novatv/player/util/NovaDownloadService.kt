@@ -1,8 +1,6 @@
 package com.novatv.player.util
 
 import android.app.Notification
-import android.content.Context
-import androidx.core.app.NotificationCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper

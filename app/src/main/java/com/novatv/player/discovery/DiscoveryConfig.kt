@@ -1,7 +1,6 @@
 package com.novatv.player.discovery
 
 import android.content.Context
-import android.content.SharedPreferences
 
 /**
  * Résolution de la clé API TMDB : priorité aux préférences utilisateur
@@ -18,11 +17,6 @@ object DiscoveryConfig {
         val fromPrefs = prefs.getString(KEY_TMDB, "").orEmpty().trim()
         if (fromPrefs.isNotBlank()) return fromPrefs
         return runCatching { com.novatv.player.BuildConfig.TMDB_API_KEY }.getOrNull().orEmpty().trim()
-    }
-
-    fun setApiKey(context: Context, key: String) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_TMDB, key.trim()).apply()
     }
 
     fun traktClientId(context: Context): String {

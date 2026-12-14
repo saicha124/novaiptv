@@ -13,7 +13,6 @@ import com.novatv.player.App
 import com.novatv.player.R
 import com.novatv.player.data.Repo
 import com.novatv.player.databinding.ActivitySearchBinding
-import com.novatv.player.model.Channel
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow

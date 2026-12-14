@@ -19,7 +19,6 @@ class DiscoveryRepository(
 
     companion object {
         const val TTL_RANKINGS_MS = 8 * 60 * 60 * 1000L
-        const val TTL_METADATA_MS = 24 * 60 * 60 * 1000L
         private const val KEY_MOVIES = "discovery_movies"
         private const val KEY_SERIES = "discovery_series"
         private val MAP_TYPE = object : TypeToken<Map<String, List<DiscoveryMedia>>>() {}.type
@@ -28,8 +27,6 @@ class DiscoveryRepository(
     private val tmdb = TmdbClient(tmdbKey)
     private val trakt = TraktClient(traktKey)
     private val tvmaze = TVmazeClient()
-
-    fun hasAnySource(): Boolean = tmdb.hasKey() || trakt.hasKey() || true // TVmaze sans clé
 
     fun fetchMovies(force: Boolean = false): Map<String, List<DiscoveryMedia>> {
         if (!force) {

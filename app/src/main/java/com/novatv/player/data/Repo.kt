@@ -891,15 +891,6 @@ class Repo(context: Context) {
         return pruned
     }
 
-    /** Part des chaînes dont le guide fournit au moins un programme (0.0 à 1.0). */
-    fun epgCoverage(): Double {
-        val list = visibleChannels().ifEmpty { channels }
-        if (list.isEmpty() || epg.isEmpty()) return 0.0
-        val sample = list.take(300)
-        val covered = sample.count { programsFor(it).isNotEmpty() }
-        return covered.toDouble() / sample.size
-    }
-
     /**
      * true dès qu'une chaîne visible n'a aucun programme : un guide public
      * complète alors les trous. Un EPG fournisseur qui marche en partie n'est
@@ -1420,23 +1411,6 @@ class Repo(context: Context) {
         }
 
     /**
-     * Nouveautés VOD les plus populaires sur AlloCiné (films récents), gardées
-     * six heures comme les autres classements.
-     */
-    suspend fun allocineVodNewTop(force: Boolean = false): List<String> =
-        withContext(Dispatchers.IO) {
-            val cached = store.readTopChart("vodnewtop")
-            if (!force && cached.isNotEmpty() &&
-                System.currentTimeMillis() - store.topChartAt("vodnewtop") < Charts.TTL_MS
-            ) {
-                return@withContext cached
-            }
-            val fetched = runCatching { Charts.fetchVodNewTop(http) }.getOrDefault(emptyList())
-            if (fetched.isNotEmpty()) store.writeTopChart("vodnewtop", fetched)
-            if (fetched.isNotEmpty()) fetched else store.readTopChart("vodnewtop")
-        }
-
-    /**
      * Classement TMDB du moment (top films ou top séries), via le worker. Les
      * titres sont dans l'ordre de popularité TMDB. Renvoie une liste vide si
      * le worker ne répond pas ou n'a pas de clé : l'accueil retombe alors sur
@@ -1445,15 +1419,6 @@ class Repo(context: Context) {
     suspend fun tmdbTrending(kind: String): List<String> =
         withContext(Dispatchers.IO) {
             runCatching { Synopsis.fetchTrending(http, kind) }.getOrDefault(emptyList())
-        }
-
-    /**
-     * Classement IMDb du moment (films / séries les plus populaires), via le
-     * worker, gardé six heures comme le classement AlloCiné.
-     */
-    suspend fun imdbMoviemeter(kind: String): List<String> =
-        withContext(Dispatchers.IO) {
-            runCatching { Synopsis.fetchMoviemeter(http, kind) }.getOrDefault(emptyList())
         }
 
     /**
@@ -1470,67 +1435,6 @@ class Repo(context: Context) {
             val fetched = runCatching { Synopsis.fetchMoviemeter(http, kind) }.getOrDefault(emptyList())
             if (fetched.isNotEmpty()) store.writeMoviemeter(kind, fetched)
             if (fetched.isNotEmpty()) fetched else store.readMoviemeter(kind)
-        }
-
-    /**
-     * Catégories de films du rail de l'accueil : celles du portail (Stalker) ou,
-     * à défaut, les genres déjà connus du catalogue en cache.
-     */
-    suspend fun movieCategoriesForRail(): List<VodCategory> = withContext(Dispatchers.IO) {
-        // Priorité au cache : les films sont déjà là, pas besoin d'attendre le
-        // réseau pour afficher un rail.
-        val cachedGenres = store.loadVod(VodItem.KIND_MOVIE)
-            .map { it.category.orEmpty() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
-            .map { VodCategory(it, it) }
-        if (cachedGenres.isNotEmpty()) return@withContext cachedGenres
-        val portal = runCatching { vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
-        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
-        if (named.isNotEmpty()) return@withContext named
-        emptyList()
-    }
-
-    /** Catégories de séries du rail de l'accueil, même logique que pour les films. */
-    suspend fun seriesCategoriesForRail(): List<VodCategory> = withContext(Dispatchers.IO) {
-        val cachedGenres = store.loadVod(VodItem.KIND_SERIES)
-            .map { it.category.orEmpty() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
-            .map { VodCategory(it, it) }
-        if (cachedGenres.isNotEmpty()) return@withContext cachedGenres
-        val portal = runCatching { vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
-        val named = portal.filter { it.id != "*" && it.name.isNotBlank() }
-        if (named.isNotEmpty()) return@withContext named
-        emptyList()
-    }
-
-    /** Séries d'une catégorie pour le rail de l'accueil. */
-    suspend fun seriesOfCategory(category: VodCategory): List<VodItem> =
-        withContext(Dispatchers.IO) {
-            // Priorité au cache : affichage instantané si les séries sont déjà là.
-            val cached = store.loadVod(VodItem.KIND_SERIES).filter {
-                it.kind == VodItem.KIND_SERIES &&
-                    (it.category.orEmpty().equals(category.name, true) ||
-                        it.category.orEmpty().equals(category.id, true))
-            }
-            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached))
-            if (store.sourceMode == Store.MODE_STALKER) {
-                return@withContext loadVodCategory(
-                    VodItem.KIND_SERIES,
-                    category.id,
-                    category.name
-                )
-            }
-            val all = loadVod(VodItem.KIND_SERIES)
-            if (category.id == "*") return@withContext visibleVod(all)
-            val scoped = all.filter {
-                it.category.orEmpty().equals(category.name, true) ||
-                    it.category.orEmpty().equals(category.id, true)
-            }
-            visibleVod(scoped)
         }
 
     /**

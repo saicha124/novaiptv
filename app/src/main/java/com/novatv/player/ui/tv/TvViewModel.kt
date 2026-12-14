@@ -131,14 +131,4 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun channelsForSelected(): List<Channel> {
-        val s = _state.value
-        return when {
-            s.selectedGroupKey == "all" -> s.channels
-            s.selectedGroupKey.startsWith("g:") -> s.channels.filter { it.group == s.selectedGroupKey.removePrefix("g:") }
-            s.selectedGroupKey == "fav" -> s.channels.filter { repo.store.favorites.contains(it.id) }
-            s.selectedGroupKey == "recents" -> s.channels.filter { repo.store.recents.contains(it.id) }
-            else -> s.channels
-        }
-    }
 }

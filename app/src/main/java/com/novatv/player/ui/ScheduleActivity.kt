@@ -5,7 +5,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.novatv.player.App
-import com.novatv.player.R
 import com.novatv.player.data.Repo
 import com.novatv.player.data.ScheduledRecord
 import com.novatv.player.databinding.ActivityScheduleBinding

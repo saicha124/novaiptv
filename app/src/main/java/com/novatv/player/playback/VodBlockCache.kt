@@ -109,9 +109,6 @@ class VodBlockCache(
 
     fun isBlockComplete(index: Long): Boolean = completedBlocks.containsKey(index)
 
-    /** Bloc qui contient cette position d'octet. */
-    fun blockIndex(position: Long): Long = (position.coerceAtLeast(0L)) / BLOCK_SIZE
-
     /**
      * Écrit [length] octets de [data] à la position absolue [position] du
      * fichier distant, en respectant les frontières des blocs de 2 Mo.

@@ -640,10 +640,6 @@ class Store(context: Context) {
     val activePlaylist: PlaylistConfig?
         get() = playlists.firstOrNull { it.id == activePlaylistId }
 
-    /** Suffixe utilisé pour isoler le cache de chaque playlist. */
-    private val cacheSuffix: String
-        get() = activePlaylistId.takeIf { it.isNotBlank() }?.let { "_$it" } ?: ""
-
     private fun cacheFile(name: String): String = cacheFile(name, activePlaylistId)
 
     /**
@@ -1558,20 +1554,11 @@ class Store(context: Context) {
             .toMap().toMutableMap()
         set(value) = writeStrMap("vodDurations", value.mapValues { it.value.toString() })
 
-    fun vodDuration(id: String): Long = vodDurations[id] ?: 0L
-
     fun setVodDuration(id: String, millis: Long) {
         if (id.isBlank() || millis <= 0L) return
         val map = vodDurations
         map[id] = millis
         vodDurations = map
-    }
-
-    /** Avancement 0…1000 d'un titre, 0 si la durée n'est pas encore connue. */
-    fun vodProgressPermille(id: String): Int {
-        val duration = vodDuration(id)
-        if (duration <= 0L) return 0
-        return ((vodPosition(id) * 1000L) / duration).toInt().coerceIn(0, 1000)
     }
 
     // ------------------------------------------------------------ fichiers
@@ -1591,8 +1578,6 @@ class Store(context: Context) {
             else gson.fromJson<T>(file.readText(), type) ?: fallback
         }.getOrDefault(fallback)
     }
-
-    fun saveChannels(list: List<Channel>) = saveChannelsForPlaylist(list, activePlaylistId)
 
     /** Chaînes enregistrées dans le cache de la playlist qui les a fournies. */
     fun saveChannelsForPlaylist(list: List<Channel>, playlistId: String) =
@@ -1688,8 +1673,6 @@ class Store(context: Context) {
         return result
     }
 
-    fun saveEpg(map: Map<String, List<Program>>) = writeJson(cacheFile("epg2.json"), map)
-
     /** Guide rangé dans le cache de la playlist qui l'a fourni. */
     fun saveEpgForPlaylist(map: Map<String, List<Program>>, playlistId: String) =
         writeJson(cacheFile("epg2.json", playlistId), map)
@@ -1719,8 +1702,6 @@ class Store(context: Context) {
         }
         return emptyMap()
     }
-
-    fun saveVod(kind: String, list: List<VodItem>) = saveVodForPlaylist(kind, list, activePlaylistId)
 
     /** Catalogue films/séries enregistré dans le cache de la playlist d'origine. */
     fun saveVodForPlaylist(kind: String, list: List<VodItem>, playlistId: String) {
@@ -1762,10 +1743,6 @@ class Store(context: Context) {
         return stamp(primary) + "/" + stamp(global)
     }
 
-    /** Cache d'une catégorie Stalker, pour ne pas re-télécharger les pages. */
-    fun saveVodCategory(kind: String, genreId: String, list: List<VodItem>) =
-        saveVodCategoryForPlaylist(kind, genreId, list, activePlaylistId)
-
     /** Catégorie enregistrée dans le cache de la playlist qui l'a fournie. */
     fun saveVodCategoryForPlaylist(
         kind: String,
@@ -1782,26 +1759,12 @@ class Store(context: Context) {
         emptyList()
     ).filterVisibleVod()
 
-    /** Version brute du cache de catégorie (sans filtre adulte), pour vérifier
-     *  la complétude contre le `total_items` du portail. */
-    fun loadVodCategoryRaw(kind: String, genreId: String): List<VodItem> = readJson<List<VodItem>>(
-        categoryCacheFile(kind, genreId),
-        object : TypeToken<List<VodItem>>() {}.type,
-        emptyList()
-    )
-
     /** Enregistre le `total_items` annoncé par le portail pour une catégorie. */
     fun saveVodCategoryTotal(kind: String, genreId: String, total: Int, playlistId: String = activePlaylistId) {
         runCatching {
             File(dir, categoryCacheFile(kind, genreId, playlistId).removeSuffix(".json") + ".total.json")
                 .writeText(total.toString())
         }
-    }
-
-    /** Lit le `total_items` enregistré pour une catégorie (0 si absent). */
-    fun loadVodCategoryTotal(kind: String, genreId: String, playlistId: String = activePlaylistId): Int {
-        val base = categoryCacheFile(kind, genreId, playlistId).removeSuffix(".json")
-        return runCatching { File(dir, "$base.total.json").readText().trim().toInt() }.getOrDefault(0)
     }
 
     /** Enregistre que la catégorie a été téléchargée dans son intégralité. */

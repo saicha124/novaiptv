@@ -10,7 +10,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import com.novatv.player.R
-import com.novatv.player.data.M3u
 import com.novatv.player.data.Recorder
 import com.novatv.player.data.Store
 import java.io.File

@@ -20,8 +20,6 @@ class NetworkMonitor(private val engine: PlaybackRecoveryEngine) {
         engine.diagnostics.record("network", "bytes=$bytes dur=${durationMs}ms http=$httpStatus")
     }
 
-    fun recordFailure() { consecutiveFailures++ }
-
     fun resetFailures() { consecutiveFailures = 0 }
 
     fun setRecentRebuffer(v: Boolean) { recentRebuffer = v }
@@ -32,5 +30,4 @@ class NetworkMonitor(private val engine: PlaybackRecoveryEngine) {
 
     fun lastThroughputBps(): Double = lastThroughputBps
 
-    fun throughputEstimator(): ThroughputEstimator = engine.throughput
 }

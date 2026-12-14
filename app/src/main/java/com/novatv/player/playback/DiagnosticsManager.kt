@@ -26,16 +26,4 @@ class DiagnosticsManager {
         counts.entries.joinToString(" ") { "${it.key}=${it.value}" }
     }
 
-    /**
-     * Export des diagnostics avec redaction des valeurs sensibles (spec §14).
-     * Les messages contenant des jetons/URL avec credentials sont masqués.
-     */
-    fun exportRedacted(): String = synchronized(lock) {
-        events.joinToString("\n") { e ->
-            val msg = e.message
-                .replace(Regex("""(?i)(token|password|auth|bearer)[^\s]*"""), "[REDACTED]")
-                .replace(Regex("""https?://[^\s]*@[^\s]*"""), "[REDACTED_URL]")
-            "${e.timestampMs} ${e.type}: $msg"
-        }
-    }
 }

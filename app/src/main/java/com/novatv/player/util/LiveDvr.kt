@@ -120,9 +120,6 @@ object LiveDvr {
     private var totalReconnects = 0
 
     val isActive: Boolean get() = running
-    val writePosBytes: Long get() = sessions[currentSessionId]?.writePos ?: 0L
-    val isFinished: Boolean get() = sessions[currentSessionId]?.finished ?: false
-
     /** État de l'amont, pour dire à l'écran si c'est le serveur qui ne répond pas. */
     data class Status(
         val upstreamCode: Int,

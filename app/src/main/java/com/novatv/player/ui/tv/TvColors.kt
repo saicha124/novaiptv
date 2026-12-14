@@ -12,10 +12,8 @@ object TvColors {
     val TopInfoBgBottom = Color(0xFF101520)
     val TimelineBg = Color(0xFF151B26)
     val RowAlt1 = Color(0xFF11151E)
-    val RowAlt2 = Color(0xFF141822)
     val Accent = Color(0xFF00BFFF)
     val Green = Color(0xFF31D07B)
     val White = Color(0xFFFFFFFF)
     val LiveRed = Color(0xFFE50914)
-    val Gold = Color(0xFFFFD700)
 }

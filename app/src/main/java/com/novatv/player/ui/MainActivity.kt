@@ -484,25 +484,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Onglet TV : s'ouvre directement sur le guide pleine largeur, colonne des
-     * catégories repliée, comme sur la capture de référence. Le retour (ou ◀)
-     * rouvre les catégories, avec le bouton « Source IPTV » en haut.
-     */
-    private fun openLiveTab() {
-        val tNav = System.currentTimeMillis()
-        hideSearch()
-        refreshGroups()
-        TimingLog.log("onglet TV: catégories+chaînes en ${System.currentTimeMillis() - tNav} ms")
-        // Première ouverture : menu non rétréci, bouquets et chaînes visibles.
-        // Le repli n'intervient qu'au choix d'un bouquet.
-        showLive(collapse = false)
-        TimingLog.log("onglet TV: prêt en ${System.currentTimeMillis() - tNav} ms")
-        // Catégories masquées : le focus va aux chaînes, sinon à ce qui reste
-        // visible (jamais un composant caché).
-        focusContent()
-    }
-
     /** Guide TV : tableau direct des chaînes, groupées par catégorie. */
     private fun openGuide() {
         startActivity(Intent(this, GuideActivity::class.java))
