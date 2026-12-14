@@ -131,7 +131,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         else flow {
             val base = if (genre.searchKeyword.isBlank()) prepared.films
             else if (pool.isNotEmpty()) pool
-            else prepared.films.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
+            else {
+                val filtered = prepared.films.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
+                if (filtered.isNotEmpty()) filtered else prepared.films
+            }
             val deduped = dedupByTitle(base).take(80)
             emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random(trigger xor tick)).take(20))
         }
@@ -152,7 +155,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         else flow {
             val base = if (genre.searchKeyword.isBlank()) prepared.series
             else if (pool.isNotEmpty()) pool
-            else prepared.series.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
+            else {
+                val filtered = prepared.series.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
+                if (filtered.isNotEmpty()) filtered else prepared.series
+            }
             val deduped = dedupByTitle(base).take(80)
             emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random((trigger xor tick) xor 0x5DEECE66DL)).take(20))
         }

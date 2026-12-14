@@ -1,7 +1,7 @@
 {
-  "versionCode": 354,
-  "versionName": "2.13.256",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.256.apk",
-  "changelog": "2.13.256 : classement films sur tout le catalogue, fusion des catégories, correspondance normalisée.",
+  "versionCode": 355,
+  "versionName": "2.13.257",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.257.apk",
+  "changelog": "2.13.257 : catégories robustes, repli pour l'aléatoire par catégorie.",
   "minSdk": 21
 }
