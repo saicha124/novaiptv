@@ -501,10 +501,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectRandomMovieGenre(genre: GenreSection) {
+        _randomMoviePool.value = emptyList()
         selectedRandomMovieGenre.value = genre
         _movieRandomTrigger.value = System.nanoTime()
         if (genre.searchKeyword.isNotBlank()) loadRandomMovieCategory(genre)
-        else _randomMoviePool.value = emptyList()
     }
 
     private fun loadRandomMovieCategory(genre: GenreSection) {
@@ -535,10 +535,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectRandomSeriesGenre(genre: GenreSection) {
+        _randomSeriesPool.value = emptyList()
         selectedRandomSeriesGenre.value = genre
         _seriesRandomTrigger.value = System.nanoTime()
         if (genre.searchKeyword.isNotBlank()) loadRandomSeriesCategory(genre)
-        else _randomSeriesPool.value = emptyList()
     }
 
     private fun loadRandomSeriesCategory(genre: GenreSection) {
