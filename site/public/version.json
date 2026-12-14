@@ -1,7 +1,7 @@
 {
-  "versionCode": 341,
-  "versionName": "2.13.243",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.243.apk",
-  "changelog": "2.13.243 : l'application s'ouvre sur l'accueil. Menu latéral commun à toutes les pages, bandeau avec un film récent tiré au hasard (note, année, description), lignes avec sous-titres et bouton Mélanger, « Personnaliser les lignes » qui affiche vraiment les lignes cochées, et Top du moment classé par popularité TMDB.",
+  "versionCode": 342,
+  "versionName": "2.13.244",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.244.apk",
+  "changelog": "2.13.244 : code allégé. L'ancien accueil XML de MainActivity (panneau, rangées, adaptateur, choix des lignes) est supprimé, avec ses constantes, ses fonctions et ses imports devenus inutiles. L'écran affiché et son comportement ne changent pas.",
   "minSdk": 21
 }

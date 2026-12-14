@@ -21,21 +21,13 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novatv.player.App
 import com.novatv.player.R
-import com.novatv.player.data.Charts
-import com.novatv.player.data.FrenchFilter
-import com.novatv.player.data.GenreProbe
 import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
-import com.novatv.player.data.Synopsis
-import com.novatv.player.data.DailyFrenchMovie
 import com.novatv.player.data.Store
 import com.novatv.player.databinding.ActivityMainBinding
 import com.novatv.player.databinding.DialogSourcePickerBinding
 import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
-import com.novatv.player.model.Program
-import com.novatv.player.model.VodCategory
-import com.novatv.player.model.VodDetails
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.adapter.ChannelAdapter
 import com.novatv.player.ui.adapter.ChannelRow
@@ -50,12 +42,9 @@ import com.novatv.player.util.Screen
 import com.novatv.player.util.TimingLog
 import com.novatv.player.util.dp
 import com.novatv.player.util.formatClock
-import com.novatv.player.util.formatDuration
 import com.novatv.player.util.formatTime
-import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,95 +52,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
 
     private companion object {
-        /** Les rails « par catégorie » changent de catégorie et de tirage toutes les 15 minutes. */
-        const val RAIL_SLOT_MS = 15 * 60 * 1000L
-        /** Assez de titres pour trouver les nouveautés de l'année sur un portail. */
-        const val HOME_VOD_LIMIT = 60
-        /** Nouvel essai après un portail muet, sans marteler le serveur chaque minute. */
-        const val RAIL_RETRY_MS = 60 * 1000L
-        /** Une rangée d'accueil montre au moins trois vignettes, sinon elle disparaît. */
-        const val MIN_RAIL_CARDS = 2
-        /** Nombre de titres affichés dans les rails « Top film/série du moment ». */
-        const val TOP_LIMIT = 20
-
-        /** En dessous de ce nombre, une rangée de genre est complétée par le portail. */
-        const val GENRE_FILL = 20
-        /** Catégories du portail lues au plus hors genre, pour les rails de genre. */
-        const val PORTAL_CATEGORY_LIMIT = 30
-        /** Essais du repli portail par quart d'heure, tant qu'une rangée reste courte. */
-        const val PORTAL_FILL_TRIES = 3
-        /**
-         * Genres réels, sans accents ni majuscules : seule une catégorie du
-         * portail qui en porte un peut devenir une rangée de genre. « 4K »,
-         * « BOLLYWOOD » ou « |FR| AFRICAIN » n'en sont pas.
-         */
-        val GENRE_WORDS = listOf(
-            "action", "animation", "arts martiaux", "aventure", "biopic",
-            "catastrophe", "comedie", "crime", "documentaire", "drame",
-            "espionnage", "famille", "familial", "fantastique", "fantasy",
-            "guerre", "histoire", "historique", "horreur", "musical",
-            "mystere", "peplum", "policier", "romance", "science fiction",
-            "sci fi", "thriller", "western"
-        )
-        /** Durée maximale de la lecture des catégories du portail (2 minutes). */
-        const val PORTAL_LOAD_MS = 120_000L
-        /** Rails de genre ajoutés depuis les catégories du portail, au plus. */
-        const val PORTAL_GENRE_RAILS = 8
-        /** Films gardés par rangée venue du portail, pour le calcul suivant. */
-        const val PORTAL_ITEMS_KEEP = 300
-        /** Rails de l'accueil, dans l'ordre d'affichage, pour la personnalisation. */
-        val HOME_RAILS = listOf(
-            "resume" to "Reprendre la lecture",
-            "live" to "En ce moment à la TV (chaînes françaises)",
-            "recent_movies" to "Nouveautés Films",
-            "top_movies" to "🔥 Top film du moment",
-            "movie_category" to "🎲 Films Aléatoires par Catégorie (20 films · 15 min)",
-            "genre_action" to "🎲 Action (20 films aléatoires · dynamique)",
-            "genre_comedy" to "🎲 Comédie (20 films aléatoires · dynamique)",
-            "genre_thriller" to "🎲 Thriller (20 films aléatoires · dynamique)",
-            "genre_animation" to "🎲 Animation (20 films aléatoires · dynamique)",
-            "genre_scifi" to "🎲 Science-fiction (20 films aléatoires · dynamique)",
-            "genre_drama" to "🎲 Drame (20 films aléatoires · dynamique)",
-            "recent_series" to "Nouveautés Séries",
-            "top_series" to "🔥 Top séries du moment",
-            "series_category" to "🎲 Séries Aléatoires par Catégorie (20 séries · 15 min)",
-            "evening" to "Ce soir à la TV (Prime-Time 21h)",
-            "sport" to "⚽ Chaînes Sport en direct"
-        )
-        /** Un nom de chaîne ou de bouquet de sport. */
-        val SPORT_MARK = Regex(
-            "(?i)(sport|foot|tennis|rugby|basket|formule|\\bf1\\b|nba|ufc|handball|athl|catch)"
-        )
-        /** Catégorie du portail qui porte déjà un classement : Top 100, Top Films… */
-        val TOP_CATEGORY = Regex("(?i)(?<!\\p{L})(top|best|hit|populaire|populaires)(?!\\p{L})")
-        /** Vignettes au maximum dans les rangées du soir. */
-        const val MAX_RAIL_CARDS = 24
         /** Repli de l'onglet TV : 0 tout visible, 1 menu replié, 2 catégories repliées. */
         const val MAX_PANE_LEVEL = 2
-        /** Marqueur de langue française en mot entier : VF, VOSTFR, FRENCH, FRANÇAIS, FR. */
-        val FRENCH_MARK = Regex("(?i)(?<!\\p{L})(vf|vff|vostfr|french|fran[cç]ais|fr)(?!\\p{L})")
-        /** Code d'origine du portail entre crochets, barres ou parenthèses : [TN], |FR|, (DZ). */
-        val ORIGIN_TAG = Regex("(?i)[\\[(|]([a-z]{2})[\\])|]")
-        /** Écritures non latines : un titre sans marque française vient d'ailleurs. */
-        val NON_LATIN = Regex(
-            "[\\u0590-\\u05FF\\u0600-\\u06FF\\u0750-\\u077F\\u0400-\\u04FF" +
-                "\\u0900-\\u097F\\u0E00-\\u0E7F\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7AF]"
-        )
-        /** Code d'origine qui n'est pas la France (Tunisie, Algérie, Maroc, Égypte…). */
-        val FOREIGN_CODES = setOf(
-            "tn", "dz", "ma", "eg", "sy", "lb", "jo", "iq", "sa", "ae", "kw", "qa", "bh",
-            "om", "ye", "ps", "tr", "en", "us", "uk", "gb", "es", "it", "de", "pt", "nl",
-            "be", "ch", "ru", "pl", "ro", "gr", "in", "pk", "bd", "ir", "af", "cn", "hk",
-            "tw", "jp", "kr", "th", "vn", "id", "my", "ph", "mx", "br", "cl", "co", "pe",
-            "ve", "au", "ca", "se", "no", "dk", "fi", "cz", "hu", "bg", "hr", "rs", "si",
-            "sk", "ua", "lt", "lv", "ee", "is", "ie", "za", "ng", "ke", "sn", "ci", "cm",
-            "ht", "al", "mk", "ba", "me", "by", "kz", "uz", "az", "ge", "am", "ar"
-        )
-        /** Langues françaises déjà rencontrées dans le champ langue du portail. */
-        val FRENCH_LANGS = setOf("fr", "vf", "vff", "vostfr", "french", "français", "francais")
-
-        /** Année d'un titre : précompilée pour éviter une compilation par carte. */
-        val YEAR_REGEX = Regex("(?:19|20)\\d{2}")
         /** « Sport FR (8) » → « Sport FR » : compte déjà dans l'en-tête. */
         val GROUP_COUNT_REGEX = Regex("\\s*\\(\\d+\\)$")
     }
@@ -225,36 +127,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun seriesCatalog(): List<VodItem> = repo.cachedVod(VodItem.KIND_SERIES)
 
-    /** Rails lourds (Top 100, genres) calculés sur le cache, hors du fil principal. */
-    /** Rails « récents » alimentés par TMDB, calculés hors du fil principal. */
-    /** Rangées de genre que le repli sur les catégories du portail a remplies. */
-    /** Source et quart d'heure du repli des genres sur le portail. */
-    /** Essais du repli portail déjà faits dans ce quart d'heure. */
-    /** Lecture du portail des genres en cours. */
-
-    /** Film unique de « À l'affiche », tiré une fois par démarrage, et sa description. */
-    /** Fond large TMDB du film du jour, quand il existe. */
-    /** Note TMDB du film du jour, quand elle existe. */
-    /** Origine du résumé du bandeau (« IMDb en anglais », « Wikipédia… »). */
-    /** Une recherche de description est en cours : pas de doublon. */
-    /** Films déjà essayés sans description : inutile de les redemander. */
-
-    /** Vrai jusqu'au premier focus posé sur le bandeau, au lancement uniquement. */
-
-    /** Rails « par catégorie » des films et des séries : même logique partagée. */
-
-    /** Rails « Top 100 du moment », films et séries. */
-
-    /** Rails de genre (Action, Comédie, Thriller, Animation, Science-fiction, Drame). */
-
-    /** Rails de genre ajoutés depuis les catégories du portail, une par catégorie. */
-
-    /** Tous les rails de genre affichés : fixes puis ceux du portail. */
-
-    /** Rangée de l'accueil qui porte le focus, pour ne faire défiler que sur changement. */
-
-    /** Puce de catégorie choisie, dont le focus doit revenir après reconstruction. */
-
     private val handler = Handler(Looper.getMainLooper())
 
     /** Panneau « Téléchargements » affiché dans le contenu, menu principal à gauche. */
@@ -287,10 +159,6 @@ class MainActivity : AppCompatActivity() {
     /** Empreinte des données affichées : évite de tout reconstruire au retour. */
     private var lastStamp = ""
 
-    /** Faux tant que les catalogues du disque n'ont pas été relus. */
-    private var homeSeeded = false
-
-    /** Dernière tentative de chargement de l'aperçu VOD pour l'accueil (réessai si vide). */
 
     private val clockTick = object : Runnable {
         override fun run() {
@@ -834,110 +702,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Focus d'ouverture de l'accueil : au lancement le film à l'affiche, ensuite
-     * la première vignette — le bandeau ne reprend jamais le focus au retour.
-     */
-
-    /** Premier focus sur le bandeau : une seule fois, au lancement, si l'utilisateur n'a pas bougé. */
-
-    /**
-     * Règle unique de reprise du focus sur l'accueil : vrai quand l'utilisateur
-     * a déjà posé le focus, auquel cas on n'y touche pas.
-     *
-     * Le focus est laissé en place dès qu'il a quitté « Accueil », et aussi
-     * quand il est déjà dans [zone] (les rails, pour la première vignette).
-     * Seul un focus resté sur « Accueil » — ou absent — autorise la reprise.
-     */
-
-    /**
-     * Focus sur la première vignette du premier rail.
-     *
-     * La liste n'est pas toujours mesurée au moment où l'utilisateur appuie sur
-     * ▶ depuis le menu (accueil encore en chargement, retour d'un autre écran,
-     * rangée recyclée) : la recherche renvoyait alors null, le focus retombait
-     * sur « Accueil » et ▶ semblait ne rien faire. On réessaie après les passes
-     * de layout au lieu d'abandonner au premier essai.
-     */
-
-
-    /**
-     * Film en français. Le portail écrit les titres non français en arabe, en
-     * cyrillique ou en chinois : ces titres sont écartés, sauf s'ils portent
-     * une marque française (VF, VOSTFR, FR…). Un titre écrit en lettres
-     * latines garde sa place, même si le portail y ajoute un code de pays
-     * (« |TN| ») : ce code dit l'origine du film, pas sa langue.
-     */
-    /** Vrai si le portail actif sert du contenu en français (pays francophone). */
-    /**
-     * Un film est français si son titre ou sa catégorie porte une marque
-     * française (VF, FR…), si sa langue est le français, ou si son titre est
-     * en lettres latines (le code de pays dit l'origine, pas la langue).
-     * Les titres en écriture non latine (arabe…) ne sont pas français, sauf
-     * marque ou langue française explicite.
-     */
-    private fun isFrench(item: VodItem): Boolean = FrenchFilter.isFrench(item)
-
-    /**
-     * Films en français pour les rails et le bandeau de l'accueil. Si aucun
-     * titre n'est en français, tout le catalogue est gardé : un accueil vide
-     * n'apprend rien à l'utilisateur.
-     */
-    private fun frenchFilms(items: List<VodItem>): List<VodItem> =
-        items.filter { isFrench(it) }
-
-    /**
-     * Source de secours pour les films français : la première catégorie du
-     * portail dont le nom annonce des nouveautés ou du contenu français. Utile
-     * quand le catalogue global (trié par ajout récent) ne contient que des
-     * films en arabe.
-     */
-    private suspend fun frenchMovieSource(): List<VodItem> {
-        if (repo.store.sourceMode != Store.MODE_STALKER) return emptyList()
-        val cats = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
-            .getOrDefault(emptyList())
-        val pick = cats.firstOrNull { it.name.contains("NOUVEAUT", ignoreCase = true) }
-            ?: cats.firstOrNull { it.name.contains("FR", ignoreCase = true) }
-        if (pick == null) return emptyList()
-        return runCatching { repo.loadVodCategory(VodItem.KIND_MOVIE, pick.id, pick.name) }
-            .getOrDefault(emptyList())
-    }
-
-    /** Chaînes françaises ; si aucune n'est marquée, on garde tout le catalogue. */
-    private fun frenchChannels(items: List<Channel>): List<Channel> =
-        items.filter { FRENCH_MARK.containsMatchIn(it.name) || FRENCH_MARK.containsMatchIn(it.group) }
-            .ifEmpty { items }
-
-    /** Année d'un titre, qu'elle soit un millésime ou une date d'ajout du portail. */
-    private fun vodYear(item: VodItem): Int =
-        YEAR_REGEX
-            .find(item.year.orEmpty())
-            ?.value
-            ?.toIntOrNull()
-            ?: 0
-
-    /**
-     * Rails « récents » des films et des séries : l'année en cours d'abord, puis
-     * les millésimes les plus proches. Un titre sans année reste affichable en
-     * fin de liste, sinon un portail qui ne renseigne pas l'année viderait le
-     * rail. Les doublons de titre et d'année sont retirés.
-     */
-
-    /**
-     * Complète un rail jusqu'à [limit] titres : le contenu de [base] d'abord,
-     * dans son ordre, puis les titres les plus récents de [pool] qui manquent.
-     * Les titres de [exclude] sont ignorés.
-     */
-
-    /**
-     * Titres de la catégorie « Nouveautés » du portail, dans l'ordre du portail.
-     * C'est la même liste que celle de l'onglet Films (ou Séries) quand on
-     * choisit cette catégorie. Le cache disque passe en premier.
-     */
-
-    /** Classement des chaînes de l'accueil, mémorisé une minute (voir plus bas). */
-
-
-    /**
      * Choix de la source (playlist) depuis la catégorie TV. La playlist active
      * change, son cache est relu, puis le menu TV et l'accueil se reconstruisent
      * sur son contenu : plus besoin de passer par Réglages › Playlists.
@@ -1047,21 +811,11 @@ class MainActivity : AppCompatActivity() {
                 loadedPlaylistId = repo.store.activePlaylistId
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) { repo.loadFromCache() }
-                    homeSeeded = true
                     onDataReady()
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
-    }
-
-    /** « Ma liste » : onglet TV ouvert sur les chaînes mises de côté. */
-    private fun openMyList() {
-        hideSearch()
-        currentGroupKey = "mylist"
-        refreshGroups()
-        showLive(collapse = false)
-        focusContent()
     }
 
     /** Initialise la liste des téléchargements du panneau principal. */
@@ -1255,7 +1009,6 @@ class MainActivity : AppCompatActivity() {
         baseList = emptyList()
         baseListKey = "all"
         lastStamp = ""
-        homeSeeded = false
         // Les catégories et les chaînes de l'ancienne IPTV quittent l'écran
         // tout de suite : pendant le téléchargement de la nouvelle source, la
         // liste ne doit pas continuer d'afficher l'abonnement précédent.
@@ -1293,7 +1046,6 @@ class MainActivity : AppCompatActivity() {
                 repo.loadFromCache()
                 filmCatalog().isEmpty() && seriesCatalog().isEmpty()
             }
-            homeSeeded = true
             onDataReady()
 
             val due = repo.store.epgOnStart && repo.store.epgUpdateDue()
@@ -1319,91 +1071,10 @@ class MainActivity : AppCompatActivity() {
                 if (repo.store.sourceMode == Store.MODE_STALKER && repo.epg.isEmpty()) {
                     repo.loadStalkerEpg(repo.visibleChannels().take(30))
                 }
-                homeSeeded = true
                 onDataReady()
             }
         }
     }
-
-    /** Ouvre la liste des chaînes : action commune des rangées « chaînes » de l'accueil. */
-    private fun openAllChannels() {
-        hideSearch()
-        showLive()
-        refreshGroups()
-        binding.channelList.requestFocus()
-    }
-
-    /**
-     * Rail du soir : chaînes françaises et leur programme de 21 h. Le résultat
-     * n'est recalculé que si le guide, les chaînes ou le jour changent, ou dès
-     * qu'une émission affichée s'est terminée : jamais lourd pour la Mi Box.
-     */
-    private data class EveningEntry(val channel: Channel, val program: Program)
-
-
-    /** Fin de la première émission affichée : passée, le rail est reconstruit. */
-
-
-    /** 21 h du jour affiché : avant comme après, c'est le prime time de la soirée. */
-
-    /**
-     * Programme de la soirée d'une chaîne, jamais une émission terminée : celui
-     * qui couvre 21 h tant qu'il n'est pas fini, sinon celui en cours, sinon le
-     * prochain s'il commence dans les 30 minutes. Un trou de guide ne fait donc
-     * jamais remonter une émission déjà passée.
-     */
-
-    /** Chaînes françaises de la soirée, classées par l'heure de leur programme. */
-
-    /** Carte « Chaînes françaises · ce soir » : le programme choisi, ses
-     * heures et son type (Film / Série / Sport / …). Moins de trois programmes
-     * connus : la rangée est considérée comme vide.
-     */
-
-    /** Type d'une émission, d'après la catégorie fournie par le guide. */
-
-    /**
-     * Identifiants des films actuellement présents dans les rails de l'accueil
-     * (films récents, top films, genres, catégorie). Le bandeau ne choisit
-     * qu'au sein de cet ensemble, pour rester cohérent avec les rails affichés.
-     */
-
-    /**
-     * Film du jour : sélection quotidienne TMDB + correspondance IPTV. Repli
-     * sur l'ancienne sélection si TMDB ou le catalogue ne répondent pas.
-     */
-
-    /**
-     * « À l'affiche » : un seul film, choisi au démarrage, avec sa description
-     * chargée depuis la fiche.
-     *
-     * Priorité : un film marqué français, le plus récent d'abord, puis la
-     * note. À égalité, on évite le film du démarrage précédent pour que le
-     * bandeau change d'un lancement à l'autre.
-     */
-
-    /** Candidats du bandeau : films français des deux dernières années, affiche
-     *  présente, tirés au hasard (graine par date + playlist) pour varier le
-     *  poster d'un jour à l'autre, en évitant le film précédent. */
-
-    /**
-     * Description du film affiché. Le portail envoie souvent la fiche sans
-     * résumé : le film cède alors sa place au suivant de [ordered] jusqu'à un
-     * titre dont la description est connue. Un titre déjà essayé sans succès
-     * n'est pas redemandé, pour ne pas relancer le réseau en boucle.
-     */
-
-    /** Note du portail, « 7.8 » ou « 7,8 » ; 0 quand elle manque. */
-
-
-    /** Nouveau guide, minuit ou fin d'une émission : le rail du soir est republié. */
-
-    /**
-     * Le film à l'affiche est choisi pour une journée : à minuit, la date
-     * change et l'affiche est renouvelée (film du jour suivant).
-     */
-
-
 
     private fun loadData() {
         loadedPlaylistId = repo.store.activePlaylistId
@@ -1424,7 +1095,6 @@ class MainActivity : AppCompatActivity() {
                         if (memory) "depuis la mémoire" else "lu sur le disque"
                 )
             }
-            homeSeeded = true
             // Affiche tout de suite les chaînes et les rails déjà en cache,
             // sans attendre le rafraîchissement réseau.
             onDataReady()
@@ -1444,7 +1114,6 @@ class MainActivity : AppCompatActivity() {
                 }.isFailure
             }
 
-            homeSeeded = true
 
             binding.loadingPane.visibility = View.GONE
             onDataReady()
@@ -1861,104 +1530,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openVodDetail(item: VodItem) {
-        startActivity(
-            Intent(this, VodDetailActivity::class.java)
-                .putExtra(VodDetailActivity.EXTRA_ITEM, item)
-        )
-    }
 
-    /**
-     * « Personnaliser les rails » : cocher les rangées visibles sur l'accueil.
-     * Tout est coché par défaut ; un rail décoché reste enregistré par titre et
-     * n'est plus republié, sans toucher aux autres.
-     */
-
-    /**
-     * Classement du « Top 100 du moment » : la catégorie de classement du
-     * portail (Top 100, Top Films…) quand elle existe dans le catalogue, sinon
-     * tout le catalogue, par note décroissante puis par année récente.
-     */
-
-    /**
-     * Rail « Top 100 du moment » d'un type de catalogue. Le classement se fait
-     * sur place, à partir de l'aperçu déjà en mémoire : aucune requête réseau,
-     * aucun état à tenir, et la rangée est prête au premier rendu.
-     */
-
-    /**
-     * Rail d'un genre : films français du catalogue qui portent ce genre dans
-     * leur nom ou leur catégorie, retirés au hasard toutes les 15 minutes.
-     * Aucun film d'un autre genre ne complète la rangée. Si le catalogue en
-     * cache ne donne pas assez de titres, les catégories du portail servent de
-     * source de secours (voir [fillGenresFromPortal]).
-     */
-
-    /** Résultat du calcul des rails lourds, prêt à être publié. */
-
-    /**
-     * Calcule les rails « Top 100 » et par genre sur le catalogue en cache, hors
-     * du fil principal. L'accueil garde l'aperçu en attendant, puis il est
-     * republié une seule fois quand le calcul est prêt. Un nouveau calcul part
-     * à chaque changement de catalogue ou de quart d'heure.
-     */
-
-    /**
-     * Repli de secours des genres sur le portail. Il part dès qu'une rangée est
-     * sous 20 films, sans attendre la fin du calcul des rails lourds. Il est
-     * relancé tant qu'une rangée reste courte, dans la limite de
-     * [PORTAL_FILL_TRIES] essais par source et par quart d'heure.
-     */
-
-    /**
-     * Complète les rails de genre et ajoute une rangée par catégorie du portail.
-     * Le portail nomme souvent ses catégories comme le genre (« Action »,
-     * « Aventure ») alors que les titres, eux, ne portent ni le genre dans leur
-     * nom ni dans leur catégorie enregistrée. Chaque catégorie est lue une fois,
-     * puis sert d'abord aux genres fixes, ensuite aux rangées du portail.
-     */
-
-    /**
-     * Vrai si la catégorie du portail nomme un vrai genre ([GENRE_WORDS]).
-     * « 4K », « BOLLYWOOD », « |FR| AFRICAIN » ou une plateforme ne passent pas.
-     */
-
-    /** Nom de rail lisible : le compte du portail (« Action (120) ») est retiré. */
-
-    /** Vrai si le repli sur le portail doit s'arrêter : source changée ou annulé. */
-
-    // ---------- Rail « par catégorie » commun aux films et aux séries ----------
-
-    /**
-     * Un rail « par catégorie » : catégories du portail, catégorie choisie par
-     * le profil (sinon rotation toutes les 15 min), 20 titres mélangés. Le même
-     * code sert aux films et aux séries ; l'ancien rail reste affiché jusqu'à ce
-     * que le nouveau soit prêt, pour qu'il ne disparaisse jamais pendant un
-     * rechargement ou une erreur du portail.
-     */
-
-    private fun openVod(kind: String, category: String = "") {
-        val intent = Intent(this, VodActivity::class.java)
-            .putExtra(VodActivity.EXTRA_KIND, kind)
-        // Catégorie du portail demandée : l'écran Films l'ouvre en arrivant,
-        // dans l'ordre du portail.
-        if (category.isNotBlank()) intent.putExtra(VodActivity.EXTRA_CATEGORY, category)
-        startActivity(intent)
-    }
-
-    /** Films d'un genre : l'écran Films s'ouvre filtré sur ses mots-clés. */
-    private fun openVodGenre(label: String, keywords: List<String>) {
-        if (keywords.isEmpty()) {
-            openVod(VodItem.KIND_MOVIE)
-            return
-        }
+    private fun openVod(kind: String) {
         startActivity(
             Intent(this, VodActivity::class.java)
-                .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
-                .putExtra(VodActivity.EXTRA_GENRE, keywords.joinToString("|"))
-                .putExtra(VodActivity.EXTRA_GENRE_LABEL, label)
+                .putExtra(VodActivity.EXTRA_KIND, kind)
         )
     }
+
 
     private fun openSettings() {
         startActivity(Intent(this, PreferencesActivity::class.java))

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>NovaTV 2.13.243 — Films français, top TMDB, affiche quotidienne</title>
+    <title>NovaTV 2.13.244 — Films français, top TMDB, affiche quotidienne</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-                <h1>NovaTV 2.13.243</h1>
-      <p class="lead">versionCode 341, minSdk 21, cible Android 14. 2.13.243 : l'application s'ouvre sur l'accueil, le menu de l'accueil devient un vrai menu latéral, le bandeau affiche un film récent tiré au hasard avec sa note et sa description, et « Personnaliser les lignes » affiche enfin les lignes cochées.</p>
-          <a class="dl" href="/NovaTV-2.13.243.apk" download>⬇ Télécharger l'APK (15,1 Mo)</a>
-        <div class="meta"><span>NovaTV-2.13.243.apk</span><span>15 842 512 octets</span></div>
+                <h1>NovaTV 2.13.244</h1>
+      <p class="lead">versionCode 342, minSdk 21, cible Android 14. 2.13.244 : nettoyage du code. L'ancien accueil XML de MainActivity est supprimé, avec ses constantes, ses fonctions et ses imports devenus inutiles. Rien ne change à l'écran.</p>
+          <a class="dl" href="/NovaTV-2.13.244.apk" download>⬇ Télécharger l'APK (15,1 Mo)</a>
+        <div class="meta"><span>NovaTV-2.13.244.apk</span><span>15 789 663 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,8 +74,14 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.243.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.244.apk</code></li>
 
+  <h2>Nouveautés 2.13.244</h2>
+  <ul>
+    <li><strong>Ancien accueil XML supprimé.</strong> Le panneau d'accueil resté dans MainActivity, son adaptateur et le choix des lignes ne servaient plus : l'accueil affiché est celui de HomeActivity. Ce code est retiré.</li>
+    <li><strong>Code mort retiré de MainActivity.</strong> Les constantes, les fonctions et les imports qui ne servaient plus sont supprimés. Fichier plus court d'environ 400 lignes.</li>
+    <li><strong>Aucun changement à l'écran.</strong> TV, accueil, Films, Séries et Téléchargements se comportent comme en 2.13.243.</li>
+  </ul>
   <h2>Nouveautés 2.13.243</h2>
   <ul>
     <li><strong>Ouverture sur l'accueil.</strong> Après le choix du profil, l'application affiche la page d'accueil, plus la TV. La TV reste accessible depuis le menu et le bouton retour ramène à l'accueil.</li>
@@ -1241,7 +1247,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : c25d07f032b21fdcc936d748badebd2fd10620079fee30c5b6bdda8f07506449<br>
+    APK — SHA-256 : 793b7890eab0fccd88cd4ae055e12b64772e30e685b732c290371d0d916e7ab1<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
