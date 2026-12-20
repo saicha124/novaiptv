@@ -45,8 +45,9 @@ import androidx.compose.runtime.key
 import com.novatv.player.util.TimingLog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -105,6 +106,11 @@ fun HomeScreen(
     seriesGenreKeyProvider: () -> String = { selectedRandomSeriesGenreKey }
 ) {
     val nextDraw = rememberNextDrawText()
+    val homeFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150)
+        runCatching { homeFocusRequester.requestFocus() }
+    }
     LaunchedEffect(state.movieRotation, state.seriesRotation) {
         if (state.movieRotation > 0 || state.seriesRotation > 0) {
             TimingLog.log(
@@ -123,16 +129,27 @@ fun HomeScreen(
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     choices.forEach { (id, label) ->
                         val visible = id !in state.hidden
+                        var rowFocused by remember { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onFocusChanged { rowFocused = it.isFocused }
+                                .border(
+                                    width = if (rowFocused) 2.dp else 0.dp,
+                                    color = if (rowFocused) HomeColors.Cyan else Color.Transparent,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .background(
+                                    if (rowFocused) HomeColors.Accent.copy(alpha = 0.22f) else Color.Transparent,
+                                    RoundedCornerShape(8.dp)
+                                )
                                 .clickable { onRailHidden(id, visible) }
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = visible,
-                                onCheckedChange = { checked -> onRailHidden(id, !checked) },
+                                onCheckedChange = null,
                                 colors = androidx.compose.material3.CheckboxDefaults.colors(
                                     checkedColor = HomeColors.Accent
                                 )
@@ -166,7 +183,10 @@ fun HomeScreen(
     val fullRailWidth = dimensionResource(R.dimen.rail_width)
     val sidebarWidth = if (activeFocusArea == "CATEGORIES") fullRailWidth else 72.dp
     BackHandler {
-        if (activeFocusArea != "CATEGORIES") activeFocusArea = "CATEGORIES" else onBack()
+        if (activeFocusArea != "CATEGORIES") {
+            activeFocusArea = "CATEGORIES"
+            runCatching { homeFocusRequester.requestFocus() }
+        } else onBack()
     }
     Row(modifier = Modifier.fillMaxSize().background(HomeColors.Bg)) {
         SidebarColumn(
@@ -180,17 +200,20 @@ fun HomeScreen(
             },
             selectedKey = "home",
             brand = "tv",
-            navigateAll = true
+            navigateAll = true,
+            selectedFocusRequester = homeFocusRequester
         )
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .onFocusChanged { if (it.hasFocus) activeFocusArea = "GROUPS" }
+        ) {
             val displayRails = (if (state.extendedReady) state.visibleRails
             else state.visibleRails.filter { it.id in setOf("live", "sport", "resume", "primetime") })
                 .filter { it.id != "random_movies" && it.id != "random_series" }
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusable()
-                    .onFocusChanged { if (it.isFocused) activeFocusArea = "GROUPS" }
+                modifier = Modifier.fillMaxSize()
             ) {
                 item {
                     val isPeak = remember {
@@ -389,8 +412,8 @@ private fun FeaturedBanner(state: HomeUiState, onClick: () -> Unit) {
                     listOf(HomeColors.CardElevated, HomeColors.Surface)
                 )
             )
+            .onFocusChanged { focused = it.hasFocus }
             .clickable { onClick() }
-            .onFocusChanged { focused = it.isFocused }
     ) {
         val image = featured?.backdrop ?: featured?.poster
         if (!image.isNullOrBlank()) {
@@ -670,13 +693,21 @@ private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: (
                 }
             }
             if (rail.actionLabel.isNotBlank()) {
+                var actionFocused by remember { mutableStateOf(false) }
                 OutlinedButton(
                     onClick = onAction,
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = HomeColors.Accent
-                    )
+                        contentColor = if (actionFocused) HomeColors.Cyan else HomeColors.Accent
+                    ),
+                    modifier = Modifier
+                        .onFocusChanged { actionFocused = it.isFocused }
+                        .border(
+                            width = if (actionFocused) 2.dp else 1.dp,
+                            color = if (actionFocused) HomeColors.Cyan else HomeColors.Border,
+                            shape = RoundedCornerShape(50)
+                        )
                 ) {
-                    Text("🔄 ${rail.actionLabel}", fontSize = 12.sp)
+                    Text("🔄 ${rail.actionLabel}", fontSize = 12.sp, fontWeight = if (actionFocused) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }
@@ -723,8 +754,8 @@ private fun RailCardView(card: RailCard, onClick: () -> Unit) {
                 shape = RoundedCornerShape(12.dp)
             )
             .background(if (focused) HomeColors.CardElevated else HomeColors.CardBg)
-            .clickable { onClick() }
             .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
     ) {
         if (hasImage) {
             AsyncImage(
@@ -1106,8 +1137,8 @@ private fun VodPosterCard(vod: com.novatv.player.model.VodItem, onClick: () -> U
                 shape = RoundedCornerShape(12.dp)
             )
             .background(if (focused) HomeColors.CardElevated else HomeColors.CardBg)
-            .clickable { onClick() }
             .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
     ) {
         if (hasPoster) {
             AsyncImage(

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -160,7 +161,9 @@ fun SidebarColumn(
     /** Texte du logo en haut du menu. */
     brand: String = "tv",
     /** true : chaque entrée appelle onNavigate (accueil) au lieu de changer de zone (TV). */
-    navigateAll: Boolean = false
+    navigateAll: Boolean = false,
+    /** Demandeur de focus placé sur l'entrée surlignée (focus initial / retour arrière). */
+    selectedFocusRequester: FocusRequester? = null
 ) {
     // Même rail que l'écran TV XML (activity_main) : mêmes dimensions, mêmes
     // couleurs, mêmes icônes et même logo NovaTV.
@@ -223,6 +226,8 @@ fun SidebarColumn(
                 compact = compact,
                 vertical = vertical,
                 selected = item.key == selectedKey,
+                modifier = if (selectedFocusRequester != null && item.key == selectedKey)
+                    Modifier.focusRequester(selectedFocusRequester) else Modifier,
                 onFocus = { onFocusAreaChange("CATEGORIES") },
                 onClick = {
                     if (navigateAll) {
@@ -260,6 +265,8 @@ fun SidebarColumn(
                 compact = compact,
                 vertical = vertical,
                 selected = item.key == selectedKey,
+                modifier = if (selectedFocusRequester != null && item.key == selectedKey)
+                    Modifier.focusRequester(selectedFocusRequester) else Modifier,
                 onFocus = { onFocusAreaChange("CATEGORIES") },
                 onClick = {
                     if (navigateAll) {
@@ -283,7 +290,8 @@ fun SidebarItemRow(
     vertical: Boolean = false,
     selected: Boolean,
     onFocus: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
     val accent = colorResource(R.color.accent)
@@ -301,7 +309,7 @@ fun SidebarItemRow(
     val itemGap = dimensionResource(R.dimen.rail_item_gap)
     val iconSize = dimensionResource(R.dimen.rail_icon)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = dimensionResource(R.dimen.rail_pad_h))
             .padding(top = itemGap)
@@ -310,9 +318,8 @@ fun SidebarItemRow(
                 if (bgBrush != null) Modifier.background(bgBrush, shape)
                 else Modifier.background(bgColor, shape)
             )
-            .clickable { onClick() }
-            .focusable()
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() },
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
+            .clickable { onClick() },
         contentAlignment = if (vertical) Alignment.Center else Alignment.CenterStart
     ) {
         if (selected && !focused) {

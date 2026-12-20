@@ -5,7 +5,6 @@ import com.novatv.player.model.GroupItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -142,9 +141,8 @@ fun PlaylistSelector(onClick: () -> Unit) {
                 TvColors.Accent,
                 RoundedCornerShape(8.dp)
             )
-            .clickable { onClick() }
-            .focusable()
             .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
             .padding(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -193,9 +191,8 @@ fun BouquetRow(
                 if (focused) TvColors.Accent else TvColors.Accent.copy(alpha = 0.6f),
                 RoundedCornerShape(0.dp)
             )
-            .clickable { onClick() }
-            .focusable()
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
+            .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         if (selected || focused) {

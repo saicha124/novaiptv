@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -69,8 +74,10 @@ import com.novatv.player.data.Repo
 import com.novatv.player.data.Store
 import com.novatv.player.ui.settings.NexoraColors
 import com.novatv.player.ui.settings.NexoraHeader
+import com.novatv.player.ui.settings.NexoraIconButton
 import com.novatv.player.ui.settings.NxField
 import com.novatv.player.ui.settings.SettSection
+import com.novatv.player.ui.settings.tvFocusBorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -456,6 +463,11 @@ class SettingsActivity : AppCompatActivity() {
 
         val tabs = listOf("Xtream", "Stalker", "M3U")
         val isLoading = syncState is SyncUiState.Loading || syncState is SyncUiState.Progress
+        val tabFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(200)
+            runCatching { tabFocusRequester.requestFocus() }
+        }
 
         BackHandler(enabled = isLoading) {
             // Protège la synchronisation en cours
@@ -474,13 +486,19 @@ class SettingsActivity : AppCompatActivity() {
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = {
-                        onDeletePlaylist(target.id)
-                        deleteTarget = null
-                    }) { Text("Supprimer", color = NexoraColors.Red, fontWeight = FontWeight.Bold) }
+                    TextButton(
+                        onClick = {
+                            onDeletePlaylist(target.id)
+                            deleteTarget = null
+                        },
+                        modifier = Modifier.tvFocusBorder(NexoraColors.Red, RoundedCornerShape(50))
+                    ) { Text("Supprimer", color = NexoraColors.Red, fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { deleteTarget = null }) {
+                    TextButton(
+                        onClick = { deleteTarget = null },
+                        modifier = Modifier.tvFocusBorder(accent, RoundedCornerShape(50))
+                    ) {
                         Text("Annuler", color = NexoraColors.TextSecondary)
                     }
                 }
@@ -499,7 +517,11 @@ class SettingsActivity : AppCompatActivity() {
                 subtitle = "Xtream Codes · Portail Stalker (MAC) · Playlist M3U/M3U8",
                 accent = accent,
                 trailing = {
-                    OutlinedButton(onClick = onBack, enabled = !isLoading) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        enabled = !isLoading,
+                        modifier = Modifier.tvFocusBorder(accent, RoundedCornerShape(50))
+                    ) {
                         Text("Fermer", color = NexoraColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
@@ -513,6 +535,7 @@ class SettingsActivity : AppCompatActivity() {
                 ) {
                     tabs.forEachIndexed { idx, title ->
                         val selected = selectedTab == idx
+                        var tabFocused by remember(title) { mutableStateOf(false) }
                         Surface(
                             onClick = {
                                 if (!isLoading) {
@@ -520,13 +543,20 @@ class SettingsActivity : AppCompatActivity() {
                                     onResetState()
                                 }
                             },
-                            color = if (selected) accent else NexoraColors.BgCard,
+                            color = when {
+                                tabFocused -> accent.copy(alpha = 0.35f)
+                                selected -> accent
+                                else -> NexoraColors.BgCard
+                            },
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(
-                                1.5.dp,
-                                if (selected) accent else NexoraColors.GlassBorder
+                                if (tabFocused) 2.dp else 1.5.dp,
+                                if (tabFocused) Color.White else if (selected) accent else NexoraColors.GlassBorder
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (selected) Modifier.focusRequester(tabFocusRequester) else Modifier)
+                                .onFocusChanged { tabFocused = it.isFocused }
                         ) {
                             Text(
                                 text = title,
@@ -577,15 +607,21 @@ class SettingsActivity : AppCompatActivity() {
                         NxField("URL EPG XMLTV (optionnel)", epgUrl, accent = accent) { epgUrl = it }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = onPickLocalFile) {
+                            OutlinedButton(
+                                onClick = onPickLocalFile,
+                                modifier = Modifier.tvFocusBorder(accent, RoundedCornerShape(50))
+                            ) {
                                 Icon(Icons.Default.FolderOpen, null, tint = accent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Fichier local", color = NexoraColors.TextPrimary, fontSize = 12.sp)
                             }
-                            OutlinedButton(onClick = {
-                                val pasted = onPaste()
-                                if (pasted.isNotBlank()) server = pasted
-                            }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val pasted = onPaste()
+                                    if (pasted.isNotBlank()) server = pasted
+                                },
+                                modifier = Modifier.tvFocusBorder(accent, RoundedCornerShape(50))
+                            ) {
                                 Icon(Icons.Default.ContentPaste, null, tint = accent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Coller l'URL", color = NexoraColors.TextPrimary, fontSize = 12.sp)
@@ -596,10 +632,13 @@ class SettingsActivity : AppCompatActivity() {
 
                 if (selectedTab != 2) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        val pasted = onPaste()
-                        if (pasted.isNotBlank()) server = pasted
-                    }) {
+                    OutlinedButton(
+                        onClick = {
+                            val pasted = onPaste()
+                            if (pasted.isNotBlank()) server = pasted
+                        },
+                        modifier = Modifier.tvFocusBorder(accent, RoundedCornerShape(50))
+                    ) {
                         Icon(Icons.Default.ContentPaste, null, tint = accent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Coller l'adresse", color = NexoraColors.TextPrimary, fontSize = 12.sp)
@@ -684,7 +723,9 @@ class SettingsActivity : AppCompatActivity() {
                                     onClick = onOpenHome,
                                     colors = ButtonDefaults.buttonColors(containerColor = NexoraColors.Green),
                                     shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusBorder(Color.White, RoundedCornerShape(8.dp))
                                 ) {
                                     Text("Accéder à l'accueil", color = Color.White, fontWeight = FontWeight.Bold)
                                 }
@@ -706,7 +747,10 @@ class SettingsActivity : AppCompatActivity() {
                                     Text(syncState.message, color = NexoraColors.Red, fontSize = 13.sp, modifier = Modifier.weight(1f))
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                TextButton(onClick = onResetState) {
+                                TextButton(
+                                    onClick = onResetState,
+                                    modifier = Modifier.tvFocusBorder(accent, RoundedCornerShape(50))
+                                ) {
                                     Text("Réessayer", color = accent, fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -727,7 +771,10 @@ class SettingsActivity : AppCompatActivity() {
                     enabled = canSubmit,
                     colors = ButtonDefaults.buttonColors(containerColor = accent),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .tvFocusBorder(Color.White, RoundedCornerShape(10.dp))
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -752,7 +799,11 @@ class SettingsActivity : AppCompatActivity() {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    OutlinedButton(onClick = onSyncAll, enabled = !isLoading) {
+                    OutlinedButton(
+                        onClick = onSyncAll,
+                        enabled = !isLoading,
+                        modifier = Modifier.tvFocusBorder(accent, RoundedCornerShape(50))
+                    ) {
                         Icon(Icons.Default.Refresh, null, tint = accent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Tout actualiser", color = NexoraColors.TextPrimary, fontSize = 12.sp)
@@ -760,51 +811,80 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 playlists.forEach { pl ->
                     val isActive = pl.id == activeId
+                    var areaFocused by remember(pl.id) { mutableStateOf(false) }
                     Surface(
-                        onClick = { onActivatePlaylist(pl.id) },
-                        color = if (isActive) accent.copy(alpha = 0.12f) else NexoraColors.BgCard,
+                        color = when {
+                            areaFocused -> NexoraColors.BgElevated
+                            isActive -> accent.copy(alpha = 0.12f)
+                            else -> NexoraColors.BgCard
+                        },
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(
-                            if (isActive) 1.5.dp else 1.dp,
-                            if (isActive) accent else NexoraColors.GlassBorder
+                            if (areaFocused) 2.dp else if (isActive) 1.5.dp else 1.dp,
+                            if (areaFocused || isActive) accent else NexoraColors.GlassBorder
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.Tv,
-                                contentDescription = null,
-                                tint = when (pl.mode) {
-                                    Store.MODE_XTREAM -> NexoraColors.Blue
-                                    Store.MODE_STALKER -> NexoraColors.Orange
-                                    else -> NexoraColors.Green
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    pl.displayName() + if (isActive) " · ACTIVE" else "",
-                                    color = if (isActive) Color.White else NexoraColors.TextPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { areaFocused = it.isFocused }
+                                    .clickable { onActivatePlaylist(pl.id) }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Tv,
+                                    contentDescription = null,
+                                    tint = when (pl.mode) {
+                                        Store.MODE_XTREAM -> NexoraColors.Blue
+                                        Store.MODE_STALKER -> NexoraColors.Orange
+                                        else -> NexoraColors.Green
+                                    },
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Text(pl.subtitle(), color = NexoraColors.TextSecondary, fontSize = 11.5.sp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        pl.displayName() + if (isActive) " · ACTIVE" else "",
+                                        color = if (isActive) Color.White else NexoraColors.TextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(pl.subtitle(), color = NexoraColors.TextSecondary, fontSize = 11.5.sp)
+                                }
                             }
-                            IconButton(onClick = { onSyncPlaylist(pl.id) }, enabled = !isLoading) {
-                                Icon(Icons.Default.Refresh, "Actualiser", tint = accent)
-                            }
-                            IconButton(onClick = { onEditPlaylist(pl.id) }, enabled = !isLoading) {
-                                Icon(Icons.Default.Edit, "Modifier", tint = NexoraColors.TextPrimary)
-                            }
-                            IconButton(onClick = { deleteTarget = pl }, enabled = !isLoading) {
-                                Icon(Icons.Default.Delete, "Supprimer", tint = NexoraColors.Red)
-                            }
+                            NexoraIconButton(
+                                onClick = { onSyncPlaylist(pl.id) },
+                                icon = Icons.Default.Refresh,
+                                contentDescription = "Actualiser",
+                                tint = accent,
+                                accent = accent,
+                                enabled = !isLoading
+                            )
+                            NexoraIconButton(
+                                onClick = { onEditPlaylist(pl.id) },
+                                icon = Icons.Default.Edit,
+                                contentDescription = "Modifier",
+                                tint = NexoraColors.TextPrimary,
+                                accent = accent,
+                                enabled = !isLoading
+                            )
+                            NexoraIconButton(
+                                onClick = { deleteTarget = pl },
+                                icon = Icons.Default.Delete,
+                                contentDescription = "Supprimer",
+                                tint = NexoraColors.Red,
+                                accent = accent,
+                                enabled = !isLoading
+                            )
+                            Spacer(Modifier.width(6.dp))
                         }
                     }
                 }

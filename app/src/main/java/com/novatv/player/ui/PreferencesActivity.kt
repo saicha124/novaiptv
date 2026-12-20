@@ -80,6 +80,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +88,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -214,6 +217,11 @@ class PreferencesActivity : AppCompatActivity() {
         isSyncing: Boolean
     ) {
         val store = repo.store
+        val firstFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(200)
+            runCatching { firstFocusRequester.requestFocus() }
+        }
         var appTheme by remember(tick) { mutableStateOf(store.appTheme) }
         var appAccent by remember(tick) { mutableStateOf(store.appAccent) }
         var oledMode by remember(tick) { mutableStateOf(store.oledMode) }
@@ -392,7 +400,8 @@ class PreferencesActivity : AppCompatActivity() {
                 subtitle = "Xtream Codes, portail Stalker (MAC) ou URL/fichier M3U",
                 icon = Icons.Default.AddCircleOutline,
                 iconTint = accent,
-                accent = accent
+                accent = accent,
+                modifier = Modifier.focusRequester(firstFocusRequester)
             ) {
                 startActivity(Intent(this@PreferencesActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_NEW, true))
             }

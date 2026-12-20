@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.focusable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -122,6 +121,7 @@ fun TopInfoSection(
 ) {
     val name = playingChannel?.name ?: focusedChannel?.name
     val quality = playingChannel?.let { qualityOf(it.name) } ?: focusedChannel?.quality ?: "HD"
+    var miniFocused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -139,7 +139,12 @@ fun TopInfoSection(
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black)
-                    .border(1.5.dp, TvColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .border(
+                        if (miniFocused) 2.5.dp else 1.5.dp,
+                        if (miniFocused) Color.White else TvColors.Accent.copy(alpha = 0.45f),
+                        RoundedCornerShape(10.dp)
+                    )
+                    .onFocusChanged { miniFocused = it.isFocused }
                     .clickable { onMiniPlayerClick() }
             ) {
                 if (name == null) {
@@ -329,6 +334,7 @@ fun ChannelEpgRow(
         isPlaying -> Color(0xFF14273C)
         else -> TvColors.RowAlt1
     }
+    var starFocused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -339,9 +345,8 @@ fun ChannelEpgRow(
                 if (isFocused) TvColors.Accent else TvColors.Accent.copy(alpha = 0.45f),
                 RoundedCornerShape(0.dp)
             )
-            .focusable()
-            .clickable { onClick() }
             .onFocusChanged { if (it.isFocused) onFocus() }
+            .clickable { onClick() }
     ) {
         // Channel cell
         Row(
@@ -385,7 +390,14 @@ fun ChannelEpgRow(
                         text = "★",
                         color = Color(0xFFFFD700),
                         fontSize = 12.sp,
-                        modifier = Modifier.clickable { onFavoriteClick() }
+                        modifier = Modifier
+                            .background(
+                                if (starFocused) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+                                RoundedCornerShape(4.dp)
+                            )
+                            .onFocusChanged { starFocused = it.isFocused }
+                            .clickable { onFavoriteClick() }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
                 Text(

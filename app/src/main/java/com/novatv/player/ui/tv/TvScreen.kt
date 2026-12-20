@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ import com.novatv.player.model.Program
 import com.novatv.player.ui.tv.TvUiState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,6 +54,11 @@ fun TvScreen(
     onToggleGroup: (String) -> Unit = {}
 ) {
     var activeFocusArea by rememberSaveable { mutableStateOf("CATEGORIES") }
+    val sidebarFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150)
+        runCatching { sidebarFocusRequester.requestFocus() }
+    }
     var showFavDialog by remember { mutableStateOf(false) }
     var showBouquetsDialog by remember { mutableStateOf(false) }
     var playingChannelId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -71,7 +79,10 @@ fun TvScreen(
     BackHandler {
         when (activeFocusArea) {
             "CHANNELS_LIST", "EPG_GRID" -> activeFocusArea = "GROUPS"
-            "GROUPS" -> activeFocusArea = "CATEGORIES"
+            "GROUPS" -> {
+                activeFocusArea = "CATEGORIES"
+                runCatching { sidebarFocusRequester.requestFocus() }
+            }
             "CATEGORIES" -> onBack()
         }
     }
@@ -113,7 +124,8 @@ fun TvScreen(
                     onFocusAreaChange = { activeFocusArea = it },
                     onHomeClick = onHomeClick,
                     onNavigate = onNavigate,
-                    onBouquetClick = { showBouquetsDialog = true }
+                    onBouquetClick = { showBouquetsDialog = true },
+                    selectedFocusRequester = sidebarFocusRequester
                 )
             }
             if (bouquetsWidth > 0.dp) {

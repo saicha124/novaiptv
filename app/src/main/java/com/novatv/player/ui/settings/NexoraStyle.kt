@@ -2,6 +2,7 @@ package com.novatv.player.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -38,9 +40,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -77,6 +81,64 @@ object NexoraColors {
     fun bgFromTheme(themeId: String, oled: Boolean): Color = when {
         oled || themeId == "oled" -> Color(0xFF000000)
         else -> Bg
+    }
+}
+
+/**
+ * Contour de focus visible à la télécommande. À placer avant le cliquable
+ * (bouton, Surface, carte…) pour que l'état de focus soit bien observé.
+ */
+@Composable
+fun Modifier.tvFocusBorder(
+    accent: Color,
+    shape: Shape = RoundedCornerShape(10.dp),
+    idleWidth: Dp = 0.dp,
+    idleColor: Color = Color.Transparent,
+    focusedWidth: Dp = 2.dp
+): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .border(
+            width = if (focused) focusedWidth else idleWidth,
+            color = if (focused) accent else idleColor,
+            shape = shape
+        )
+}
+
+/** Bouton d'icône avec contour et fond visibles quand la télécommande le sélectionne. */
+@Composable
+fun NexoraIconButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    accent: Color = NexoraColors.Blue,
+    enabled: Boolean = true
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(48.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) accent else Color.Transparent,
+                shape = shape
+            )
+            .background(
+                color = if (focused) accent.copy(alpha = 0.28f) else Color.Transparent,
+                shape = shape
+            )
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (focused) Color.White else tint
+        )
     }
 }
 
@@ -194,6 +256,7 @@ fun SettAction(
     value: String? = null,
     showChevron: Boolean = true,
     accent: Color = NexoraColors.Blue,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -202,7 +265,7 @@ fun SettAction(
         color = if (isFocused) NexoraColors.BgElevated else NexoraColors.BgCard,
         shape = RoundedCornerShape(10.dp),
         border = if (isFocused) BorderStroke(1.5.dp, accent) else BorderStroke(1.dp, NexoraColors.GlassBorder),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
             .onFocusChanged { isFocused = it.isFocused }
