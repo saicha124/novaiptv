@@ -3132,10 +3132,9 @@ class PlayerActivity : AppCompatActivity() {
             PopcornProxy.isRunning() && PopcornProxy.needsFallback()
         ) {
             val status = PopcornProxy.lastHttpStatus
-            // Lien de stockage expiré (401/403) : on vide le cache Popcorn et on
-            // redemande un lien frais au portail, au lieu de rejouer l'adresse
-            // d'origine qui est elle aussi expirée.
-            if (isPopcornAuthExpired(status) && popcornAuthRetries < 2) {
+            // Lien de stockage réellement expiré (401/403 confirmé par PopcornProxy) :
+            // on vide le cache et on redemande un lien frais au portail.
+            if (PopcornProxy.isAuthFailed() && isPopcornAuthExpired(status) && popcornAuthRetries < 2) {
                 recoverPopcornAuth(exo)
                 return
             }

@@ -67,12 +67,20 @@ class App : Application() {
             override fun onActivityStarted(activity: Activity) {
                 started += 1
                 if (started == 1) CrashLog.setForeground(true)
-                // Premier écran affiché : reprend les téléchargements laissés
-                // en attente par l'arrêt de l'application (le service ne
-                // redémarre pas tout seul avec le processus).
-                if (started == 1) Thread {
-                    runCatching { OfflineDownloads.resumePending(this@App) }
-                }.apply { isDaemon = true }.start()
+                // Premier écran affiché : reprend les téléchargements en différé
+                // hors fil principal (évite le gel Thread.start / SimpleCache
+                // observé au démarrage sur Android 17 et Mi Box S).
+                if (started == 1) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (started > 0) {
+                            java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                                Thread(r, "novatv-resume-dl").apply { isDaemon = true }
+                            }.execute {
+                                runCatching { OfflineDownloads.resumePending(this@App) }
+                            }
+                        }
+                    }, 3_000L)
+                }
             }
 
             override fun onActivityStopped(activity: Activity) {

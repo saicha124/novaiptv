@@ -1865,7 +1865,18 @@ class Store(context: Context) {
         val global = File(dir, "vod_$kind.json")
         fun stamp(file: File) =
             if (file.exists()) "${file.length()}|${file.lastModified()}" else "-"
-        return stamp(primary) + "/" + stamp(global)
+        val pid = activePlaylistId
+        val catPrefix = "vodcat_${kind}_"
+        val catSuffix = if (pid.isBlank()) ".json" else "_$pid.json"
+        var catCount = 0
+        var catBytes = 0L
+        dir.listFiles()?.forEach { f ->
+            if (f.name.startsWith(catPrefix) && f.name.endsWith(catSuffix)) {
+                catCount++
+                catBytes += f.length()
+            }
+        }
+        return stamp(primary) + "/" + stamp(global) + "/$catCount:$catBytes"
     }
 
     /** Catégorie enregistrée dans le cache de la playlist qui l'a fournie. */

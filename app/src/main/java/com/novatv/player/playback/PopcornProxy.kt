@@ -77,8 +77,8 @@ object PopcornProxy {
     private const val FALLBACK_SAFE_SECONDS = 8
     /** Attente maximale dans streamFromCache avant de fermer la socket locale (ms). */
     private const val STREAM_WAIT_TIMEOUT_MS = 45_000L
-    /** Délai de lecture amont : détecte un serveur muet sans couper un flux lent. */
-    private const val UPSTREAM_READ_TIMEOUT_S = 15L
+    /** Délai de lecture amont : aligné sur vionix_native (35 s) pour ne pas couper un flux lent. */
+    private const val UPSTREAM_READ_TIMEOUT_S = 35L
 
     /** Une session de lecture : adresse locale, taille du fichier si connue. */
     data class Session(val sourceUrl: String, val localUrl: String, val totalBytes: Long)
@@ -136,6 +136,9 @@ object PopcornProxy {
     @Volatile var durationSec = 0.0
 
     fun isRunning(): Boolean = !stopped && session != null
+
+    /** Vrai uniquement si le serveur a répondu HTTP 401/403 (lien expiré). */
+    fun isAuthFailed(): Boolean = authFailed
 
     fun localUrl(): String = session?.localUrl.orEmpty()
 
@@ -697,7 +700,7 @@ object PopcornProxy {
                     if (contentType.startsWith("video/", ignoreCase = true) && upstreamContentType.isBlank()) {
                         upstreamContentType = contentType
                     }
-                    if (connStartBytes == initialOffset) {
+                    if (connStartBytes == initialOffset || !response.isSuccessful) {
                         TimingLog.log(
                             "popcorn: HTTP ${response.code} · ct=${contentType.substringBefore(';')} " +
                                 "· offset=$offset · burst=$useMicroBurst · total=$totalBytes"
@@ -917,15 +920,14 @@ object PopcornProxy {
      */
     private fun shouldBurstReset(mbps: Double, connectionBytes: Long, now: Long): Boolean {
         if (!rangeSupported) return false
-        val required = maxOf(REQUIRED_MBPS, buffer.videoMbps())
-        val severelyThrottled = mbps in 0.05..(required * 0.45) && connectionBytes >= 1L * 1024L * 1024L
-        if (!severelyThrottled && connectionBytes < 4L * 1024L * 1024L) return false
+        // Règle stricte vionix_native : ne jamais réinitialiser avant 4 Mo reçus
+        // et 2 Mo de coussin devant le lecteur (évite les boucles 401/503 sur flux lent).
+        if (connectionBytes < 4L * 1024L * 1024L) return false
         if (now - lastResetAt < 4_000L) return false
         if (uselessResets >= 2 && now < lastResetAt + RESET_COOLDOWN_MS) return false
-        if (!severelyThrottled) {
-            val cushionBytes = (downOffset - viewerOffset).coerceAtLeast(0L)
-            if (cushionBytes < 2L * 1024L * 1024L) return false
-        }
+        val cushionBytes = (downOffset - viewerOffset).coerceAtLeast(0L)
+        if (cushionBytes < 2L * 1024L * 1024L) return false
+        val required = maxOf(REQUIRED_MBPS, buffer.videoMbps())
         return mbps < required * 0.85
     }
 

@@ -350,12 +350,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             )
             TimingLog.log("accueil: total en ${System.currentTimeMillis() - tAll} ms")
 
-            // Si le catalogue en cache ne suffit pas (aucun film ou aucune rangée
-            // de genre), on complète par catégorie en arrière-plan (borné).
-            val hasAllGenreRails = HomeRailBuilder.GENRES.all { g ->
-                _state.value.rails.any { it.id == g.id }
-            }
-            if (prepared.films.isEmpty() || prepared.series.isEmpty() || !hasAllGenreRails) {
+            // Si le catalogue en cache est déjà vide, on complète par catégorie
+            // (borné). Si des films/séries sont déjà en cache sur disque, on évite
+            // de saturer le portail Stalker pendant que l'utilisateur lance un flux.
+            if (prepared.films.isEmpty() || prepared.series.isEmpty()) {
                 launch { fillFromPortal(prepared, liveInput, hidden) }
             }
         }

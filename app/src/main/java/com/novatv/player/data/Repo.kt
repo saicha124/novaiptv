@@ -491,7 +491,16 @@ class Repo(context: Context) {
         // qu'un hôte l'exige, on le lui envoie ensuite. Le cookie reste toujours là.
         val needsToken = isPortal || (host != null && storageAuth[host] == 1)
         val headers = linkedMapOf<String, String>()
-        headers["User-Agent"] = Stalker.UA
+        // Camouflage Anti-DPI (vionix_native AntiBridageShieldManager) : sur les
+        // stockages CDN hors portail, utiliser un User-Agent Chrome 124 évite le
+        // ciblage DPI/bridage FAI sur « MAG200 ». En cas de refus 401, les modes
+        // 1 et 2 retombent automatiquement sur l'agent MAG250 d'origine.
+        val useCamouflage = store.antiBridageShield && !isPortal && mode == 0
+        headers["User-Agent"] = if (useCamouflage) {
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        } else {
+            Stalker.UA
+        }
         headers["Cookie"] = cookie
         if (root.isNotBlank()) headers["Referer"] = root
         if (isPortal) headers["X-User-Agent"] = Stalker.XUA
@@ -504,6 +513,7 @@ class Repo(context: Context) {
                 headers["User-Agent"] = Stalker.UA
             }
             mode >= 1 && !isPortal -> {
+                headers["User-Agent"] = Stalker.UA
                 headers.remove("Cookie")
                 headers.remove("Referer")
                 headers.remove("Authorization")
@@ -1205,8 +1215,11 @@ class Repo(context: Context) {
      */
     suspend fun vodPreview(kind: String, limit: Int = 20): List<VodItem> =
         withContext(Dispatchers.IO) {
-            val cached = store.loadVod(kind)
-            if (cached.isNotEmpty()) return@withContext visibleVod(tagSource(cached)).take(limit)
+            val playlistId = store.activePlaylistId
+            val cachedFull = store.loadVod(kind)
+            if (cachedFull.isNotEmpty()) return@withContext visibleVod(tagSource(cachedFull)).take(limit)
+            val cachedCats = store.loadCachedVodCategories(kind, playlistId)
+            if (cachedCats.isNotEmpty()) return@withContext visibleVod(tagSource(cachedCats)).take(limit)
             val snapshot = sourceSnapshot()
             if (store.sourceMode == Store.MODE_STALKER) {
                 val session = runCatching { ensureStalker() }.getOrNull()
@@ -1215,6 +1228,11 @@ class Repo(context: Context) {
                     Stalker.vodPreview(http, session, kind, limit)
                 }.getOrDefault(emptyList())
                 if (!sourceUnchanged(snapshot)) return@withContext emptyList()
+                if (preview.isNotEmpty()) {
+                    runCatching {
+                        store.saveVodCategoryForPlaylist(kind, "home_preview", preview, playlistId)
+                    }
+                }
                 return@withContext visibleVod(tagSource(preview))
             }
             loadVod(kind).take(limit)
@@ -1402,9 +1420,11 @@ class Repo(context: Context) {
     fun cachedVod(kind: String): List<VodItem> {
         val key = sourceSnapshot() + "|" + store.vodCacheStamp(kind)
         synchronized(vodMemoryLock) { vodMemory[key]?.let { return it } }
-        val loaded = visibleVod(tagSource(store.loadVod(kind)))
+        val full = store.loadVod(kind)
+        val raw = if (full.isNotEmpty()) full else store.loadCachedVodCategories(kind, store.activePlaylistId)
+        val loaded = visibleVod(tagSource(raw))
         // Un très gros catalogue n'est pas gardé : la mémoire de la box est limitée.
-        if (loaded.size <= VOD_MEMORY_MAX) {
+        if (loaded.isNotEmpty() && loaded.size <= VOD_MEMORY_MAX) {
             synchronized(vodMemoryLock) {
                 if (vodMemory.size >= 2) vodMemory.clear()
                 vodMemory[key] = loaded

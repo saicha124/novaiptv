@@ -49,11 +49,11 @@ object LiveDvr {
     private const val MARGIN_SEC = 90L
     private const val CHUNK = 64 * 1024
     private const val FIRST_FRAME_WAIT_MS = 60_000L
-    /** Sans octet reçu pendant ce délai, l'amont est considéré muet (vionix_native : 10 s). */
-    private const val UPSTREAM_READ_TIMEOUT_S = 10L
-    /** Watchdog Live : coupe une socket bloquée après 7 s sans données (10 s au 1er octet). */
-    private const val LIVE_WATCHDOG_SILENCE_MS = 7_000L
-    private const val LIVE_WATCHDOG_INITIAL_MS = 10_000L
+    /** Sans octet reçu pendant ce délai, l'amont est considéré muet (aligné vionix_native : 10 s). */
+    private const val UPSTREAM_READ_TIMEOUT_S = 15L
+    /** Watchdog Live : coupe uniquement une socket vraiment muette (évite le flood HTTP 503/401). */
+    private const val LIVE_WATCHDOG_SILENCE_MS = 10_000L
+    private const val LIVE_WATCHDOG_INITIAL_MS = 15_000L
     private const val MAX_HEADER_LINES = 256
     private const val MAX_REQUEST_LINE = 8192
     private const val POLL_MS = 250L
@@ -544,16 +544,16 @@ object LiveDvr {
         code in 400..499 && code != 408 && code != 429
 
     /**
-     * Reconnexion fantôme immédiate (0 ms au 1er drop, inspiré de vionix_native)
-     * pour rattraper le flux avant que la réserve disque ne baisse.
+     * Backoff prudent (anti-flood Stalker : évite les rafales HTTP 503 / 401
+     * observées avec une reconnexion 0 ms sur les serveurs mono-session).
      */
     private fun backoffMs(attempt: Int): Long {
         val ms = when (attempt) {
-            1 -> 0L
-            2 -> 500L
-            3 -> 1_200L
-            4 -> 2_500L
-            5 -> 5_000L
+            1 -> 500L
+            2 -> 1_200L
+            3 -> 2_500L
+            4 -> 5_000L
+            5 -> 8_000L
             else -> MAX_RECONNECT_DELAY_MS
         }
         return ms.coerceAtMost(MAX_RECONNECT_DELAY_MS)
@@ -615,8 +615,6 @@ object LiveDvr {
                     // Watchdog actif (vionix_native) : coupe une socket muette au bout de 7 s
                     // (10 s avant le tout premier octet) pour déclencher une reconnexion 0 ms.
                     val streamStartedAt = System.currentTimeMillis()
-                    var lowRateSince = 0L
-                    var lastLowResetAt = 0L
                     val watchdog = thread(name = "LiveDvr-wd-${session.config.id}", isDaemon = true) {
                         while (session.active && session.writerGeneration == myGen && session.currentCall === call) {
                             try {
@@ -630,25 +628,9 @@ object LiveDvr {
                             val silence = now - ref
                             val limit = if (last > streamStartedAt) LIVE_WATCHDOG_SILENCE_MS else LIVE_WATCHDOG_INITIAL_MS
                             if (silence >= limit) {
-                                TimingLog.log("dvr: watchdog silence ${silence}ms · reconnexion immédiate")
+                                TimingLog.log("dvr: watchdog silence ${silence}ms · reconnexion")
                                 runCatching { call.cancel() }
                                 break
-                            }
-                            // Détecte un flux Live étranglé (« goutte-à-goutte » < 0,8 Mbit/s
-                            // pendant 8 s, comme zp.1.az11111.com mesuré à 0,32 Mbit/s).
-                            val mbps = session.rateBytesPerSec * 8.0 / 1_000_000.0
-                            val backpressured = session.writePos - session.consumerPos >= session.capacity - CHUNK
-                            if (!backpressured && last > streamStartedAt && mbps in 0.01..0.80) {
-                                if (lowRateSince == 0L) lowRateSince = now
-                                if (now - lowRateSince >= 8_000L && now - lastLowResetAt >= 20_000L) {
-                                    lastLowResetAt = now
-                                    lowRateSince = 0L
-                                    TimingLog.log("dvr: débit étranglé (${"%.2f".format(mbps)} Mbit/s) · reconnexion 0 ms")
-                                    runCatching { call.cancel() }
-                                    break
-                                }
-                            } else {
-                                lowRateSince = 0L
                             }
                         }
                     }
