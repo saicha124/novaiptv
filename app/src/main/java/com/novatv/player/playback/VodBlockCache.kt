@@ -70,13 +70,16 @@ class VodBlockCache(
             return VodBlockCache(dir, totalBytes, quota(context))
         }
 
-        /** Supprime les sessions d'autres adresses restées sur le disque. */
-        fun pruneOtherSessions(context: Context, keepUrl: String) {
+        /** Supprime les sessions d'autres adresses restées sur le disque (en protégeant éventuellement un préchargement suivant). */
+        fun pruneOtherSessions(context: Context, keepUrl: String, alsoKeepUrl: String? = null) {
             val base = File(context.cacheDir, "vionix_vod_blocks")
             val keep = sessionDirName(keepUrl)
+            val keep2 = alsoKeepUrl?.takeIf { it.isNotBlank() }?.let { sessionDirName(it) }
             runCatching {
                 base.listFiles()?.forEach { file ->
-                    if (file.isDirectory && file.name != keep) file.deleteRecursively()
+                    if (file.isDirectory && file.name != keep && file.name != keep2) {
+                        file.deleteRecursively()
+                    }
                 }
             }
         }

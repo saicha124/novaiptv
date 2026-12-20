@@ -424,6 +424,12 @@ class PlayerActivity : AppCompatActivity() {
                         )
                     }
                     if (dvrActive) {
+                        // Avant de renoncer au DVR sur une chaîne FHD/4K qui sature,
+                        // tente une variante HD/SD du même nom dans la playlist.
+                        if (tryLowerQualityChannelFallback()) {
+                            handler.postDelayed(this, WATCH_MS)
+                            return
+                        }
                         // Le tampon local ne donne plus d'image : le relancer en
                         // boucle ne sert à rien, on repasse une fois en direct.
                         val src = dvrSourceUrl
@@ -1012,9 +1018,13 @@ class PlayerActivity : AppCompatActivity() {
             .build()
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
         val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
-        // Bouclier du soir : départ à 0,94×, puis paliers selon la réserve.
-        // (Désactivé en mode économie : le ralentissement coûte du décodage.)
-        val shieldSpeed = eveningShield.configure(evening && !repo.store.ecoMode, 0)
+        // Bouclier du soir : VOD en mode amortisseur invisible (0,95 -> 0,90 -> 0,85),
+        // Live en mode réactif (0,94 -> 0,60). Désactivé en mode économie.
+        val shieldSpeed = eveningShield.configure(
+            active = evening && !repo.store.ecoMode,
+            rebufferCount = 0,
+            vodMode = directMode
+        )
         exo.playbackParameters = PlaybackParameters(shieldSpeed)
         exo.setAudioAttributes(
             AudioAttributes.Builder()
@@ -1797,7 +1807,15 @@ class PlayerActivity : AppCompatActivity() {
         if (directMode) vodId else current?.id.orEmpty()
 
     /** Retard effectif (override de la chaîne/du film, sinon réglage global). */
-    private fun effectiveRetardSec(): Int = repo.store.retardFor(currentRetardKey())
+    private fun effectiveRetardSec(): Int {
+        val key = currentRetardKey()
+        if (repo.store.hasRetardOverride(key)) return repo.store.retardFor(key)
+        val base = repo.store.startRetardSec
+        if (repo.store.autoEveningRetard && isEveningHours()) {
+            return maxOf(base, 60)
+        }
+        return base
+    }
 
     /** Libellé court du tampon de départ choisi, pour le bouton du lecteur. */
     private fun retardLabel(sec: Int): String = when {
@@ -2413,7 +2431,8 @@ class PlayerActivity : AppCompatActivity() {
                 this,
                 playbackUrl,
                 resume = resume,
-                cacheKey = cacheKey
+                cacheKey = cacheKey,
+                titleHint = streamLabel
             )
             if (popcorn != null) {
                 popcornSourceUrl = playbackUrl
@@ -2867,25 +2886,29 @@ class PlayerActivity : AppCompatActivity() {
         // tôt, et de toute façon à 75 % de l'épisode.
         val reached75 = exo.currentPosition * 4L >= duration * 3L
         val sourceRisk = repo.store.sourceMode == Store.MODE_STALKER
-        val ready = if (sourceRisk) remaining <= 20_000L else reached75 || remaining <= 20_000L
+        val ready = if (sourceRisk) remaining <= 20_000L
+        else reached75 || remaining <= 240_000L
         if (!ready) return
         nextPrepared = true
         TimingLog.log("lecture: préparation de l'épisode suivant · reste ${remaining / 1000}s")
         lifecycleScope.launch {
             val cmd = nextCmd
+            val targetId = nextId
             val url = repo.resolveEpisode(cmd, nextNumber)
             if (url.isNotBlank() && nextCmd == cmd) {
                 nextUrl = url
                 TimingLog.log("lecture: lien de l'épisode suivant prêt")
                 if (repo.store.vodCache && !LiveDvr.isHls(url)) {
-                    withContext(Dispatchers.IO) {
-                        VodCache.prefetch(
+                    val nextCacheKey = if (targetId.isNotBlank()) "vod:$targetId" else url
+                    val written = withContext(Dispatchers.IO) {
+                        PopcornProxy.prefetchNextEpisode(
                             applicationContext,
                             url,
+                            nextCacheKey,
                             24L * 1024L * 1024L
                         )
                     }
-                    TimingLog.log("lecture: 24 Mo de l'épisode suivant préchargés")
+                    TimingLog.log("lecture: ${written / (1024 * 1024)} Mo de l'épisode suivant préchargés (Popcorn)")
                 }
             }
         }
@@ -3367,9 +3390,25 @@ class PlayerActivity : AppCompatActivity() {
             val elapsed = if (startLeadSince > 0L) {
                 (System.currentTimeMillis() - startLeadSince) / 1000L
             } else 0L
+            val targetSec = (startRetardMs() / 1000L).coerceAtLeast(1L)
             val remaining = ((startLeadWaitMs() / 1000L) - elapsed).coerceAtLeast(0L)
-            binding.preloadBar.visibility = View.GONE
-            binding.preloadText.text = "Préchargement : $remaining s restants"
+            val popcornActive = popcornSourceUrl.isNotBlank() && PopcornProxy.isRunning()
+            if (popcornActive) {
+                val diskSec = PopcornProxy.cachedAheadSeconds()
+                val speed = PopcornProxy.buffer.downloadMbps()
+                val need = PopcornProxy.buffer.videoMbps()
+                binding.preloadBar.visibility = View.VISIBLE
+                binding.preloadBar.progress = (diskSec * 100 / targetSec.toInt()).coerceIn(0, 100)
+                val shieldTag = if (isEveningHours()) "Bouclier 18h-00h" else "Préchargement"
+                val speedPart = if (speed > 0.05 && need > 0.05) {
+                    " · ${"%.1f".format(speed)} / ${"%.1f".format(need)} Mbit/s"
+                } else ""
+                binding.preloadText.text =
+                    "$shieldTag : $diskSec / $targetSec s$speedPart · OK pour lancer"
+            } else {
+                binding.preloadBar.visibility = View.GONE
+                binding.preloadText.text = "Préchargement : $remaining s restants · OK pour lancer"
+            }
             return
         }
         // Jamais de barre « Préchargement » sur une image qui joue.
@@ -3532,6 +3571,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun tune(position: Int, showZap: Boolean = true) {
         if (list.isEmpty()) return
+        if (showZap) liveFallbackTriedIds.clear()
         if (directMode) leaveDirectMode()
         authAttempts = 0
         failoverAttempts = 0
@@ -4264,6 +4304,51 @@ class PlayerActivity : AppCompatActivity() {
     private fun startRetardMs(): Long = effectiveRetardSec() * 1000L
 
     /** Attente maximale pour l'avance de départ d'un film : la même valeur, 40 s au plus. */
+    private var liveFallbackTriedIds = HashSet<String>()
+
+    /**
+     * Repli automatique FHD -> HD -> SD sur le direct si une chaîne bloque en
+     * soirée : cherche une variante plus légère du même nom dans la playlist.
+     */
+    private fun tryLowerQualityChannelFallback(): Boolean {
+        if (directMode) return false
+        val ch = current ?: return false
+        fun qualityRank(name: String): Int {
+            val u = name.uppercase()
+            return when {
+                u.contains("4K") || u.contains("UHD") || u.contains("2160") -> 4
+                u.contains("FHD") || u.contains("1080") -> 3
+                u.contains("HD") || u.contains("720") -> 2
+                u.contains("SD") || u.contains("480") || u.contains("LOW") -> 1
+                else -> 2
+            }
+        }
+        fun baseKey(name: String): String = name.lowercase()
+            .replace(Regex("\\b(4k|uhd|fhd|hd|sd|hevc|h265|1080p|720p|480p|low|hq|backup|fr|france)\\b"), " ")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        val myRank = qualityRank(ch.name)
+        val myBase = baseKey(ch.name)
+        if (myBase.length < 2) return false
+        liveFallbackTriedIds.add(ch.id)
+        val candidateIdx = list.indices.firstOrNull { idx ->
+            val other = list[idx]
+            other.id !in liveFallbackTriedIds &&
+                baseKey(other.name) == myBase &&
+                qualityRank(other.name) < myRank
+        } ?: return false
+        val target = list[candidateIdx]
+        liveFallbackTriedIds.add(target.id)
+        TimingLog.log("live: repli qualité auto «${ch.name}» -> «${target.name}»")
+        Toast.makeText(
+            this,
+            "Anti-coupure : bascule vers ${target.name}",
+            Toast.LENGTH_SHORT
+        ).show()
+        handler.post { tune(candidateIdx, showZap = false) }
+        return true
+    }
+
     private fun startLeadWaitMs(): Long = startRetardMs().coerceAtMost(START_RETARD_MAX_MS)
 
     /**
@@ -4280,7 +4365,12 @@ class PlayerActivity : AppCompatActivity() {
         val diskAhead = if (popcornActive) PopcornProxy.cachedAheadSeconds() * 1000L else 0L
         val ahead = maxOf(exoAhead, diskAhead)
         val waited = System.currentTimeMillis() - startLeadSince
-        if (ahead < startRetardMs() && waited < startLeadWaitMs()) {
+        // Auto Soirée élastique : si la ligne dépasse largement le bitrate vidéo
+        // (>= 1,25×) et qu'on a déjà >= 15 s d'avance, inutile d'attendre 60-90 s.
+        val fastEnough = popcornActive && repo.store.autoEveningRetard &&
+            !repo.store.hasRetardOverride(currentRetardKey()) &&
+            ahead >= 15_000L && PopcornProxy.buffer.ratio() >= 1.25
+        if (!fastEnough && ahead < startRetardMs() && waited < startLeadWaitMs()) {
             binding.buffering.visibility = View.VISIBLE
             return
         }

@@ -15,8 +15,10 @@ package com.novatv.player.playback
 class EveningShield {
 
     companion object {
-        /** Palier de démarrage en heures chargées. */
+        /** Palier de démarrage en heures chargées (Live). */
         const val START_SPEED = 0.94f
+        /** Palier invisible de démarrage en VOD (Films/Séries : -5 % imperceptible). */
+        const val VOD_START_SPEED = 0.95f
         /** Délai entre deux changements de palier. */
         private const val COOLDOWN_MS = 12_000L
         /** Vitesse normale. */
@@ -28,6 +30,11 @@ class EveningShield {
     var active: Boolean = false
         private set
 
+    /** Vrai pour Films & Séries : amortisseur Sonic doux (0,95 -> 0,90 -> 0,85) + matelas disque. */
+    @Volatile
+    var vodMode: Boolean = false
+        private set
+
     /** Vitesse appliquée par le bouclier. */
     @Volatile
     var speed: Float = NORMAL_SPEED
@@ -37,10 +44,15 @@ class EveningShield {
     private var lastRebuffers = 0
 
     /** Active ou coupe le bouclier ; renvoie la vitesse à appliquer. */
-    fun configure(active: Boolean, rebufferCount: Int = 0): Float {
+    fun configure(active: Boolean, rebufferCount: Int = 0, vodMode: Boolean = false): Float {
         this.active = active
+        this.vodMode = vodMode
         lastRebuffers = rebufferCount
-        speed = if (active) START_SPEED else NORMAL_SPEED
+        speed = when {
+            !active -> NORMAL_SPEED
+            vodMode -> VOD_START_SPEED
+            else -> START_SPEED
+        }
         lastChangeAt = System.currentTimeMillis()
         return speed
     }
@@ -50,13 +62,34 @@ class EveningShield {
      * effective (mémoire et disque), [deficit] dit si le réseau ne couvre pas
      * le flux, [zeroSpeed] si plus rien n'arrive.
      *
-     * Hystérésis par palier : on descend vite pour protéger la réserve, et on
-     * remonte progressivement dès que la réserve repasse au-dessus du seuil de
-     * reprise (+8 s de marge) afin d'éviter l'effet yo-yo sans rester bloqué à
-     * 0,60× inutilement.
+     * En mode VOD ([vodMode] = true), on privilégie le matelas disque et un
+     * ralentissement quasi imperceptible (0,95 -> 0,90 -> 0,85), sans descendre
+     * à 0,75/0,65 tant qu'il reste au moins 15 s d'avance.
      */
     fun target(bufferedSec: Double, deficit: Boolean, zeroSpeed: Boolean): Float {
         if (!active) return NORMAL_SPEED
+        if (vodMode) {
+            val downVod = when {
+                bufferedSec < 10.0 || (zeroSpeed && bufferedSec < 14.0) -> 0.65f
+                bufferedSec < 15.0 || (zeroSpeed && bufferedSec < 22.0) -> 0.75f
+                bufferedSec < 30.0 || (deficit && bufferedSec < 45.0) -> 0.85f
+                bufferedSec < 50.0 || (deficit && bufferedSec < 75.0) -> 0.90f
+                bufferedSec < 75.0 || deficit -> VOD_START_SPEED
+                bufferedSec >= 90.0 && !deficit && !zeroSpeed -> NORMAL_SPEED
+                else -> speed
+            }
+            if (downVod > speed && !deficit && !zeroSpeed) {
+                return when {
+                    speed < 0.70f && bufferedSec >= 20.0 -> 0.75f
+                    speed < 0.80f && bufferedSec >= 32.0 -> 0.85f
+                    speed < 0.88f && bufferedSec >= 55.0 -> 0.90f
+                    speed < 0.93f && bufferedSec >= 75.0 -> VOD_START_SPEED
+                    bufferedSec >= 90.0 -> NORMAL_SPEED
+                    else -> speed
+                }
+            }
+            return if (downVod <= speed) downVod else speed
+        }
         val downTarget = when {
             bufferedSec < 10.0 || (zeroSpeed && bufferedSec < 18.0) ||
                 (deficit && bufferedSec < 22.0) -> 0.60f

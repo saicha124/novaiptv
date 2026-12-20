@@ -138,6 +138,19 @@ class AdaptiveBufferManager {
         }
     }
 
+    /** Estimation initiale à partir du titre (4K, 1080p/FHD, 720p/HD) avant le Content-Length. */
+    fun updateBitrateHint(title: String) {
+        if (effectiveVideoBitrateBps > 0.0 || title.isBlank()) return
+        val u = title.uppercase()
+        val mbps = when {
+            u.contains("4K") || u.contains("UHD") || u.contains("2160") -> 14.0
+            u.contains("1080") || u.contains("FHD") || u.contains("BLURAY") -> 6.5
+            u.contains("720") || u.contains("HD") -> 3.5
+            else -> 5.0
+        }
+        effectiveVideoBitrateBps = mbps * 1_000_000.0
+    }
+
     /** Estimation par résolution et codec, quand le fichier ne dit rien. */
     fun updateBitrateFromFormat(width: Int, height: Int, hevc: Boolean) {
         if (width <= 0 || height <= 0) return

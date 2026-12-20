@@ -1261,6 +1261,11 @@ class Store(context: Context) {
         putStr(CHANNEL_RETARD_KEY, Gson().toJson(map))
     }
 
+    /** Retard Auto Soirée (18h-00h) : pré-charge adaptative élastique sur films/séries & live. */
+    var autoEveningRetard: Boolean
+        get() = bool("autoEveningRetard", true)
+        set(value) = putBool("autoEveningRetard", value)
+
     /** Bouclier Anti-Bridage FAI (DoH IPv4 + camouflage UA non-auth + TCP Boost). */
     var antiBridageShield: Boolean
         get() = bool("antiBridageShield", true)

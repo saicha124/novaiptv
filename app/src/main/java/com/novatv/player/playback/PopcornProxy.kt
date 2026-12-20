@@ -51,11 +51,15 @@ object PopcornProxy {
     /** Tampon de lecture réseau (256 Ko). */
     private const val READ_BUFFER = 256 * 1024
     /** Débit minimal de référence si la vidéo n'a pas encore de bitrate (Mbit/s). */
-    private const val REQUIRED_MBPS = 3.5
+    private const val REQUIRED_MBPS = 5.0
     /** Secondes consécutives sous 85 % du débit requis avant Smart Burst Reset (vionix_native). */
     private const val RESET_TICKS = 2
     /** Cooldown après 2 resets sans gain (vionix_native : 25 s, relais par Parallel Boost). */
     private const val RESET_COOLDOWN_MS = 25_000L
+    /** Taille d'un Micro-Burst Range en soirée (4 Mo, reste dans le burst nginx limit_rate_after). */
+    private const val MICRO_BURST_BYTES = 4L * 1024L * 1024L
+    /** Cooldown du mode Micro-Burst après un refus HTTP temporaire (429/509). */
+    private const val MICRO_BURST_COOLDOWN_MS = 30_000L
     /** Watchdog VOD (vionix_native) : coupe une socket figée après 6,5 s sans octet. */
     private const val VOD_WATCHDOG_SILENCE_MS = 6_500L
     /** Distance au-delà de laquelle un seek repositionne le téléchargement amont. */
@@ -93,6 +97,12 @@ object PopcornProxy {
     @Volatile private var stopped = true
     @Volatile private var rangeSupported = true
     @Volatile private var parallelBoostDisabled = false
+    @Volatile private var boostFailures = 0
+    @Volatile private var boostCooldownUntilMs = 0L
+    @Volatile private var burstModeActive = false
+    @Volatile private var burstCooldownUntilMs = 0L
+    @Volatile private var forceFreshSocket = false
+    @Volatile private var prefetchedNextCacheKey = ""
     @Volatile private var downOffset = 0L
     /** Position réellement servie au lecteur sur la socket HTTP (backpressure). */
     @Volatile private var servedOffset = 0L
@@ -203,7 +213,8 @@ object PopcornProxy {
         url: String,
         durationSec: Double = 0.0,
         resume: Boolean = false,
-        cacheKey: String = url
+        cacheKey: String = url,
+        titleHint: String = ""
     ): Session? {
         stop()
         if (url.isBlank()) return null
@@ -214,15 +225,22 @@ object PopcornProxy {
             .retryOnConnectionFailure(true)
             .build()
         buffer.reset(0.0)
+        if (titleHint.isNotBlank()) buffer.updateBitrateHint(titleHint)
         lastHttpStatus = 0
         lastUpstreamError = ""
         rangeIgnored = false
         bufferFullPaused = false
         headersReady = false
-        VodBlockCache.pruneOtherSessions(context, cacheKey)
+        val keepNext = prefetchedNextCacheKey.takeIf { it.isNotBlank() && it != cacheKey }
+        VodBlockCache.pruneOtherSessions(context, cacheKey, keepNext)
         finished = false
         rangeSupported = true
         parallelBoostDisabled = false
+        boostFailures = 0
+        boostCooldownUntilMs = 0L
+        burstModeActive = buffer.isPeakHours()
+        burstCooldownUntilMs = 0L
+        forceFreshSocket = false
         uselessResets = 0
         resetCheckPending = false
         lastResetAt = 0L
@@ -230,8 +248,10 @@ object PopcornProxy {
         downloadFailures = 0
         // Clé stable : le cache survit à un nouveau lien signé (Stalker).
         val blockCache = VodBlockCache.forUrl(context, cacheKey, 0L)
-        val cachedAhead = if (resume) blockCache.getAvailableBytesFrom(0L) else 0L
-        if (!resume || cachedAhead <= 0L) {
+        val hasPrefetched = blockCache.getAvailableBytesFrom(0L) > 0L
+        if (cacheKey == prefetchedNextCacheKey) prefetchedNextCacheKey = ""
+        val cachedAhead = if (resume || hasPrefetched) blockCache.getAvailableBytesFrom(0L) else 0L
+        if ((!resume && !hasPrefetched) || cachedAhead <= 0L) {
             blockCache.clear()
             totalBytes = 0L
             downOffset = 0L
@@ -593,12 +613,28 @@ object PopcornProxy {
                 continue
             }
             bufferFullPaused = false
+            val nowReq = System.currentTimeMillis()
+            val useMicroBurst = rangeSupported && burstModeActive &&
+                nowReq >= burstCooldownUntilMs && totalBytes > 0L && offset < totalBytes
+            val burstEnd = if (useMicroBurst) {
+                minOf(offset + MICRO_BURST_BYTES - 1L, totalBytes - 1L)
+            } else -1L
             val request = Request.Builder()
                 .url(url)
                 .apply {
-                    if (rangeSupported && offset > 0L) header("Range", "bytes=$offset-")
+                    when {
+                        useMicroBurst -> header("Range", "bytes=$offset-$burstEnd")
+                        rangeSupported && offset > 0L -> header("Range", "bytes=$offset-")
+                    }
+                    // Force une nouvelle socket TCP après un burst reset ou en Micro-Burst
+                    // pour contourner `limit_rate_after` et le bridage par flux.
+                    if (forceFreshSocket || useMicroBurst) {
+                        header("Connection", "close")
+                    }
                 }
                 .build()
+            forceFreshSocket = false
+            var microBurstHitEnd = false
             var speedCheckAt = System.currentTimeMillis()
             var checkStart = offset
             val connStartBytes = offset
@@ -634,10 +670,18 @@ object PopcornProxy {
                         val code = response.code
                         lastUpstreamError = "HTTP $code"
                         if (code == 401 || code == 403 || code == 404 || code == 410 ||
-                            code == 429 || code == 451 || code == 456
+                            code == 429 || code == 451 || code == 456 || code == 509
                         ) {
+                            if (useMicroBurst && (code == 429 || code == 509 || code == 456)) {
+                                // Le serveur limite les requêtes courtes : retour temporaire en flux continu.
+                                burstModeActive = false
+                                burstCooldownUntilMs = System.currentTimeMillis() + MICRO_BURST_COOLDOWN_MS
+                                Log.w(TAG, "[MICRO_BURST] HTTP $code -> retour flux continu 30 s")
+                                throw IOException("HTTP $code")
+                            }
                             rangeSupported = false
                             parallelBoostDisabled = true
+                            burstModeActive = false
                             downloadFailures += 1
                             headersReady = true
                             if (code == 404 || code == 410 || code == 451) {
@@ -705,6 +749,10 @@ object PopcornProxy {
                         }
                         val read = stream.read(chunk)
                         if (read <= 0) {
+                            if (useMicroBurst && offset > burstEnd && (totalBytes <= 0L || offset < totalBytes)) {
+                                microBurstHitEnd = true
+                                break
+                            }
                             if (totalBytes > 0L && offset < totalBytes) {
                                 throw IOException("EOF prématuré à $offset/$totalBytes")
                             }
@@ -718,6 +766,10 @@ object PopcornProxy {
                         lastUpstreamAt = nowByte
                         lastVodByteAt = nowByte
                         buffer.recordBytesDownloaded(read.toLong(), nowByte)
+                        if (useMicroBurst && offset > burstEnd) {
+                            microBurstHitEnd = true
+                            break
+                        }
                         if (nowByte - speedCheckAt >= 1000L) {
                             val secs = (nowByte - speedCheckAt) / 1000.0
                             val mbps = (offset - checkStart) * 8.0 / secs / 1_000_000.0
@@ -742,7 +794,11 @@ object PopcornProxy {
                                     preResetMbps = mbps
                                     resetCheckPending = true
                                     intentionalReset = true
-                                    Log.i(TAG, "[VOD_BURST_RESET] Débit bridé (${"%.2f".format(mbps)} Mbit/s) -> reconnexion 0ms")
+                                    forceFreshSocket = true
+                                    if (rangeSupported && nowByte >= burstCooldownUntilMs) {
+                                        burstModeActive = true
+                                    }
+                                    Log.i(TAG, "[VOD_BURST_RESET] Débit bridé (${"%.2f".format(mbps)} Mbit/s) -> reconnexion socket fraîche 0ms")
                                     runCatching { call.cancel() }
                                     break
                                 }
@@ -773,6 +829,14 @@ object PopcornProxy {
                 else (400L * (1L shl (failures - 1).coerceAtMost(4)) + (50L..250L).random())
                     .coerceAtMost(8_000L)
                 if (waitMs > 0L) delay(waitMs)
+            }
+            if (microBurstHitEnd && !stopped && downloadGen.get() == myGen) {
+                failures = 0
+                if (totalBytes > 0L && offset >= totalBytes) {
+                    finished = true
+                    return
+                }
+                continue
             }
             if (intentionalReset && !stopped && downloadGen.get() == myGen) {
                 intentionalReset = false
@@ -820,21 +884,26 @@ object PopcornProxy {
     }
 
     /**
-     * Parallel Boost prudent : uniquement en cas de déficit réel de bande
-     * passante et quand le serveur a accepté les plages 206. S'arrête
-     * définitivement au premier refus pour respecter les limites fournisseur.
+     * Parallel Boost résilient : s'active en cas de déficit ou pendant les heures
+     * chargées (18h-00h), jusqu'à 140 Mo / 150 s d'avance (dans le quota Mi Box S).
+     * Inclut un watchdog 6,5 s, une priorité anti-trou (N+1 si réserve < 30 s) et
+     * un cooldown progressif (15 s -> 30 s -> 60 s) sur erreur transitoire au lieu
+     * d'une coupure définitive.
      */
     private fun maybeStartBoost(url: String, myGen: Int) {
         if (parallelBoostDisabled || !rangeSupported || totalBytes <= 0L) return
-        if (!buffer.isBandwidthDeficit()) return
-        if (cachedAheadSeconds() >= 45) return
+        val now = System.currentTimeMillis()
+        if (now < boostCooldownUntilMs) return
+        if (!buffer.isBandwidthDeficit() && !buffer.isPeakHours()) return
+        if (cachedAheadSeconds() >= 150) return
         if (boostJob?.isActive == true) return
         val blockCache = cache ?: return
-        val maxAhead = minOf(24L * 1024L * 1024L, blockCache.maxCacheBytes / 4)
+        val maxAhead = minOf(140L * 1024L * 1024L, blockCache.maxCacheBytes / 2)
         val current = scope ?: return
         boostJob = current.launch {
             runCatching {
-                var index = downOffset / BLOCK + 2
+                val leadAhead = if (cachedAheadSeconds() < 30) 1L else 2L
+                var index = downOffset / BLOCK + leadAhead
                 val http = client ?: return@launch
                 while (!stopped && downloadGen.get() == myGen && (index * BLOCK) - downOffset < maxAhead) {
                     if (blockCache.isBlockComplete(index)) {
@@ -847,32 +916,121 @@ object PopcornProxy {
                     val request = Request.Builder()
                         .url(url)
                         .header("Range", "bytes=$from-$to")
+                        .header("Connection", "close")
                         .build()
-                    http.newCall(request).execute().use { response ->
-                        val code = response.code
-                        if (code != 206) {
-                            parallelBoostDisabled = true
-                            return@use
-                        }
-                        val body = response.body ?: return@use
-                        val stream = body.byteStream()
-                        val chunk = ByteArray(READ_BUFFER)
-                        var at = from
+                    val call = http.newCall(request)
+                    var lastBoostByteAt = System.currentTimeMillis()
+                    val watchdog = current.launch {
                         while (!stopped && downloadGen.get() == myGen) {
-                            val read = stream.read(chunk)
-                            if (read <= 0) break
-                            blockCache.writeBytes(at, chunk, 0, read)
-                            at += read
-                            lastUpstreamAt = System.currentTimeMillis()
-                            buffer.recordBytesDownloaded(read.toLong())
-                            if (at > to) break
+                            delay(500L)
+                            if (System.currentTimeMillis() - lastBoostByteAt >= VOD_WATCHDOG_SILENCE_MS) {
+                                runCatching { call.cancel() }
+                                break
+                            }
                         }
                     }
-                    index++
+                    try {
+                        call.execute().use { response ->
+                            val code = response.code
+                            if (code == 401 || code == 403 || code == 404 || code == 410 ||
+                                code == 429 || code == 451 || code == 456 || code != 206
+                            ) {
+                                if (code == 429 || code == 509) {
+                                    boostFailures++
+                                    val waitMs = (15_000L shl (boostFailures - 1).coerceAtMost(2)).coerceAtMost(60_000L)
+                                    boostCooldownUntilMs = System.currentTimeMillis() + waitMs
+                                } else {
+                                    parallelBoostDisabled = true
+                                }
+                                return@use
+                            }
+                            boostFailures = 0
+                            val body = response.body ?: return@use
+                            val stream = body.byteStream()
+                            val chunk = ByteArray(READ_BUFFER)
+                            var at = from
+                            while (!stopped && downloadGen.get() == myGen) {
+                                val read = stream.read(chunk)
+                                if (read <= 0) break
+                                blockCache.writeBytes(at, chunk, 0, read)
+                                at += read
+                                val nowByte = System.currentTimeMillis()
+                                lastBoostByteAt = nowByte
+                                lastUpstreamAt = nowByte
+                                buffer.recordBytesDownloaded(read.toLong(), nowByte)
+                                if (at > to) break
+                            }
+                        }
+                    } finally {
+                        watchdog.cancel()
+                    }
+                    if (parallelBoostDisabled || System.currentTimeMillis() < boostCooldownUntilMs) break
+                    // Recentrage dynamique anti-trou si le téléchargeur principal est en retard.
+                    val minUseful = downOffset / BLOCK + 1L
+                    index = maxOf(index + 1L, minUseful)
                 }
             }.onFailure {
-                parallelBoostDisabled = true
+                boostFailures++
+                val waitMs = (15_000L shl (boostFailures - 1).coerceAtMost(2)).coerceAtMost(60_000L)
+                boostCooldownUntilMs = System.currentTimeMillis() + waitMs
+                Log.w(TAG, "[VOD_BOOST] pause ${waitMs / 1000}s après erreur transitoire")
             }
         }
+    }
+
+    /**
+     * Précharge silencieusement les premiers [maxBytes] de l'épisode suivant
+     * directement dans le cache Popcorn (zéro double-cache avec SimpleCache).
+     */
+    fun prefetchNextEpisode(
+        context: Context,
+        url: String,
+        cacheKey: String,
+        maxBytes: Long = 24L * 1024L * 1024L
+    ): Long {
+        if (url.isBlank() || cacheKey.isBlank()) return 0L
+        val app = context.applicationContext as? App ?: return 0L
+        val http = client ?: app.repo.mediaClient().newBuilder()
+            .readTimeout(UPSTREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
+            .build()
+        val nextCache = VodBlockCache.forUrl(context, cacheKey, 0L)
+        val already = nextCache.getAvailableBytesFrom(0L)
+        if (already >= maxBytes) {
+            prefetchedNextCacheKey = cacheKey
+            return already
+        }
+        val from = already
+        val to = maxBytes - 1L
+        val request = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=$from-$to")
+            .header("Connection", "close")
+            .build()
+        var written = already
+        runCatching {
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful && response.code != 206) return@use
+                val total = response.header("Content-Range")
+                    ?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: 0L
+                if (total > 0L) nextCache.totalBytes = total
+                val body = response.body ?: return@use
+                val stream = body.byteStream()
+                val chunk = ByteArray(READ_BUFFER)
+                var at = from
+                while (at < maxBytes) {
+                    val read = stream.read(chunk)
+                    if (read <= 0) break
+                    val take = minOf(read.toLong(), maxBytes - at).toInt()
+                    nextCache.writeBytes(at, chunk, 0, take)
+                    at += take
+                    written = at
+                }
+            }
+        }
+        if (written > 0L) {
+            prefetchedNextCacheKey = cacheKey
+            Log.i(TAG, "[NEXT_EP] ${written / (1024 * 1024)} Mo préchargés dans Popcorn ($cacheKey)")
+        }
+        return written
     }
 }

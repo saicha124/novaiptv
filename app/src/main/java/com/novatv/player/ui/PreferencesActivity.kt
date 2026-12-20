@@ -228,6 +228,7 @@ class PreferencesActivity : AppCompatActivity() {
         var startRetardSec by remember(tick) { mutableIntStateOf(store.startRetardSec) }
         var antiBridage by remember(tick) { mutableStateOf(store.antiBridageShield) }
         var eveningMode by remember(tick) { mutableStateOf(store.eveningMode) }
+        var autoEveningRetard by remember(tick) { mutableStateOf(store.autoEveningRetard) }
         var reconnectAuto by remember(tick) { mutableStateOf(store.reconnectAuto) }
         var reconnectAttempts by remember(tick) { mutableIntStateOf(store.reconnectAttempts) }
         var videoDecoder by remember(tick) { mutableStateOf(store.videoDecoder) }
@@ -550,14 +551,24 @@ class PreferencesActivity : AppCompatActivity() {
                 store.antiBridageShield = it
             }
             SettToggle(
-                "Mode soirée (0,94× à 0,60×)",
+                "Mode soirée (amortisseur doux VOD / Live)",
                 eveningMode,
                 Icons.Default.NightsStay,
-                "Ralentit légèrement pour remplir le tampon sans déformer la voix",
+                "VOD : 0,95×→0,85× invisible + matelas disque · Live : 0,94×→0,60×",
                 accent
             ) {
                 eveningMode = it
                 store.eveningMode = it
+            }
+            SettToggle(
+                "Retard Auto Soirée (18h-00h)",
+                autoEveningRetard,
+                Icons.Default.Timer,
+                "Pré-charge élastique jusqu'à 60–90 s dès 18h (départ rapide si ligne libre)",
+                accent
+            ) {
+                autoEveningRetard = it
+                store.autoEveningRetard = it
             }
             SettToggle("Auto frame rate", autoFrameRate, Icons.Default.PlayArrow, "Android 11+ uniquement", accent) { on ->
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
