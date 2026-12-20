@@ -736,6 +736,16 @@ class Store(context: Context) {
         playlists = playlists.map { if (it.id == id) it.copy(name = name) else it }
     }
 
+    /** Met à jour une playlist existante par son identifiant (sans créer de doublon). */
+    fun savePlaylist(updated: PlaylistConfig) {
+        val exists = playlists.any { it.id == updated.id }
+        playlists = if (exists) {
+            playlists.map { if (it.id == updated.id) updated else it }
+        } else {
+            playlists + updated
+        }
+    }
+
     fun deletePlaylist(id: String) {
         playlists = playlists.filterNot { it.id == id }
         prefs.edit()
@@ -1258,6 +1268,29 @@ class Store(context: Context) {
             putBool("antiBridageShield", value)
             com.novatv.player.util.Doh.clearCache()
         }
+
+    /** Mode DNS : "smart", "cloudflare", "google", "quad9", "system". */
+    var dnsMode: String
+        get() = str("dnsMode", "smart")
+        set(value) {
+            putStr("dnsMode", value)
+            com.novatv.player.util.Doh.clearCache()
+        }
+
+    /** Thème : "dark", "oled", "auto". */
+    var appTheme: String
+        get() = str("appTheme", "dark")
+        set(value) = putStr("appTheme", value)
+
+    /** Couleur d'accent : "blue", "cyan", "violet", "gold", "green", "red". */
+    var appAccent: String
+        get() = str("appAccent", "blue")
+        set(value) = putStr("appAccent", value)
+
+    /** Mode OLED anti burn-in. */
+    var oledMode: Boolean
+        get() = bool("oledMode", false)
+        set(value) = putBool("oledMode", value)
 
     /** Vrai si un retard de départ est demandé. */
     val startRetard: Boolean get() = startRetardSec > 0

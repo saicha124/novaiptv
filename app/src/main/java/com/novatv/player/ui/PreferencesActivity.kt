@@ -1,57 +1,145 @@
 package com.novatv.player.ui
 
 import android.content.Intent
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.text.InputType
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.Switch
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.exoplayer.offline.Download
 import com.novatv.player.App
 import com.novatv.player.R
 import com.novatv.player.data.Backup
 import com.novatv.player.data.Profiles
 import com.novatv.player.data.Repo
+import com.novatv.player.data.START_RETARD_CHOICES
 import com.novatv.player.data.Store
-import com.novatv.player.databinding.ActivityPreferencesBinding
-import com.novatv.player.model.VodItem
-import androidx.media3.exoplayer.offline.Download
+import com.novatv.player.ui.settings.NexoraColors
+import com.novatv.player.ui.settings.NexoraHeader
+import com.novatv.player.ui.settings.NxField
+import com.novatv.player.ui.settings.SettAction
+import com.novatv.player.ui.settings.SettChoice
+import com.novatv.player.ui.settings.SettSection
+import com.novatv.player.ui.settings.SettToggle
 import com.novatv.player.util.DecoderSelector
 import com.novatv.player.util.Doh
+import com.novatv.player.util.LiveDvr
 import com.novatv.player.util.OfflineDownloads
+import com.novatv.player.util.ProviderHealth
 import com.novatv.player.util.TimingLog
 import com.novatv.player.util.Updater
 import com.novatv.player.util.VodCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
- * Réglages : sections titrées (Apparence, Lecture, Audio, EPG, IPTV…) et une
- * carte par réglage, avec la valeur courante en cyan à droite, comme l'écran
- * de réglages de référence : plus de menus imbriqués, tout est visible et
- * réglable sur la même page.
+ * Écran de réglages unifié dans le style Nexora TV (vionix_native) :
+ * - En-tête dégradé bleu → violet avec résumé actif
+ * - Cartes sombres à bordure translucide et focus D-pad net (Mi Box S)
+ * - Listes déroulantes inline auto-focusées ([SettChoice])
+ * - Gestion IPTV (ajout, actualisation, sauvegarde), Apparence, Lecture vidéo
+ *   (retard 0 s → 1 min 30, bouclier soirée, Anti-Bridage FAI), DNS/DoH, Audio,
+ *   EPG, Enregistrements, Rappels, Télécommande, Contrôle parental,
+ *   Téléchargements hors-ligne, Diagnostic & Logs, Sauvegarde et À propos.
  */
 @androidx.media3.common.util.UnstableApi
 class PreferencesActivity : AppCompatActivity() {
 
-    private lateinit var binding: ActivityPreferencesBinding
     private val repo: Repo by lazy { (application as App).repo }
-
-    /** Première carte focusable du dernier rendu (pour le focus d'entrée). */
-    private var firstRow: View? = null
+    private val refreshTick = mutableIntStateOf(0)
+    private val syncBanner = mutableStateOf("")
+    private val syncing = mutableStateOf(false)
 
     private val createBackup = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -60,11 +148,10 @@ class PreferencesActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val result = Backup.export(this@PreferencesActivity, uri)
             withContext(Dispatchers.Main) {
-                Toast.makeText(
-                    this@PreferencesActivity,
-                    if (result.isSuccess) "Sauvegarde créée" else "Erreur : ${result.exceptionOrNull()?.message}",
-                    Toast.LENGTH_LONG
-                ).show()
+                toast(
+                    if (result.isSuccess) "Sauvegarde créée"
+                    else "Erreur : ${result.exceptionOrNull()?.message}"
+                )
             }
         }
     }
@@ -87,18 +174,10 @@ class PreferencesActivity : AppCompatActivity() {
                                 repo.resetForProfile()
                             }
                             repo.resetMemory()
-                            Toast.makeText(
-                                this@PreferencesActivity,
-                                "Restauration terminée",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            render()
+                            toast("Restauration terminée")
+                            refreshTick.intValue++
                         } else {
-                            Toast.makeText(
-                                this@PreferencesActivity,
-                                "Erreur : ${result.exceptionOrNull()?.message}",
-                                Toast.LENGTH_LONG
-                            ).show()
+                            toast("Erreur : ${result.exceptionOrNull()?.message}")
                         }
                     }
                 }
@@ -109,909 +188,747 @@ class PreferencesActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityPreferencesBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        render()
+        setContent {
+            val tick by refreshTick
+            val banner by syncBanner
+            val isSyncing by syncing
+            MaterialTheme {
+                PreferencesScreen(
+                    tick = tick,
+                    syncBanner = banner,
+                    isSyncing = isSyncing
+                )
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        // Une IPTV ou un choix modifié depuis un autre écran se reflète ici.
-        render(keepFocus = true)
+        refreshTick.intValue++
     }
 
-    // --------------------------------------------------------------- sections
-
-    private fun render(focusIndex: Int = -1, keepFocus: Boolean = false) {
+    @Composable
+    private fun PreferencesScreen(
+        tick: Int,
+        syncBanner: String,
+        isSyncing: Boolean
+    ) {
         val store = repo.store
-        updateSummary()
-        val container = binding.prefContainer
-        val scroll = binding.prefScroll.scrollY
-        val focusedIndex = if (keepFocus && focusIndex < 0) indexOfFocused() else -1
-        container.removeAllViews()
-        firstRow = null
+        var appTheme by remember(tick) { mutableStateOf(store.appTheme) }
+        var appAccent by remember(tick) { mutableStateOf(store.appAccent) }
+        var oledMode by remember(tick) { mutableStateOf(store.oledMode) }
+        var showLogos by remember(tick) { mutableStateOf(store.showLogos) }
+        var bigText by remember(tick) { mutableStateOf(store.bigText) }
+        var channelGrid by remember(tick) { mutableStateOf(store.channelGrid) }
 
-        // ------------------------------------------------------------ IPTV
-        section("📺", "Mes IPTV")
-        valueRow(
-            "📡",
-            "Source active",
-            store.activePlaylist?.displayName() ?: "Aucune",
-            store.activePlaylist?.subtitle()
-        ) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
-        actionRow(
-            "🗂",
-            "Gérer mes IPTV",
-            "Ajouter, modifier, mettre à jour ou supprimer un abonnement"
-        ) {
-            startActivity(Intent(this, PlaylistsActivity::class.java))
-        }
+        var bufferLevel by remember(tick) { mutableIntStateOf(store.bufferLevel.coerceIn(0, 3)) }
+        var videoQuality by remember(tick) { mutableIntStateOf(store.videoQuality.coerceIn(0, 3)) }
+        var livePriority by remember(tick) { mutableStateOf(store.livePriority) }
+        var autoFrameRate by remember(tick) { mutableStateOf(store.autoFrameRate) }
+        var startRetardSec by remember(tick) { mutableIntStateOf(store.startRetardSec) }
+        var antiBridage by remember(tick) { mutableStateOf(store.antiBridageShield) }
+        var eveningMode by remember(tick) { mutableStateOf(store.eveningMode) }
+        var reconnectAuto by remember(tick) { mutableStateOf(store.reconnectAuto) }
+        var reconnectAttempts by remember(tick) { mutableIntStateOf(store.reconnectAttempts) }
+        var videoDecoder by remember(tick) { mutableStateOf(store.videoDecoder) }
+        var vodCache by remember(tick) { mutableStateOf(store.vodCache) }
+        var cacheSizeBytes by remember(tick) { mutableStateOf(VodCache.size(this)) }
 
-        // ------------------------------------------------------- Apparence
-        section("🎨", "Apparence")
-        switchRow("🖼", "Logos des chaînes", "Afficher le logo à côté du nom", store.showLogos) {
-            store.showLogos = it
-        }
-        switchRow("🔠", "Grand texte", "Agrandit les libellés de toute l'application", store.bigText) {
-            store.bigText = it
-        }
-        switchRow("▦", "Chaînes en grille", "Vignettes au lieu de rangées dans l'onglet TV", store.channelGrid) {
-            store.channelGrid = it
-        }
+        var audioPassthrough by remember(tick) { mutableStateOf(store.audioPassthrough) }
+        var selectSurround by remember(tick) { mutableStateOf(store.selectSurround) }
+        var audioDecoder by remember(tick) { mutableStateOf(store.audioDecoder) }
+        var skipSec by remember(tick) { mutableIntStateOf(store.skipSec) }
 
-        // -------------------------------------------------- Lecture vidéo
-        section("▶️", "Lecture vidéo")
-        val buffers = arrayOf("30 s", "60 s", "90 s", "120 s")
-        valueRow("⏱", "Buffer anti-coupure", buffers[store.bufferLevel.coerceIn(0, 3)], "Retard avant la première image pour absorber les coupures") { index ->
-            choose("Tampon anti-coupure", buffers, store.bufferLevel.coerceIn(0, 3)) { pick ->
-                store.bufferLevel = pick
-                toast("Appliqué à la prochaine lecture")
-                render(index)
-            }
-        }
-        actionRow("ℹ️", "Comprendre le tampon de sécurité", "Pourquoi l'écran affiche parfois un chargement") {
-            AlertDialog.Builder(this)
-                .setTitle("Tampon de sécurité")
-                .setMessage(
-                    "NovaTV laisse le lecteur constituer une avance (la réserve choisie : " +
-                        "30, 60, 90 ou 120 s) avant de puiser dans le flux. Au démarrage, une " +
-                        "barre de progression indique cette avance : la première image arrive " +
-                        "dès que le seuil de départ est atteint, sans attendre toute la réserve.\n\n" +
-                        "Si le réseau ralentit, la lecture est brièvement mise en pause le temps " +
-                        "de reconstituer cette avance, plutôt que de figer l'image. La taille du " +
-                        "tampon reste bornée par la mémoire de l'appareil."
-                )
-                .setPositiveButton("OK", null)
-                .show()
-        }
-        valueRow("🎞", "Qualité vidéo", videoQualityLabel(store.videoQuality)) { index ->
-            choose(
-                "Qualité vidéo",
-                arrayOf("Automatique", "1080p maximum", "720p maximum", "480p maximum"),
-                store.videoQuality.coerceIn(0, 3)
-            ) { pick ->
-                store.videoQuality = pick
-                toast("Appliqué à la prochaine lecture")
-                render(index)
-            }
-        }
-        valueRow(
-            "📶",
-            "Priorité de lecture",
-            if (store.livePriority == "low") "Direct (faible latence)" else "Continuité (anti-coupure)"
-        ) { index ->
-            choose(
-                "Priorité de lecture",
-                arrayOf("Continuité (anti-coupure)", "Direct (faible latence)"),
-                if (store.livePriority == "low") 1 else 0
-            ) { pick ->
-                store.livePriority = if (pick == 1) "low" else "stable"
-                toast("Appliqué à la prochaine lecture")
-                render(index)
-            }
-        }
-        switchRow("🎬", "Auto frame rate", "Suit la fréquence d'images de la source", store.autoFrameRate) { on ->
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                toast("Changement de fréquence indisponible avant Android 11")
-            } else {
-                store.autoFrameRate = on
-                toast("Appliqué à la lecture en cours et aux suivantes")
-            }
-        }
-        val retards = com.novatv.player.data.START_RETARD_CHOICES
-        val reserve = com.novatv.player.util.LiveDvr.ANTI_CUT_RESERVE_SEC
-        valueRow(
-            "🕒",
-            "Retard accepté / Tampon de départ",
-            retardLabel(store.startRetardSec),
-            "Direct & VOD : jusqu'à 1 min 30 de retard pour absorber le bridage (18h–00h). " +
-                "Réglable aussi chaîne par chaîne dans le lecteur."
-        ) { index ->
-            choose(
-                "Retard accepté / Tampon de départ",
-                retards.map { sec ->
-                    when (sec) {
-                        0 -> "Aucun (direct au bord, film immédiat)"
-                        10 -> "10 s (+ $reserve s DVR = ${10 + reserve} s) · rapide"
-                        20 -> "20 s (+ $reserve s DVR = ${20 + reserve} s) · équilibré"
-                        30 -> "30 s (+ $reserve s DVR = ${30 + reserve} s) · conseillé le soir"
-                        40 -> "40 s (+ $reserve s DVR = ${40 + reserve} s) · stable"
-                        60 -> "1 min (+ $reserve s DVR = ${60 + reserve} s) · anti-coupure fort"
-                        90 -> "1 min 30 (+ $reserve s DVR = ${90 + reserve} s) · ultra anti-coupure"
-                        else -> "${sec} s"
+        var epgIntervalHrs by remember(tick) { mutableIntStateOf(store.epgIntervalHrs) }
+        var epgDays by remember(tick) { mutableIntStateOf(store.epgDays) }
+        var epgStoreDesc by remember(tick) { mutableStateOf(store.epgStoreDesc) }
+        var epgOnStart by remember(tick) { mutableStateOf(store.epgOnStart) }
+        var epgOnPlaylistChange by remember(tick) { mutableStateOf(store.epgOnPlaylistChange) }
+
+        var zapUpDown by remember(tick) { mutableStateOf(store.zapUpDown) }
+        var menuOpensGuide by remember(tick) { mutableStateOf(store.menuOpensGuide) }
+        var numericZap by remember(tick) { mutableStateOf(store.numericZap) }
+        var searchAllChannels by remember(tick) { mutableStateOf(store.searchAllChannels) }
+
+        var hideAdult by remember(tick) { mutableStateOf(store.hideAdult) }
+        var lockAdult by remember(tick) { mutableStateOf(store.lockAdult) }
+        var parentalEnabled by remember(tick) { mutableStateOf(store.parentalEnabled) }
+        var parentalPinSet by remember(tick) { mutableStateOf(store.parentalPin.isNotBlank()) }
+
+        var dnsMode by remember(tick) { mutableStateOf(store.dnsMode) }
+        var dohEnabled by remember(tick) { mutableStateOf(store.dohEnabled) }
+
+        var downloadWifiOnly by remember(tick) { mutableStateOf(store.downloadWifiOnly) }
+        var vodDeleteAfterWatch by remember(tick) { mutableStateOf(store.vodDeleteAfterWatch) }
+        var vodAutoplayNext by remember(tick) { mutableStateOf(store.vodAutoplayNext) }
+        var lowEndMode by remember(tick) { mutableStateOf(store.lowEndMode) }
+        var ecoMode by remember(tick) { mutableStateOf(store.ecoMode) }
+
+        var showLogsDialog by remember { mutableStateOf(false) }
+        var logsContent by remember { mutableStateOf("") }
+        var showPinDialog by remember { mutableStateOf(false) }
+        var pinInput by remember { mutableStateOf("") }
+
+        val accent = NexoraColors.accentFromId(appAccent)
+        val bg = NexoraColors.bgFromTheme(appTheme, oledMode)
+        val versionName = remember { Updater.currentVersionName(this) }
+        val reserve = LiveDvr.ANTI_CUT_RESERVE_SEC
+
+        if (showLogsDialog) {
+            AlertDialog(
+                onDismissRequest = { showLogsDialog = false },
+                containerColor = NexoraColors.BgSurface,
+                title = { Text("Journal de lecture & Diagnostic", color = NexoraColors.TextPrimary) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            logsContent.ifBlank { "(journal vide pour l'instant)" },
+                            color = NexoraColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
-                }.toTypedArray(),
-                retards.indexOf(store.startRetardSec).coerceAtLeast(0)
-            ) { pick ->
-                store.startRetardSec = retards[pick]
-                TimingLog.log("réglage: retard global = ${retards[pick]} s")
-                toast(
-                    if (retards[pick] <= 0) "Direct au bord à la prochaine lecture"
-                    else "Retard de ${formatRetardShort(retards[pick])} (+ $reserve s DVR) enregistré"
-                )
-                render(index)
-            }
-        }
-        switchRow(
-            "🛡️",
-            "Bouclier Anti-Bridage FAI (Algérie Télécom)",
-            "DNS chiffré DoH IPv4 (1.1.1.1 / 8.8.8.8) + TCP Window Booster pour 18h–00h",
-            store.antiBridageShield
-        ) {
-            store.antiBridageShield = it
-            toast(if (it) "Bouclier Anti-Bridage activé" else "Bouclier Anti-Bridage désactivé")
-        }
-        switchRow(
-            "🌙",
-            "Mode soirée (0,94× à 0,60×)",
-            "Ralentit un peu la vidéo pour remplir le tampon, sans déformer la voix",
-            store.eveningMode
-        ) {
-            store.eveningMode = it
-            toast(if (it) "Bouclier soirée actif à la prochaine lecture" else "Vitesse normale à la prochaine lecture")
-        }
-        switchRow("🔄", "Reconnexion automatique", "Relance le flux après une coupure", store.reconnectAuto) {
-            store.reconnectAuto = it
-        }
-        valueRow("♻️", "Tentatives de reconnexion", reconnectLabel(store.reconnectAttempts)) { index ->
-            val values = intArrayOf(0, 20, 10, 5, 3)
-            choose(
-                "Tentatives de reconnexion",
-                arrayOf("Illimité (recommandé)", "20 tentatives", "10 tentatives", "5 tentatives", "3 tentatives"),
-                values.indexOf(store.reconnectAttempts).coerceAtLeast(0)
-            ) { pick ->
-                store.reconnectAttempts = values[pick]
-                render(index)
-            }
-        }
-        valueRow("🧩", "Décodeur vidéo", DecoderSelector.label(store.videoDecoder)) { index ->
-            decoderChoice("Décodeur vidéo", store.videoDecoder) {
-                store.videoDecoder = it
-                toast("Réglage appliqué à la prochaine lecture")
-                render(index)
-            }
-        }
-        switchRow(
-            "💾",
-            "Cache Popcorn (Films & Séries)",
-            "Blocs de 2 Mo sur le disque : le film continue de se remplir pendant la lecture",
-            store.vodCache
-        ) {
-            store.vodCache = it
-            toast(if (it) "Les films seront mis en cache" else "Plus de cache disque pour les films")
-        }
-        actionRow(
-            "🧹",
-            "Vider le cache vidéo",
-            "Taille actuelle : ${formatBytes(VodCache.size(this))} / 1,5 Go max"
-        ) {
-            VodCache.clear(this)
-            toast("Cache vidéo vidé")
-            render()
-        }
-
-        // ----------------------------------------------------------- Audio
-        section("🔉", "Audio")
-        switchRow("🔊", "Audio passthrough", "Envoie le flux non décodé à l'amplificateur", store.audioPassthrough) {
-            store.audioPassthrough = it
-            toast(if (it) "Passthrough : à la prochaine lecture" else "Décodage PCM : à la prochaine lecture")
-        }
-        switchRow("🎧", "Piste surround par défaut", "Choisit la piste 5.1 quand elle existe", store.selectSurround) {
-            store.selectSurround = it
-        }
-        valueRow("🎚", "Décodeur audio", DecoderSelector.label(store.audioDecoder)) { index ->
-            decoderChoice("Décodeur audio", store.audioDecoder) {
-                store.audioDecoder = it
-                toast("Réglage appliqué à la prochaine lecture")
-                render(index)
-            }
-        }
-        valueRow("⏭", "Saut avant / arrière", "${store.skipSec} s") { index ->
-            input("Saut en secondes", store.skipSec.toString()) { value ->
-                store.skipSec = value.toIntOrNull()?.coerceIn(3, 120) ?: store.skipSec
-                render(index)
-            }
-        }
-
-        // ------------------------------------------------------------- EPG
-        section("📅", "Guide des programmes (EPG)")
-        valueRow("🕒", "Intervalle de mise à jour", epgIntervalLabel(store.epgIntervalHrs)) { index ->
-            choose(
-                "Intervalle de mise à jour",
-                arrayOf("Désactivé", "Toutes les 3 h", "Toutes les 6 h", "Toutes les 12 h", "Toutes les 24 h"),
-                when (store.epgIntervalHrs) {
-                    3 -> 1
-                    6 -> 2
-                    12 -> 3
-                    24 -> 4
-                    else -> 0
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLogsDialog = false }) {
+                        Text("Fermer", color = accent, fontWeight = FontWeight.Bold)
+                    }
                 }
-            ) { pick ->
-                store.epgIntervalHrs = when (pick) {
-                    1 -> 3
-                    2 -> 6
-                    3 -> 12
-                    4 -> 24
-                    else -> 0
-                }
-                render(index)
-            }
-        }
-        valueRow("🗓", "Jours passés conservés", "${store.epgDays} jour(s)") { index ->
-            choose(
-                "Jours passés conservés",
-                arrayOf("1 jour", "3 jours", "7 jours", "14 jours"),
-                when (store.epgDays) {
-                    1 -> 0
-                    7 -> 2
-                    14 -> 3
-                    else -> 1
-                }
-            ) { pick ->
-                store.epgDays = intArrayOf(1, 3, 7, 14)[pick]
-                render(index)
-            }
-        }
-        switchRow("📝", "Mémoriser les descriptions", null, store.epgStoreDesc) {
-            store.epgStoreDesc = it
-        }
-        switchRow("🚀", "Mise à jour au démarrage", null, store.epgOnStart) {
-            store.epgOnStart = it
-        }
-        switchRow("🔀", "Mise à jour au changement d'IPTV", null, store.epgOnPlaylistChange) {
-            store.epgOnPlaylistChange = it
-        }
-        actionRow("🔄", "Actualiser le guide maintenant", "Force la synchronisation des programmes") {
-            updateEpg()
-        }
-        actionRow("🗑", "Vider le cache EPG", "Dépannage : guide manquant ou vide") {
-            AlertDialog.Builder(this)
-                .setTitle("Vider le guide EPG ?")
-                .setMessage("Les programmes seront supprimés puis rechargés à la prochaine mise à jour.")
-                .setPositiveButton("Vider") { _, _ ->
-                    repo.clearEpg()
-                    toast("Guide vidé")
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-
-        // --------------------------------------------------- Enregistrements
-        section("⏺", "Enregistrements")
-        actionRow("📁", "Dossier d'enregistrement", store.recordingsDir().absolutePath) {
-            toast(store.recordingsDir().absolutePath)
-        }
-        valueRow("⏪", "Commencer avant (min)", "${store.recBeforeMin}") { index ->
-            input("Minutes avant le début", store.recBeforeMin.toString()) { value ->
-                store.recBeforeMin = value.toIntOrNull()?.coerceIn(0, 60) ?: store.recBeforeMin
-                render(index)
-            }
-        }
-        valueRow("⏩", "Terminer après (min)", "${store.recAfterMin}") { index ->
-            input("Minutes après la fin", store.recAfterMin.toString()) { value ->
-                store.recAfterMin = value.toIntOrNull()?.coerceIn(0, 120) ?: store.recAfterMin
-                render(index)
-            }
-        }
-        actionRow("🗓", "Enregistrements programmés", "Voir et modifier les programmations") {
-            startActivity(Intent(this, SchedulesActivity::class.java))
-        }
-        actionRow("🎬", "Voir les enregistrements", "${store.recordings().size} fichier(s) enregistré(s)") {
-            startActivity(Intent(this, RecordingsActivity::class.java))
-        }
-
-        // ---------------------------------------------------------- Rappels
-        section("🔔", "Rappels")
-        valueRow("⏰", "Prévenir avant", "${store.reminderLeadMin} min") { index ->
-            input("Minutes avant le programme", store.reminderLeadMin.toString()) { value ->
-                store.reminderLeadMin = value.toIntOrNull()?.coerceIn(1, 60) ?: store.reminderLeadMin
-                render(index)
-            }
-        }
-        valueRow("💬", "Durée du popup", "${store.reminderPopupSec} s") { index ->
-            input("Durée du popup (secondes)", store.reminderPopupSec.toString()) { value ->
-                store.reminderPopupSec = value.toIntOrNull()?.coerceIn(5, 120) ?: store.reminderPopupSec
-                render(index)
-            }
-        }
-        valueRow(
-            "👆",
-            "Action par défaut",
-            if (store.reminderAction == "watch") "Regarder la chaîne" else "Notification"
-        ) { index ->
-            choose(
-                "Action par défaut",
-                arrayOf("Afficher une notification", "Regarder la chaîne"),
-                if (store.reminderAction == "watch") 1 else 0
-            ) { pick ->
-                store.reminderAction = if (pick == 1) "watch" else "notify"
-                render(index)
-            }
-        }
-        switchRow("⏱", "Réveiller l'appareil", "Pour les rappels en veille", store.reminderWake) {
-            store.reminderWake = it
-        }
-        actionRow("📋", "Voir mes rappels", "${store.reminders.size} rappel(s) programmé(s)") {
-            startActivity(Intent(this, RemindersActivity::class.java))
-        }
-
-        // ------------------------------------------ Télécommande & contrôles
-        section("🎮", "Télécommande & Contrôles")
-        switchRow("↕", "Zapping avec haut / bas", "Change de chaîne pendant la lecture", store.zapUpDown) {
-            store.zapUpDown = it
-        }
-        switchRow("☰", "Touche MENU", "Ouvre le guide TV", store.menuOpensGuide) {
-            store.menuOpensGuide = it
-        }
-        switchRow("🔢", "Zapping numérique", "Saisie directe du numéro de chaîne", store.numericZap) {
-            store.numericZap = it
-        }
-        switchRow("🔍", "Recherche dans toutes les chaînes", "Sinon, reste dans la catégorie affichée", store.searchAllChannels) {
-            store.searchAllChannels = it
-        }
-
-        // ------------------------------------------------- Contrôle parental
-        section("🔒", "Contrôle parental")
-        switchRow("🙈", "Cacher le contenu adulte (+18)", "Masque chaînes, catégories, films et séries", store.hideAdult) {
-            store.hideAdult = it
-        }
-        switchRow("🔐", "Verrouiller le contenu adulte", "Code PIN demandé à l'ouverture", store.lockAdult) {
-            store.lockAdult = it
-        }
-        switchRow("🛡", "Contrôle parental", "Protège l'accès aux chaînes et catégories", store.parentalEnabled) { on ->
-            if (on && store.parentalPin.isBlank()) {
-                setPin { render() }
-            } else {
-                store.parentalEnabled = on
-            }
-        }
-        actionRow(
-            "🔑",
-            "Code PIN",
-            if (store.parentalPin.isBlank()) "Non défini" else "Défini (4 chiffres)"
-        ) {
-            setPin { render() }
-        }
-        actionRow("🗝", "Chaînes et catégories verrouillées", "Choisir ce qui demande le PIN") {
-            startActivity(Intent(this, LockPickerActivity::class.java))
-        }
-
-        // ------------------------------------------------------------ Réseau
-        section("🌐", "Réseau & DNS")
-        switchRow(
-            "🛰",
-            "DNS chiffré (DoH)",
-            "Contourne le blocage DNS du fournisseur ; repli automatique sur la box",
-            store.dohEnabled
-        ) { on ->
-            store.dohEnabled = on
-            if (on) Doh.clearCache()
-            toast(if (on) "Résolution chiffrée via Cloudflare" else "DNS de la box")
-        }
-
-        // ------------------------------------------ Téléchargements hors-ligne
-        section("⬇", "Téléchargements hors-ligne")
-        switchRow(
-            "📶",
-            "Wi-Fi uniquement",
-            "Aucun téléchargement lancé sur le réseau mobile",
-            store.downloadWifiOnly
-        ) { on ->
-            store.downloadWifiOnly = on
-            if (on && !OfflineDownloads.isOnWifi(this)) toast("Reprise au prochain réseau Wi-Fi")
-        }
-        switchRow(
-            "🧹",
-            "Supprimer après lecture",
-            "Efface le fichier hors-ligne à la fin d'un film ou d'un épisode",
-            store.vodDeleteAfterWatch
-        ) { store.vodDeleteAfterWatch = it }
-        actionRow(
-            "💾",
-            "Espace de stockage",
-            "${formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
-                "${formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres"
-        ) { downloadStorage() }
-        actionRow("📋", "File de téléchargements", downloadQueueSummary()) {
-            downloadQueue()
-        }
-
-        // ----------------------------------------------------------- Système
-        section("🧹", "Système")
-        switchRow("⏭", "Épisode suivant automatique", "Enchaîne les épisodes d'une série", store.vodAutoplayNext) {
-            store.vodAutoplayNext = it
-        }
-        actionRow("🗑", "Vider le cache", "Chaînes, guide et catalogue seront rechargés") {
-            AlertDialog.Builder(this)
-                .setTitle("Vider le cache ?")
-                .setMessage("Les chaînes, le guide et le catalogue seront rechargés au prochain démarrage.")
-                .setPositiveButton("Vider") { _, _ ->
-                    repo.clearCache()
-                    toast(getString(R.string.cache_cleared))
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-
-        // ----------------------------------------- Sauvegarde & application
-        section("💾", "Sauvegarde & application")
-        actionRow("📤", "Exporter la sauvegarde (ZIP)", "Playlists, réglages, favoris et guide") {
-            runCatching { createBackup.launch("novatv_backup.zip") }
-                .onFailure { toast("Sélecteur indisponible") }
-        }
-        actionRow("📥", "Importer une sauvegarde (ZIP)", "Restaure les données de l'archive") {
-            runCatching {
-                openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-            }.onFailure { toast("Sélecteur indisponible") }
-        }
-        valueRow("⬆️", "Vérifier les mises à jour", Updater.currentVersionName(this)) {
-            updateMenu()
-        }
-        actionRow("ℹ️", "À propos de NovaTV", "Version, moteur IPTV et compatibilité") {
-            aboutDialog()
-        }
-
-        val target = when {
-            focusIndex in 0 until container.childCount -> container.getChildAt(focusIndex)
-            focusedIndex in 0 until container.childCount -> container.getChildAt(focusedIndex)
-            else -> firstRow
-        }
-        binding.prefScroll.post {
-            binding.prefScroll.scrollTo(0, scroll)
-            target?.requestFocus()
-        }
-    }
-
-    /** Indice de la carte qui a le focus, pour le conserver après un rendu. */
-    private fun indexOfFocused(): Int {
-        val container = binding.prefContainer
-        val focused = currentFocus ?: return -1
-        var view: View? = focused
-        while (view != null && view.parent !== container) {
-            view = view.parent as? View
-        }
-        return if (view == null) -1 else container.indexOfChild(view)
-    }
-
-    private fun updateSummary() {
-        val store = repo.store
-        binding.prefSummary.text = buildString {
-            append(store.activePlaylist?.displayName() ?: "Aucune IPTV")
-            append(" · ${store.playlists.size} IPTV")
-            if (repo.hasChannels) append(" · ${repo.channelCount} chaînes")
-            if (store.epgIntervalHrs > 0) append(" · guide toutes les ${store.epgIntervalHrs} h")
-        }
-    }
-
-    // ---------------------------------------------------------- constructeurs
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun formatRetardShort(sec: Int): String = when {
-        sec <= 0 -> "0 s"
-        sec == 60 -> "1 min"
-        sec == 90 -> "1 min 30"
-        sec > 60 -> "${sec / 60} min ${sec % 60}"
-        else -> "$sec s"
-    }
-
-    /** Libellé court du retard de départ. */
-    private fun retardLabel(sec: Int): String {
-        val reserve = com.novatv.player.util.LiveDvr.ANTI_CUT_RESERVE_SEC
-        return if (sec <= 0) "Aucun (direct au bord)"
-        else "${formatRetardShort(sec)} (+ $reserve s DVR)"
-    }
-
-    private fun toast(message: String) =
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-
-    private fun color(id: Int): Int = ContextCompat.getColor(this, id)
-
-    /** Titre de section : emoji + libellé cyan, comme l'écran de référence. */
-    private fun section(emoji: String, title: String) {
-        val header = TextView(this).apply {
-            text = "$emoji  $title"
-            setTextColor(color(R.color.accent))
-            textSize = 17f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(6), dp(22), 0, dp(10))
-        }
-        binding.prefContainer.addView(header)
-    }
-
-    private fun textLabel(label: String): TextView = TextView(this).apply {
-        text = label
-        setTextColor(color(R.color.text))
-        textSize = 15.5f
-    }
-
-    private fun textSubtitle(subtitle: String): TextView = TextView(this).apply {
-        text = subtitle
-        setTextColor(color(R.color.textDim))
-        textSize = 12f
-        setPadding(0, dp(3), 0, 0)
-        maxLines = 2
-    }
-
-    /**
-     * Carte commune aux lignes de réglages : icône, libellé, sous-titre, valeur
-     * éventuelle, puis la commande (interrupteur ou chevron).
-     */
-    private fun row(
-        icon: String,
-        label: String,
-        subtitle: String?,
-        value: String?,
-        command: View
-    ): LinearLayout {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(58)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            isFocusable = true
-            isFocusableInTouchMode = true
-            isClickable = true
-            setBackgroundResource(R.drawable.bg_settings_row_selector)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        }
-        if (icon.isNotBlank()) {
-            card.addView(TextView(this).apply {
-                text = icon
-                textSize = 17f
-                gravity = Gravity.CENTER
-                setPadding(0, 0, dp(14), 0)
-            })
-        }
-        val texts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        texts.addView(textLabel(label))
-        subtitle?.takeIf { it.isNotBlank() }?.let { texts.addView(textSubtitle(it)) }
-        card.addView(texts)
-        if (!value.isNullOrEmpty()) {
-            card.addView(TextView(this).apply {
-                text = value
-                setTextColor(color(R.color.accent))
-                textSize = 14f
-                setTypeface(typeface, Typeface.BOLD)
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                maxLines = 2
-                setPadding(dp(12), 0, 0, 0)
-            })
-        }
-        card.addView(command)
-        return card
-    }
-
-    /** Ligne avec une valeur à droite et un chevron : ouvre un choix. */
-    private fun valueRow(
-        icon: String,
-        label: String,
-        value: String,
-        subtitle: String? = null,
-        onClick: (Int) -> Unit
-    ) {
-        val index = binding.prefContainer.childCount
-        val chevron = TextView(this).apply {
-            text = "⌄"
-            setTextColor(color(R.color.textFaint))
-            textSize = 18f
-            setPadding(dp(10), 0, 0, 0)
-        }
-        val card = row(icon, label, subtitle, value, chevron)
-        card.setOnClickListener { onClick(index) }
-        binding.prefContainer.addView(card)
-        if (firstRow == null) firstRow = card
-    }
-
-    /** Ligne d'action : libellé, sous-titre et chevron vers un autre écran. */
-    private fun actionRow(
-        icon: String,
-        label: String,
-        subtitle: String? = null,
-        onClick: () -> Unit
-    ) {
-        val chevron = TextView(this).apply {
-            text = "›"
-            setTextColor(color(R.color.textDim))
-            textSize = 22f
-            setPadding(dp(10), 0, 0, 0)
-        }
-        val card = row(icon, label, subtitle, null, chevron)
-        card.setOnClickListener { onClick() }
-        binding.prefContainer.addView(card)
-        if (firstRow == null) firstRow = card
-    }
-
-    /** Ligne avec interrupteur : tout l'écart de la carte bascule le réglage. */
-    private fun switchRow(
-        icon: String,
-        label: String,
-        subtitle: String? = null,
-        checked: Boolean,
-        onChange: (Boolean) -> Unit
-    ) {
-        val index = binding.prefContainer.childCount
-        val toggle = Switch(this).apply {
-            isChecked = checked
-            isClickable = false
-            isFocusable = false
-            isFocusableInTouchMode = false
-            showText = false
-            thumbTintList = ContextCompat.getColorStateList(this@PreferencesActivity, R.color.switch_thumb)
-            trackTintList = ContextCompat.getColorStateList(this@PreferencesActivity, R.color.switch_track)
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(32)).apply { marginStart = dp(14) }
-        }
-        val card = row(icon, label, subtitle, null, toggle)
-        card.setOnClickListener {
-            onChange(!checked)
-            render(index)
-        }
-        binding.prefContainer.addView(card)
-        if (firstRow == null) firstRow = card
-    }
-
-    // ------------------------------------------------------------- dialogues
-
-    private fun choose(
-        title: String,
-        labels: Array<String>,
-        selected: Int,
-        onPick: (Int) -> Unit
-    ) {
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setSingleChoiceItems(labels, selected) { dialog, which ->
-                onPick(which)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun input(title: String, initial: String, numeric: Boolean = true, onOk: (String) -> Unit) {
-        val field = EditText(this).apply {
-            setText(initial)
-            inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
-            setPadding(40, 24, 40, 24)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(field)
-            .setPositiveButton(android.R.string.ok) { _, _ -> onOk(field.text.toString().trim()) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun decoderChoice(title: String, current: String, onPick: (String) -> Unit) {
-        val modes = arrayOf(
-            DecoderSelector.MODE_AUTO,
-            DecoderSelector.MODE_HARDWARE,
-            DecoderSelector.MODE_SOFTWARE
-        )
-        choose(
-            title,
-            arrayOf("Automatique", "Matériel uniquement", "Logiciel uniquement"),
-            modes.indexOf(current).coerceAtLeast(0)
-        ) { onPick(modes[it]) }
-    }
-
-    // --------------------------------------------------------------- valeurs
-
-    private fun videoQualityLabel(value: Int): String = when (value) {
-        Store.QUALITY_1080P -> "1080p maximum"
-        Store.QUALITY_720P -> "720p maximum"
-        Store.QUALITY_480P -> "480p maximum"
-        else -> "Automatique"
-    }
-
-    private fun reconnectLabel(attempts: Int): String =
-        if (attempts <= 0) "Illimité" else "$attempts max"
-
-    private fun epgIntervalLabel(hours: Int): String = when (hours) {
-        3 -> "Toutes les 3 h"
-        6 -> "Toutes les 6 h"
-        12 -> "Toutes les 12 h"
-        24 -> "Toutes les 24 h"
-        else -> "Désactivé"
-    }
-
-    private fun formatBytes(bytes: Long): String = when {
-        bytes >= 1024L * 1024L * 1024L ->
-            String.format(java.util.Locale.FRANCE, "%.1f Go", bytes / 1024.0 / 1024.0 / 1024.0)
-        bytes >= 1024L * 1024L ->
-            String.format(java.util.Locale.FRANCE, "%.0f Mo", bytes / 1024.0 / 1024.0)
-        else -> "${bytes / 1024} Ko"
-    }
-
-    // ------------------------------------------------ téléchargements hors-ligne
-
-    /**
-     * Nom lisible d'un téléchargement : le titre du film, ou « Série · S1E2 »
-     * pour un épisode. L'identifiant technique n'apparaît qu'en tout dernier
-     * recours (titre inconnu).
-     */
-    private fun downloadName(download: Download): String {
-        val contentId = download.request.id
-        val items = OfflineDownloads.downloadedVodItemsAll(this)
-        val own = items.firstOrNull { it.id == contentId }
-        val seriesId = OfflineDownloads.seriesOf(this, contentId)
-        val isSeries = seriesId.isNotBlank() || own?.kind == VodItem.KIND_SERIES
-        if (isSeries) {
-            val series = items.firstOrNull { it.id == seriesId } ?: own
-            val episode = OfflineDownloads.episodeLabel(this, contentId)
-            return listOf(series?.name.orEmpty(), episode)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-                .ifBlank { contentId }
-        }
-        return own?.name.orEmpty().ifBlank { contentId }
-    }
-
-    private fun downloadBytes(download: Download): Long =
-        if (download.contentLength > 0L) download.contentLength else download.getBytesDownloaded()
-
-    private fun downloadStateLabel(download: Download): String {
-        val pct = if (download.contentLength > 0L) {
-            ((download.getBytesDownloaded() * 100) / download.contentLength).toInt().coerceIn(0, 100)
-        } else 0
-        return when (download.state) {
-            Download.STATE_DOWNLOADING -> "en cours · $pct %"
-            Download.STATE_QUEUED -> "en attente"
-            Download.STATE_STOPPED -> "en pause · $pct %"
-            Download.STATE_FAILED -> "échec"
-            Download.STATE_COMPLETED -> "téléchargé"
-            else -> "—"
-        }
-    }
-
-    /** Résumé de la file : téléchargements en cours et en pause. */
-    private fun downloadQueueSummary(): String {
-        val queue = OfflineDownloads.downloadsByState(
-            this,
-            Download.STATE_DOWNLOADING,
-            Download.STATE_QUEUED,
-            Download.STATE_STOPPED,
-            Download.STATE_FAILED
-        )
-        if (queue.isEmpty()) return "Aucun téléchargement en cours"
-        val active = queue.count {
-            it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED
-        }
-        val paused = queue.size - active
-        return listOf(
-            if (active > 0) "$active en cours" else "",
-            if (paused > 0) "$paused en pause" else ""
-        ).filter { it.isNotBlank() }.joinToString(" · ")
-    }
-
-    /** File visible : choisir une ligne met le téléchargement en pause ou le reprend. */
-    private fun downloadQueue() {
-        val queue = OfflineDownloads.downloadsByState(
-            this,
-            Download.STATE_DOWNLOADING,
-            Download.STATE_QUEUED,
-            Download.STATE_STOPPED,
-            Download.STATE_FAILED
-        )
-        if (queue.isEmpty()) {
-            toast("Aucun téléchargement en cours")
-            return
-        }
-        val labels = queue.map { download ->
-            "${downloadName(download)} · ${downloadStateLabel(download)} · " +
-                formatBytes(downloadBytes(download))
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("File de téléchargements")
-            .setItems(labels) { _, which ->
-                val download = queue[which]
-                val running = download.state == Download.STATE_DOWNLOADING ||
-                    download.state == Download.STATE_QUEUED
-                if (running) {
-                    OfflineDownloads.stop(this, download.request.id)
-                    toast("Téléchargement mis en pause")
-                } else {
-                    OfflineDownloads.resume(this, download.request.id)
-                    toast("Téléchargement repris")
-                }
-                render(keepFocus = true)
-            }
-            .setNegativeButton("Fermer", null)
-            .show()
-    }
-
-    /** Espace disque : liste les téléchargements et permet d'en libérer. */
-    private fun downloadStorage() {
-        val downloads = OfflineDownloads.allDownloads(this)
-            .sortedByDescending { downloadBytes(it) }
-        if (downloads.isEmpty()) {
-            toast("Aucun téléchargement")
-            return
-        }
-        val labels = downloads.map { download ->
-            "${downloadName(download)} · ${formatBytes(downloadBytes(download))} · " +
-                downloadStateLabel(download)
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Espace de stockage")
-            .setMessage(
-                "${formatBytes(OfflineDownloads.cacheSizeBytes(this))} utilisés · " +
-                    "${formatBytes(OfflineDownloads.freeSpaceBytes(this))} libres\n" +
-                    "Choisissez un téléchargement pour le supprimer."
             )
-            .setItems(labels) { _, which -> confirmRemoveDownload(downloads[which]) }
-            .setNegativeButton("Fermer", null)
-            .show()
-    }
+        }
 
-    private fun confirmRemoveDownload(download: Download) {
-        val name = downloadName(download)
-        AlertDialog.Builder(this)
-            .setTitle("Supprimer le téléchargement")
-            .setMessage("« $name » ne sera plus lisible hors-ligne.")
-            .setPositiveButton("Supprimer") { _, _ ->
-                OfflineDownloads.remove(this, download.request.id)
-                toast("Téléchargement supprimé")
-                render(keepFocus = true)
+        if (showPinDialog) {
+            AlertDialog(
+                onDismissRequest = { showPinDialog = false },
+                containerColor = NexoraColors.BgSurface,
+                title = { Text("Code PIN parental (4 chiffres)", color = NexoraColors.TextPrimary) },
+                text = {
+                    NxField(
+                        label = "Nouveau PIN",
+                        value = pinInput,
+                        visualTransformation = PasswordVisualTransformation(),
+                        accent = accent
+                    ) { next ->
+                        if (next.length <= 4 && next.all { it.isDigit() }) pinInput = next
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (pinInput.length == 4) {
+                            store.parentalPin = pinInput
+                            store.parentalEnabled = true
+                            parentalPinSet = true
+                            parentalEnabled = true
+                            showPinDialog = false
+                            toast("Code PIN enregistré")
+                        } else {
+                            toast(getString(R.string.parental_pin_error))
+                        }
+                    }) { Text("Enregistrer", color = accent, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPinDialog = false }) {
+                        Text("Annuler", color = NexoraColors.TextSecondary)
+                    }
+                }
+            )
+        }
+
+        val summary = buildString {
+            append(store.activePlaylist?.displayName() ?: "Aucune IPTV")
+            append(" · ${store.playlists.size} source(s)")
+            if (repo.hasChannels) append(" · ${repo.channelCount} chaînes")
+            append(" · NovaTV v$versionName")
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bg)
+                .verticalScroll(rememberScrollState())
+        ) {
+            NexoraHeader(
+                icon = Icons.Default.Settings,
+                title = "Réglages",
+                subtitle = summary,
+                accent = accent
+            )
+
+            // Bandeau de synchronisation inline (style vionix_native)
+            if (syncBanner.isNotBlank()) {
+                val isOk = syncBanner.startsWith("✅")
+                val isErr = syncBanner.startsWith("❌")
+                val tint = when {
+                    isOk -> NexoraColors.Green
+                    isErr -> NexoraColors.Red
+                    else -> accent
+                }
+                Surface(
+                    color = tint.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, tint.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(color = tint, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(syncBanner, color = if (isOk || isErr) tint else NexoraColors.TextPrimary, fontSize = 13.sp)
+                    }
+                }
             }
-            .setNegativeButton("Annuler", null)
-            .show()
+
+            // === PLAYLISTS & IPTV ===
+            SettSection("📺  Playlists & IPTV", accent)
+            SettAction(
+                label = "Ajouter une playlist IPTV",
+                subtitle = "Xtream Codes, portail Stalker (MAC) ou URL/fichier M3U",
+                icon = Icons.Default.AddCircleOutline,
+                iconTint = accent,
+                accent = accent
+            ) {
+                startActivity(Intent(this@PreferencesActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_NEW, true))
+            }
+            SettAction(
+                label = "Gérer mes IPTV",
+                subtitle = "Modifier, renommer, activer, importer/exporter JSON & TXT",
+                value = store.activePlaylist?.displayName() ?: "Aucune",
+                icon = Icons.Default.Tv,
+                iconTint = NexoraColors.Orange,
+                accent = accent
+            ) {
+                startActivity(Intent(this@PreferencesActivity, PlaylistsActivity::class.java))
+            }
+            SettAction(
+                label = "Actualiser toutes les listes IPTV",
+                subtitle = "Recharge chaînes et guide EPG de chaque source",
+                icon = Icons.Default.Refresh,
+                iconTint = NexoraColors.Green,
+                accent = accent
+            ) {
+                if (!isSyncing) syncAllPlaylists()
+            }
+
+            // === APPARENCE ===
+            SettSection("🎨  Apparence", accent)
+            val themeOptions = listOf("Sombre", "OLED Noir", "Automatique")
+            SettChoice(
+                label = "Thème",
+                current = when (appTheme) {
+                    "oled" -> "OLED Noir"
+                    "auto" -> "Automatique"
+                    else -> "Sombre"
+                },
+                options = themeOptions,
+                icon = Icons.Default.Palette,
+                accent = accent
+            ) { pick ->
+                val id = when (pick) {
+                    "OLED Noir" -> "oled"
+                    "Automatique" -> "auto"
+                    else -> "dark"
+                }
+                appTheme = id
+                store.appTheme = id
+            }
+            val accentOptions = listOf("Bleu", "Cyan", "Violet", "Or", "Vert", "Rouge")
+            SettChoice(
+                label = "Couleur d'accent",
+                current = when (appAccent) {
+                    "cyan" -> "Cyan"
+                    "violet" -> "Violet"
+                    "gold" -> "Or"
+                    "green" -> "Vert"
+                    "red" -> "Rouge"
+                    else -> "Bleu"
+                },
+                options = accentOptions,
+                icon = Icons.Default.AutoAwesome,
+                accent = accent
+            ) { pick ->
+                val id = when (pick) {
+                    "Cyan" -> "cyan"
+                    "Violet" -> "violet"
+                    "Or" -> "gold"
+                    "Vert" -> "green"
+                    "Rouge" -> "red"
+                    else -> "blue"
+                }
+                appAccent = id
+                store.appAccent = id
+            }
+            SettToggle("Mode OLED anti burn-in", oledMode, Icons.Default.NightsStay, accent = accent) {
+                oledMode = it
+                store.oledMode = it
+            }
+            SettToggle("Logos des chaînes", showLogos, Icons.Default.Image, "Afficher le logo à côté du nom", accent) {
+                showLogos = it
+                store.showLogos = it
+            }
+            SettToggle("Grand texte", bigText, Icons.Default.FormatSize, "Agrandit les libellés de l'interface", accent) {
+                bigText = it
+                store.bigText = it
+            }
+            SettToggle("Chaînes en grille", channelGrid, Icons.Default.GridView, "Vignettes au lieu de rangées dans TV", accent) {
+                channelGrid = it
+                store.channelGrid = it
+            }
+
+            // === LECTURE VIDÉO & ANTI-COUPURE ===
+            SettSection("▶  Lecture vidéo & Anti-coupure (18h–00h)", accent)
+            val retardOptions = START_RETARD_CHOICES.map { sec -> retardChoiceLabel(sec, reserve) }
+            SettChoice(
+                label = "Retard accepté / Tampon de départ",
+                current = retardShortLabel(startRetardSec),
+                options = retardOptions,
+                icon = Icons.Default.Timer,
+                subtitle = "Global (aussi personnalisable chaîne par chaîne dans le lecteur)",
+                accent = accent
+            ) { pick ->
+                val idx = retardOptions.indexOf(pick).coerceAtLeast(0)
+                val sec = START_RETARD_CHOICES[idx]
+                startRetardSec = sec
+                store.startRetardSec = sec
+                TimingLog.log("réglage: retard global = ${sec}s")
+                toast(
+                    if (sec <= 0) "Direct au bord"
+                    else "Retard ${retardShortLabel(sec)} (+ ${reserve}s DVR) enregistré"
+                )
+            }
+            val bufferOptions = listOf("30 s", "60 s", "90 s", "120 s")
+            SettChoice(
+                label = "Buffer anti-coupure",
+                current = bufferOptions[bufferLevel.coerceIn(0, 3)],
+                options = bufferOptions,
+                icon = Icons.Default.Speed,
+                accent = accent
+            ) { pick ->
+                val idx = bufferOptions.indexOf(pick).coerceAtLeast(1)
+                bufferLevel = idx
+                store.bufferLevel = idx
+                toast("Appliqué à la prochaine lecture")
+            }
+            val prioOptions = listOf("Continuité (Recommandé)", "Direct (Faible latence)")
+            SettChoice(
+                label = "Priorité Live TV",
+                current = if (livePriority == "low") prioOptions[1] else prioOptions[0],
+                options = prioOptions,
+                icon = Icons.Default.PlayArrow,
+                accent = accent
+            ) { pick ->
+                val value = if (pick.startsWith("Direct")) "low" else "stable"
+                livePriority = value
+                store.livePriority = value
+            }
+            val qualityOptions = listOf("Automatique", "1080p maximum", "720p maximum", "480p maximum")
+            SettChoice(
+                label = "Qualité vidéo",
+                current = qualityOptions[videoQuality.coerceIn(0, 3)],
+                options = qualityOptions,
+                icon = Icons.Default.Hd,
+                accent = accent
+            ) { pick ->
+                val idx = qualityOptions.indexOf(pick).coerceAtLeast(0)
+                videoQuality = idx
+                store.videoQuality = idx
+                toast("Appliqué à la prochaine lecture")
+            }
+            SettToggle(
+                "Bouclier Anti-Bridage FAI (Algérie Télécom)",
+                antiBridage,
+                Icons.Default.Shield,
+                "DNS DoH IPv4 + TCP Window Booster (2 Mo Mi Box S)",
+                accent
+            ) {
+                antiBridage = it
+                store.antiBridageShield = it
+            }
+            SettToggle(
+                "Mode soirée (0,94× à 0,60×)",
+                eveningMode,
+                Icons.Default.NightsStay,
+                "Ralentit légèrement pour remplir le tampon sans déformer la voix",
+                accent
+            ) {
+                eveningMode = it
+                store.eveningMode = it
+            }
+            SettToggle("Auto frame rate", autoFrameRate, Icons.Default.PlayArrow, "Android 11+ uniquement", accent) { on ->
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    toast("Indisponible avant Android 11")
+                } else {
+                    autoFrameRate = on
+                    store.autoFrameRate = on
+                }
+            }
+            SettToggle("Reconnexion automatique", reconnectAuto, Icons.Default.Refresh, accent = accent) {
+                reconnectAuto = it
+                store.reconnectAuto = it
+            }
+            val retryValues = intArrayOf(0, 20, 10, 5, 3)
+            val retryLabels = listOf("Illimité (Recommandé)", "20", "10", "5", "3")
+            SettChoice(
+                label = "Tentatives de reconnexion",
+                current = retryLabels[retryValues.indexOf(reconnectAttempts).coerceAtLeast(0)],
+                options = retryLabels,
+                icon = Icons.Default.Refresh,
+                accent = accent
+            ) { pick ->
+                val idx = retryLabels.indexOf(pick).coerceAtLeast(0)
+                reconnectAttempts = retryValues[idx]
+                store.reconnectAttempts = retryValues[idx]
+            }
+            val decIds = listOf(DecoderSelector.MODE_AUTO, DecoderSelector.MODE_HARDWARE, DecoderSelector.MODE_SOFTWARE)
+            val decLabels = listOf("Automatique", "Matériel uniquement", "Logiciel uniquement")
+            SettChoice(
+                label = "Décodeur vidéo",
+                current = decLabels[decIds.indexOf(videoDecoder).coerceAtLeast(0)],
+                options = decLabels,
+                icon = Icons.Default.Build,
+                accent = accent
+            ) { pick ->
+                val id = decIds[decLabels.indexOf(pick).coerceAtLeast(0)]
+                videoDecoder = id
+                store.videoDecoder = id
+            }
+            SettToggle(
+                "Cache Popcorn (Films & Séries)",
+                vodCache,
+                Icons.Default.Storage,
+                "Blocs de 2 Mo sur disque (plafonné à 350 Mo sur Mi Box S)",
+                accent
+            ) {
+                vodCache = it
+                store.vodCache = it
+            }
+            SettToggle(
+                "Mode Mi Box S (mémoire réduite)",
+                lowEndMode,
+                Icons.Default.Speed,
+                "Limite la RAM et le cache flash pour fluidité maximale",
+                accent
+            ) {
+                lowEndMode = it
+                store.lowEndMode = it
+            }
+            SettToggle(
+                "Mode économie",
+                ecoMode,
+                Icons.Default.CleaningServices,
+                "Tampon minimal et ralentissement soirée désactivé",
+                accent
+            ) {
+                ecoMode = it
+                store.ecoMode = it
+            }
+            SettAction(
+                label = "Vider le cache vidéo (Films & Séries)",
+                subtitle = "Taille actuelle : ${formatBytes(cacheSizeBytes)}",
+                icon = Icons.Default.Delete,
+                iconTint = NexoraColors.Red,
+                showChevron = false,
+                accent = accent
+            ) {
+                VodCache.clear(this@PreferencesActivity)
+                cacheSizeBytes = 0L
+                toast("Cache vidéo vidé")
+            }
+
+            // === AUDIO ===
+            SettSection("🔊  Audio", accent)
+            SettToggle("Audio passthrough", audioPassthrough, Icons.Default.VolumeUp, "Sortie directe vers ampli / barre de son", accent) {
+                audioPassthrough = it
+                store.audioPassthrough = it
+            }
+            SettToggle("Piste surround 5.1 par défaut", selectSurround, Icons.Default.SurroundSound, accent = accent) {
+                selectSurround = it
+                store.selectSurround = it
+            }
+            SettChoice(
+                label = "Décodeur audio",
+                current = decLabels[decIds.indexOf(audioDecoder).coerceAtLeast(0)],
+                options = decLabels,
+                icon = Icons.Default.Build,
+                accent = accent
+            ) { pick ->
+                val id = decIds[decLabels.indexOf(pick).coerceAtLeast(0)]
+                audioDecoder = id
+                store.audioDecoder = id
+            }
+            val skipChoices = listOf("5 s", "10 s", "15 s", "30 s", "60 s")
+            SettChoice(
+                label = "Saut avant / arrière",
+                current = "${skipSec} s",
+                options = skipChoices,
+                icon = Icons.Default.SkipNext,
+                accent = accent
+            ) { pick ->
+                val sec = pick.substringBefore(' ').toIntOrNull() ?: 10
+                skipSec = sec
+                store.skipSec = sec
+            }
+
+            // === GUIDE TV (EPG) ===
+            SettSection("📅  Guide des programmes (EPG)", accent)
+            val epgIntVals = intArrayOf(0, 3, 6, 12, 24)
+            val epgIntLabels = listOf("Désactivé", "Toutes les 3 h", "Toutes les 6 h", "Toutes les 12 h", "Toutes les 24 h")
+            SettChoice(
+                label = "Intervalle de mise à jour",
+                current = epgIntLabels[epgIntVals.indexOf(epgIntervalHrs).coerceAtLeast(0)],
+                options = epgIntLabels,
+                icon = Icons.Default.Schedule,
+                accent = accent
+            ) { pick ->
+                val v = epgIntVals[epgIntLabels.indexOf(pick).coerceAtLeast(0)]
+                epgIntervalHrs = v
+                store.epgIntervalHrs = v
+            }
+            val epgDayVals = intArrayOf(1, 3, 7, 14)
+            val epgDayLabels = listOf("1 jour", "3 jours", "7 jours", "14 jours")
+            SettChoice(
+                label = "Jours passés conservés",
+                current = epgDayLabels[epgDayVals.indexOf(epgDays).coerceAtLeast(1)],
+                options = epgDayLabels,
+                icon = Icons.Default.CalendarMonth,
+                accent = accent
+            ) { pick ->
+                val v = epgDayVals[epgDayLabels.indexOf(pick).coerceAtLeast(1)]
+                epgDays = v
+                store.epgDays = v
+            }
+            SettToggle("Mémoriser les descriptions", epgStoreDesc, Icons.Default.Info, accent = accent) {
+                epgStoreDesc = it
+                store.epgStoreDesc = it
+            }
+            SettToggle("Mise à jour au démarrage", epgOnStart, Icons.Default.Refresh, accent = accent) {
+                epgOnStart = it
+                store.epgOnStart = it
+            }
+            SettToggle("Mise à jour au changement d'IPTV", epgOnPlaylistChange, Icons.Default.SwapVert, accent = accent) {
+                epgOnPlaylistChange = it
+                store.epgOnPlaylistChange = it
+            }
+            SettAction("Actualiser le guide EPG maintenant", "Force la synchronisation des programmes", Icons.Default.Refresh, accent, showChevron = false, accent = accent) {
+                updateEpg()
+            }
+            SettAction("Vider le cache EPG", "Dépannage : guide manquant ou vide", Icons.Default.DeleteSweep, NexoraColors.Red, showChevron = false, accent = accent) {
+                repo.clearEpg()
+                toast("Cache EPG vidé")
+            }
+
+            // === ENREGISTREMENTS & RAPPELS ===
+            SettSection("⏺  Enregistrements & Rappels", accent)
+            SettAction("Dossier d'enregistrement", store.recordingsDir().absolutePath, Icons.Default.Folder, accent, showChevron = false, accent = accent) {
+                toast(store.recordingsDir().absolutePath)
+            }
+            SettAction("Enregistrements programmés", "Voir et modifier les programmations", Icons.Default.Schedule, accent, accent = accent) {
+                startActivity(Intent(this@PreferencesActivity, SchedulesActivity::class.java))
+            }
+            SettAction("Mes enregistrements", "${store.recordings().size} fichier(s)", Icons.Default.FiberManualRecord, NexoraColors.Red, accent = accent) {
+                startActivity(Intent(this@PreferencesActivity, RecordingsActivity::class.java))
+            }
+            SettAction("Mes rappels", "${store.reminders.size} rappel(s) programmé(s)", Icons.Default.Notifications, NexoraColors.Orange, accent = accent) {
+                startActivity(Intent(this@PreferencesActivity, RemindersActivity::class.java))
+            }
+
+            // === RÉSEAU & DNS STALKER ===
+            SettSection("🌐  Réseau & DNS (Anti-Blocage FAI)", accent)
+            val dnsIds = listOf("smart", "cloudflare", "google", "quad9", "system")
+            val dnsLabels = listOf(
+                "DNS Intelligent (Auto-DoH IPv4)",
+                "Cloudflare DoH (1.1.1.1)",
+                "Google DoH (8.8.8.8)",
+                "Quad9 DoH (9.9.9.9)",
+                "DNS Système (Box)"
+            )
+            SettChoice(
+                label = "Résolveur DNS IPTV / Stalker",
+                current = dnsLabels[dnsIds.indexOf(dnsMode).coerceAtLeast(0)],
+                options = dnsLabels,
+                icon = Icons.Default.Dns,
+                subtitle = "Contourne le blocage/poisoning DNS d'Algérie Télécom",
+                accent = accent
+            ) { pick ->
+                val id = dnsIds[dnsLabels.indexOf(pick).coerceAtLeast(0)]
+                dnsMode = id
+                store.dnsMode = id
+                dohEnabled = id != "system"
+                store.dohEnabled = dohEnabled
+                Doh.clearCache()
+                toast("DNS configuré : $pick")
+            }
+
+            // === TÉLÉCOMMANDE & CONTRÔLES ===
+            SettSection("🎮  Télécommande & Contrôles", accent)
+            SettToggle("Zapping avec Haut / Bas", zapUpDown, Icons.Default.SwapVert, accent = accent) {
+                zapUpDown = it
+                store.zapUpDown = it
+            }
+            SettToggle("Touche MENU ouvre le guide", menuOpensGuide, Icons.Default.Menu, accent = accent) {
+                menuOpensGuide = it
+                store.menuOpensGuide = it
+            }
+            SettToggle("Zapping numérique (0-9)", numericZap, Icons.Default.Pin, accent = accent) {
+                numericZap = it
+                store.numericZap = it
+            }
+            SettToggle("Recherche dans toutes les chaînes", searchAllChannels, Icons.Default.Search, accent = accent) {
+                searchAllChannels = it
+                store.searchAllChannels = it
+            }
+
+            // === CONTRÔLE PARENTAL ===
+            SettSection("🔒  Contrôle parental", accent)
+            SettToggle("Cacher le contenu adulte (+18)", hideAdult, Icons.Default.VisibilityOff, accent = accent) {
+                hideAdult = it
+                store.hideAdult = it
+            }
+            SettToggle("Verrouiller le contenu adulte", lockAdult, Icons.Default.Lock, accent = accent) {
+                lockAdult = it
+                store.lockAdult = it
+            }
+            SettToggle("Contrôle parental actif", parentalEnabled, Icons.Default.Security, accent = accent) { on ->
+                if (on && !parentalPinSet) {
+                    pinInput = ""
+                    showPinDialog = true
+                } else {
+                    parentalEnabled = on
+                    store.parentalEnabled = on
+                }
+            }
+            SettAction(
+                label = if (parentalPinSet) "Modifier le code PIN" else "Créer un code PIN",
+                value = if (parentalPinSet) "Défini" else "Non défini",
+                icon = Icons.Default.Key,
+                iconTint = NexoraColors.Orange,
+                accent = accent
+            ) {
+                pinInput = ""
+                showPinDialog = true
+            }
+            SettAction("Chaînes et catégories verrouillées", "Choisir ce qui demande le PIN", Icons.Default.Lock, NexoraColors.Orange, accent = accent) {
+                startActivity(Intent(this@PreferencesActivity, LockPickerActivity::class.java))
+            }
+
+            // === TÉLÉCHARGEMENTS HORS-LIGNE ===
+            SettSection("⬇  Téléchargements hors-ligne", accent)
+            SettToggle("Wi-Fi uniquement", downloadWifiOnly, Icons.Default.Wifi, accent = accent) {
+                downloadWifiOnly = it
+                store.downloadWifiOnly = it
+            }
+            SettToggle("Supprimer après lecture", vodDeleteAfterWatch, Icons.Default.Delete, accent = accent) {
+                vodDeleteAfterWatch = it
+                store.vodDeleteAfterWatch = it
+            }
+            SettToggle("Épisode suivant automatique", vodAutoplayNext, Icons.Default.SkipNext, accent = accent) {
+                vodAutoplayNext = it
+                store.vodAutoplayNext = it
+            }
+            SettAction(
+                label = "Espace de stockage hors-ligne",
+                subtitle = "${formatBytes(OfflineDownloads.cacheSizeBytes(this@PreferencesActivity))} utilisés · ${formatBytes(OfflineDownloads.freeSpaceBytes(this@PreferencesActivity))} libres",
+                icon = Icons.Default.CloudDownload,
+                iconTint = accent,
+                accent = accent
+            ) {
+                downloadStorageDialog()
+            }
+
+            // === DIAGNOSTIC & LOGS ===
+            SettSection("📋  Diagnostic & Logs de streaming", accent)
+            SettAction("Consulter les logs de lecture", "Débit, tampon, coupures et codes HTTP", Icons.Default.Info, NexoraColors.Cyan, accent = accent) {
+                logsContent = TimingLog.snapshot(this@PreferencesActivity).takeLast(20_000)
+                showLogsDialog = true
+            }
+            SettAction("Santé du fournisseur", "Analyse des coupures par hôte et par heure", Icons.Default.Speed, NexoraColors.Green, accent = accent) {
+                val report = ProviderHealth.analyze(TimingLog.read(this@PreferencesActivity))
+                logsContent = ProviderHealth.format(report)
+                showLogsDialog = true
+            }
+
+            // === SAUVEGARDE & MISES À JOUR ===
+            SettSection("💾  Sauvegarde & Mises à jour", accent)
+            SettAction("Exporter une sauvegarde (ZIP)", "Playlists, réglages, favoris et guide", Icons.Default.Upload, NexoraColors.Green, accent = accent) {
+                runCatching { createBackup.launch("novatv_backup.zip") }.onFailure { toast("Sélecteur indisponible") }
+            }
+            SettAction("Importer une sauvegarde (ZIP)", "Restaure une archive existante", Icons.Default.Download, NexoraColors.Orange, accent = accent) {
+                runCatching { openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }.onFailure { toast("Sélecteur indisponible") }
+            }
+            SettAction("Vérifier les mises à jour", "Version installée : v$versionName", Icons.Default.SystemUpdate, accent, accent = accent) {
+                checkUpdate()
+            }
+            SettAction("Vider le cache complet", "Chaînes, guide et catalogue seront rechargés", Icons.Default.CleaningServices, NexoraColors.Red, showChevron = false, accent = accent) {
+                repo.clearCache()
+                toast(getString(R.string.cache_cleared))
+            }
+
+            // === À PROPOS ===
+            SettSection("ℹ  À propos", accent)
+            Surface(
+                color = NexoraColors.BgCard,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, NexoraColors.GlassBorder),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("NovaTV", color = accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Version $versionName — Anti-Bridage 18h-00h & Mi Box S", color = NexoraColors.TextPrimary, fontSize = 12.5.sp)
+                    Text("Moteurs : LiveDvr + PopcornProxy + EveningShield + DoH IPv4", color = NexoraColors.TextSecondary, fontSize = 11.5.sp)
+                }
+            }
+            Spacer(Modifier.height(36.dp))
+        }
     }
 
-    // --------------------------------------------------------------- actions
+    private fun syncAllPlaylists() {
+        val ids = repo.store.playlists.map { it.id }
+        if (ids.isEmpty()) {
+            toast("Aucune IPTV enregistrée")
+            return
+        }
+        val previousId = repo.store.activePlaylistId
+        syncing.value = true
+        syncBanner.value = "Synchronisation de ${ids.size} liste(s)…"
+        lifecycleScope.launch {
+            var ok = 0
+            var fail = 0
+            ids.forEachIndexed { idx, id ->
+                repo.store.activatePlaylist(id)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+                val res = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                    runOnUiThread { syncBanner.value = "(${idx + 1}/${ids.size}) $status" }
+                }
+                if (res.isSuccess) ok++ else fail++
+            }
+            if (previousId.isNotBlank() && repo.store.playlists.any { it.id == previousId }) {
+                repo.store.activatePlaylist(previousId)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+            }
+            syncing.value = false
+            syncBanner.value = if (fail == 0) "✅ $ok liste(s) synchronisée(s)" else "❌ $ok réussie(s) · $fail en échec"
+            refreshTick.intValue++
+        }
+    }
 
     private fun updateEpg() {
         lifecycleScope.launch {
-            toast("Mise à jour du guide…")
-            repo.refresh(includeEpg = true) { }
+            toast("Mise à jour du guide EPG…")
+            repo.refresh(includeEpg = true) {}
             toast("${repo.epg.size} sources EPG chargées")
-            render()
+            refreshTick.intValue++
         }
     }
 
-    private fun setPin(onDone: (() -> Unit)? = null) {
-        val store = repo.store
-        input("Nouveau code PIN (4 chiffres)", store.parentalPin) { value ->
-            if (value.length < 4 || value.any { !it.isDigit() }) {
-                Toast.makeText(this, R.string.parental_pin_error, Toast.LENGTH_SHORT).show()
-            } else {
-                store.parentalPin = value
-                store.parentalEnabled = true
-                toast("Code PIN enregistré")
-                onDone?.invoke()
-            }
-        }
-    }
-
-    private fun updateMenu() {
+    private fun checkUpdate() {
         lifecycleScope.launch {
             toast("Vérification des mises à jour…")
             val result = Updater.check(this@PreferencesActivity)
@@ -1021,51 +938,69 @@ class PreferencesActivity : AppCompatActivity() {
                 } else {
                     AlertDialog.Builder(this@PreferencesActivity)
                         .setTitle("Mise à jour ${info.versionName}")
-                        .setMessage(
-                            (if (info.changelog.isNotBlank()) info.changelog + "\n\n" else "") +
-                                "Télécharger et installer maintenant ?"
-                        )
+                        .setMessage((if (info.changelog.isNotBlank()) info.changelog + "\n\n" else "") + "Télécharger et installer ?")
                         .setPositiveButton("Mettre à jour") { _, _ ->
                             lifecycleScope.launch {
                                 toast("Téléchargement…")
                                 Updater.download(this@PreferencesActivity, info.apkUrl)
                                     .onSuccess { file -> Updater.install(this@PreferencesActivity, file) }
-                                    .onFailure { error ->
-                                        Toast.makeText(
-                                            this@PreferencesActivity,
-                                            "Erreur : ${error.message}",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
+                                    .onFailure { err -> toast("Erreur : ${err.message}") }
                             }
                         }
                         .setNegativeButton(android.R.string.cancel, null)
                         .show()
                 }
-            }.onFailure { error ->
-                Toast.makeText(
-                    this@PreferencesActivity,
-                    "Vérification impossible : ${error.message}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            }.onFailure { err -> toast("Vérification impossible : ${err.message}") }
         }
     }
 
-    private fun aboutDialog() {
-        val version = runCatching {
-            packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull() ?: "2.1.0"
-        val store = repo.store
+    private fun downloadStorageDialog() {
+        val downloads = OfflineDownloads.allDownloads(this).sortedByDescending {
+            if (it.contentLength > 0L) it.contentLength else it.getBytesDownloaded()
+        }
+        if (downloads.isEmpty()) {
+            toast("Aucun téléchargement hors-ligne")
+            return
+        }
+        val labels = downloads.map { dl ->
+            val sz = if (dl.contentLength > 0L) dl.contentLength else dl.getBytesDownloaded()
+            "${dl.request.id} · ${formatBytes(sz)}"
+        }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("NovaTV")
-            .setMessage(
-                "Version $version\n\n" +
-                    "Lecteur IPTV pour Android TV : M3U, Xtream Codes et portails Stalker.\n" +
-                    "Guide EPG, replay, VOD, multi-écrans, enregistrement, rappels et contrôle parental.\n\n" +
-                    "${store.playlists.size} IPTV · ${repo.channelCount} chaînes · ${store.recordings().size} enregistrement(s)"
-            )
-            .setPositiveButton(android.R.string.ok, null)
+            .setTitle("Téléchargements hors-ligne")
+            .setItems(labels) { _, which ->
+                val dl = downloads[which]
+                OfflineDownloads.remove(this, dl.request.id)
+                toast("Téléchargement supprimé")
+                refreshTick.intValue++
+            }
+            .setNegativeButton("Fermer", null)
             .show()
     }
+
+    private fun retardShortLabel(sec: Int): String = when {
+        sec <= 0 -> "Aucun"
+        sec == 60 -> "1 min"
+        sec == 90 -> "1 min 30"
+        else -> "$sec s"
+    }
+
+    private fun retardChoiceLabel(sec: Int, reserve: Int): String = when (sec) {
+        0 -> "Aucun (direct au bord)"
+        10 -> "10 s (+ $reserve s DVR) · rapide"
+        20 -> "20 s (+ $reserve s DVR) · équilibré"
+        30 -> "30 s (+ $reserve s DVR) · conseillé le soir"
+        40 -> "40 s (+ $reserve s DVR) · stable"
+        60 -> "1 min (+ $reserve s DVR) · anti-coupure fort"
+        90 -> "1 min 30 (+ $reserve s DVR) · ultra anti-coupure"
+        else -> "$sec s"
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.FRANCE, "%.1f Go", bytes / 1024.0 / 1024.0 / 1024.0)
+        bytes >= 1024L * 1024L -> String.format(Locale.FRANCE, "%.0f Mo", bytes / 1024.0 / 1024.0)
+        else -> "${bytes / 1024} Ko"
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }

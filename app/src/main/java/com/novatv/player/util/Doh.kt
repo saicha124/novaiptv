@@ -64,15 +64,25 @@ object Doh {
     @Volatile
     private var lastWorkingIdx = 0
 
-    /** Résolveur OkHttp : DoH anti-blocage si activé (ou via le bouclier), IPv4 d'abord. */
+    /** Résolveur OkHttp : DoH anti-blocage selon `store.dnsMode`, IPv4 d'abord. */
     fun resolver(store: Store): Dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val clean = hostname.trim()
             if (isIpLiteral(clean)) return listOf(InetAddress.getByName(clean))
-            val useDoh = store.dohEnabled || store.antiBridageShield
-            if (!useDoh) return prioritizeIpv4(Dns.SYSTEM.lookup(clean))
+            val mode = store.dnsMode
+            if (mode == "system" && !store.dohEnabled && !store.antiBridageShield) {
+                return prioritizeIpv4(Dns.SYSTEM.lookup(clean))
+            }
+            val preferred = when (mode) {
+                "cloudflare" -> listOf(ENDPOINTS[1], ENDPOINTS[0])
+                "google" -> listOf(ENDPOINTS[2])
+                "quad9" -> listOf(ENDPOINTS[3])
+                "system" -> emptyList()
+                else -> ENDPOINTS
+            }
+            if (preferred.isEmpty()) return prioritizeIpv4(Dns.SYSTEM.lookup(clean))
             return try {
-                prioritizeIpv4(this@Doh.lookup(clean))
+                prioritizeIpv4(this@Doh.lookupWith(clean, preferred))
             } catch (_: Exception) {
                 prioritizeIpv4(Dns.SYSTEM.lookup(clean))
             }
@@ -107,16 +117,18 @@ object Doh {
     }
 
     /** Résolution A (IPv4) prioritaire via DoH multi-fournisseurs avec cache 10 min. */
-    fun lookup(host: String): List<InetAddress> {
+    fun lookup(host: String): List<InetAddress> = lookupWith(host, ENDPOINTS)
+
+    private fun lookupWith(host: String, targets: List<Endpoint>): List<InetAddress> {
         val now = System.currentTimeMillis()
         cache[host]?.let { (stamp, addresses) ->
             if (now - stamp < TTL_MS && addresses.isNotEmpty()) return addresses
         }
-        val n = ENDPOINTS.size
-        val start = lastWorkingIdx.coerceIn(0, n - 1)
+        val n = targets.size
+        val start = if (n > 0) lastWorkingIdx.coerceIn(0, n - 1) else 0
         for (offset in 0 until n) {
             val idx = (start + offset) % n
-            val ep = ENDPOINTS[idx]
+            val ep = targets[idx]
             val found = runCatching {
                 (query(ep, host, "A") + query(ep, host, "AAAA"))
                     .distinct()

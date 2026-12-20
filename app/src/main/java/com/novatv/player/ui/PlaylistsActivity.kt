@@ -3,35 +3,90 @@ package com.novatv.player.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.text.InputType
-import android.view.View
-import android.widget.EditText
 import android.widget.Toast
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ImportExport
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.novatv.player.App
-import com.novatv.player.R
+import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.PlaylistIo
 import com.novatv.player.data.Repo
-import com.novatv.player.databinding.ActivityPlaylistsBinding
+import com.novatv.player.data.Store
 import com.novatv.player.remote.RemoteServer
-import com.novatv.player.ui.adapter.Row
-import com.novatv.player.ui.adapter.RowAdapter
+import com.novatv.player.ui.settings.NexoraColors
+import com.novatv.player.ui.settings.NexoraHeader
+import com.novatv.player.ui.settings.NxField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Gestion des playlists (services) comme dans TiviMate. */
+/**
+ * Gestion des playlists IPTV dans le style Nexora TV (vionix_native) :
+ * cartes par source avec badge Xtream/Stalker/M3U, barre de synchronisation
+ * inline, édition rapide de MAC/identifiants, import/export JSON & TXT et
+ * télécommande web.
+ */
 class PlaylistsActivity : AppCompatActivity() {
 
-    private lateinit var binding: ActivityPlaylistsBinding
     private val repo: Repo by lazy { (application as App).repo }
-    private lateinit var adapter: RowAdapter
+    private val playlistsState = mutableStateOf<List<PlaylistConfig>>(emptyList())
+    private val activeIdState = mutableStateOf("")
+    private val channelCountState = mutableStateOf(0)
+    private val syncMessageState = mutableStateOf("")
+    private val syncProgressState = mutableStateOf(-1f)
+    private val syncingState = mutableStateOf(false)
 
-    /** Export JSON complet vers un fichier choisi par l'utilisateur. */
     private val createJson = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> if (uri != null) writeExport(uri, json = true) }
@@ -46,26 +101,50 @@ class PlaylistsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityPlaylistsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        refresh()
 
-        adapter = RowAdapter(
-            onClick = { row -> activate(row.key) },
-            onLongClick = { row -> edit(row.key) }
-        )
-        binding.playlistList.layoutManager = LinearLayoutManager(this)
-        binding.playlistList.adapter = adapter
+        setContent {
+            val accent = NexoraColors.accentFromId(repo.store.appAccent)
+            val bg = NexoraColors.bgFromTheme(repo.store.appTheme, repo.store.oledMode)
+            val playlists by playlistsState
+            val activeId by activeIdState
+            val channelCount by channelCountState
+            val syncMsg by syncMessageState
+            val syncPct by syncProgressState
+            val syncing by syncingState
 
-        binding.btnAdd.setOnClickListener {
-            startActivity(
-                Intent(this, SettingsActivity::class.java)
-                    .putExtra(SettingsActivity.EXTRA_NEW, true)
-            )
+            MaterialTheme {
+                PlaylistsComposeScreen(
+                    bg = bg,
+                    accent = accent,
+                    playlists = playlists,
+                    activeId = activeId,
+                    activeChannelCount = channelCount,
+                    syncing = syncing,
+                    syncMessage = syncMsg,
+                    syncProgress = syncPct,
+                    onAdd = {
+                        startActivity(
+                            Intent(this, SettingsActivity::class.java)
+                                .putExtra(SettingsActivity.EXTRA_NEW, true)
+                        )
+                    },
+                    onUpdateAll = { updateAll() },
+                    onBackup = { backupMenu() },
+                    onRemote = { toggleRemote() },
+                    onActivate = { activate(it) },
+                    onEdit = { editSource(it) },
+                    onUpdateOne = { updateOne(it) },
+                    onClearCache = { clearCacheFor(it) },
+                    onDelete = { deletePlaylist(it) },
+                    onRename = { id, newName ->
+                        repo.store.renamePlaylist(id, newName)
+                        refresh()
+                    },
+                    onDone = { finish() }
+                )
+            }
         }
-        binding.btnUpdateAll.setOnClickListener { updateAll() }
-        binding.btnBackup.setOnClickListener { backupMenu() }
-        binding.btnRemote.setOnClickListener { toggleRemote() }
-        binding.btnDone.setOnClickListener { finish() }
     }
 
     override fun onResume() {
@@ -74,23 +153,9 @@ class PlaylistsActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        val store = repo.store
-        val activeId = store.activePlaylistId
-        val rows = store.playlists.map { playlist ->
-            val counts = if (playlist.id == activeId) repo.channelCount else 0
-            Row(
-                key = playlist.id,
-                title = playlist.displayName(),
-                subtitle = playlist.subtitle(),
-                badge = when {
-                    playlist.id == activeId -> "Active · $counts chaînes"
-                    else -> ""
-                }
-            )
-        }
-        adapter.submit(rows)
-        binding.emptyText.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
-        if (rows.isNotEmpty()) binding.playlistList.requestFocus() else binding.btnAdd.requestFocus()
+        playlistsState.value = repo.store.playlists
+        activeIdState.value = repo.store.activePlaylistId
+        channelCountState.value = repo.channelCount
     }
 
     private fun activate(id: String) {
@@ -100,59 +165,23 @@ class PlaylistsActivity : AppCompatActivity() {
         refresh()
         val name = repo.store.activePlaylist?.displayName().orEmpty()
         Toast.makeText(this, "IPTV activée : $name", Toast.LENGTH_SHORT).show()
+        syncingState.value = true
+        syncProgressState.value = -1f
+        syncMessageState.value = "Chargement de « $name »…"
         lifecycleScope.launch {
-            // Cache de la nouvelle source relu hors du fil principal : sur un
-            // gros portail, cette lecture figeait la sélection plusieurs secondes.
             withContext(Dispatchers.IO) { repo.loadFromCache() }
             refresh()
-            val failed = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
-                runOnUiThread { binding.emptyText.text = status }
-            }.isFailure
-            if (failed) {
-                runOnUiThread {
-                    Toast.makeText(
-                        this@PlaylistsActivity,
-                        "Mise à jour impossible : ${repo.lastError ?: "erreur inconnue"}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+            val res = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                runOnUiThread { syncMessageState.value = status }
             }
+            syncingState.value = false
+            syncMessageState.value = if (res.isSuccess) "✅ « $name » prête (${repo.channelCount} chaînes)"
+            else "❌ ${repo.lastError ?: "erreur de mise à jour"}"
             refresh()
         }
     }
 
-    private fun edit(id: String) {
-        val playlist = repo.store.playlists.firstOrNull { it.id == id } ?: return
-        val size = repo.cacheSizeForPlaylist(id)
-        val options = arrayOf(
-            "Renommer",
-            "Modifier les identifiants",
-            "Mettre à jour cette IPTV",
-            "Vider le cache (${formatBytes(size)})",
-            "Supprimer"
-        )
-        AlertDialog.Builder(this)
-            .setTitle(playlist.displayName())
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> rename(id)
-                    1 -> editSource(id)
-                    2 -> updateOne(id)
-                    3 -> confirmClearCache(id)
-                    else -> confirmDelete(id)
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    /** Ouvre les réglages sur cette IPTV (activation préalable). */
     private fun editSource(id: String) {
-        if (id != repo.store.activePlaylistId) {
-            repo.store.activatePlaylist(id)
-            repo.resetMemory()
-            repo.loadFromCache()
-        }
         startActivity(
             Intent(this, SettingsActivity::class.java)
                 .putExtra(SettingsActivity.EXTRA_NEW, false)
@@ -160,94 +189,77 @@ class PlaylistsActivity : AppCompatActivity() {
         )
     }
 
-    /** Met à jour une seule IPTV (activation + refresh). */
     private fun updateOne(id: String) {
+        if (syncingState.value) return
+        syncingState.value = true
+        syncProgressState.value = -1f
+        val name = repo.store.playlists.firstOrNull { it.id == id }?.displayName().orEmpty()
+        syncMessageState.value = "Mise à jour de « $name »…"
         lifecycleScope.launch {
             if (id != repo.store.activePlaylistId) {
                 repo.store.activatePlaylist(id)
                 repo.resetMemory()
-                repo.loadFromCache()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
             }
-            binding.emptyText.visibility = View.VISIBLE
-            binding.emptyText.text = "Mise à jour de l'IPTV…"
-            val failed = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
-                runOnUiThread { binding.emptyText.text = status }
-            }.isFailure
-            if (failed) {
-                runOnUiThread {
-                    Toast.makeText(
-                        this@PlaylistsActivity,
-                        "Mise à jour impossible : ${repo.lastError ?: "erreur inconnue"}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } else {
-                Toast.makeText(this@PlaylistsActivity, "IPTV mise à jour", Toast.LENGTH_SHORT).show()
+            val res = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                runOnUiThread { syncMessageState.value = status }
             }
+            syncingState.value = false
+            syncMessageState.value = if (res.isSuccess) "✅ « $name » mise à jour"
+            else "❌ Échec : ${repo.lastError ?: "erreur inconnue"}"
             refresh()
         }
     }
 
-    private fun rename(id: String) {
-        val playlist = repo.store.playlists.firstOrNull { it.id == id } ?: return
-        val field = EditText(this).apply {
-            setText(playlist.name)
-            hint = "Nom de la playlist"
-            inputType = InputType.TYPE_CLASS_TEXT
-            setPadding(40, 24, 40, 24)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Renommer la playlist")
-            .setView(field)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                repo.store.renamePlaylist(id, field.text.toString().trim())
-                refresh()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun confirmDelete(id: String) {
-        AlertDialog.Builder(this)
-            .setTitle("Supprimer cette playlist ?")
-            .setMessage("Les chaînes, le guide et le catalogue en cache de cette playlist seront supprimés.")
-            .setPositiveButton(R.string.delete) { _, _ ->
-                repo.store.deletePlaylist(id)
+    private fun updateAll() {
+        if (syncingState.value) return
+        val ids = repo.store.playlists.map { it.id }
+        if (ids.isEmpty()) return
+        val previousId = repo.store.activePlaylistId
+        syncingState.value = true
+        syncProgressState.value = 0f
+        syncMessageState.value = "Mise à jour de ${ids.size} liste(s)…"
+        lifecycleScope.launch {
+            var ok = 0
+            var fail = 0
+            ids.forEachIndexed { idx, id ->
+                repo.store.activatePlaylist(id)
                 repo.resetMemory()
-                repo.loadFromCache()
-                refresh()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun confirmClearCache(id: String) {
-        val name = repo.store.playlists.firstOrNull { it.id == id }?.displayName().orEmpty()
-        AlertDialog.Builder(this)
-            .setTitle("Vider le cache ?")
-            .setMessage("Les chaînes, le guide et le catalogue en cache de « $name » seront supprimés (la playlist reste enregistrée).")
-            .setPositiveButton("Vider") { _, _ ->
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) { repo.clearCacheForPlaylist(id) }
-                    runOnUiThread {
-                        Toast.makeText(this@PlaylistsActivity, "Cache vidé", Toast.LENGTH_SHORT).show()
-                        refresh()
-                    }
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+                syncProgressState.value = idx.toFloat() / ids.size.coerceAtLeast(1)
+                val res = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                    runOnUiThread { syncMessageState.value = "(${idx + 1}/${ids.size}) $status" }
                 }
+                if (res.isSuccess) ok++ else fail++
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            if (previousId.isNotBlank() && repo.store.playlists.any { it.id == previousId }) {
+                repo.store.activatePlaylist(previousId)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+            }
+            syncProgressState.value = 1f
+            syncingState.value = false
+            syncMessageState.value = if (fail == 0) "✅ $ok liste(s) mise(s) à jour"
+            else "❌ $ok réussie(s) · $fail en échec"
+            refresh()
+        }
     }
 
-    private fun formatBytes(bytes: Long): String = when {
-        bytes >= 1024L * 1024L * 1024L ->
-            String.format(java.util.Locale.FRANCE, "%.1f Go", bytes / 1024.0 / 1024.0 / 1024.0)
-        bytes >= 1024L * 1024L ->
-            String.format(java.util.Locale.FRANCE, "%.0f Mo", bytes / 1024.0 / 1024.0)
-        else -> "${bytes / 1024} Ko"
+    private fun clearCacheFor(id: String) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { repo.clearCacheForPlaylist(id) }
+            Toast.makeText(this@PlaylistsActivity, "Cache vidé", Toast.LENGTH_SHORT).show()
+            refresh()
+        }
     }
 
-    // -------------------------------------------------- sauvegarde / import
+    private fun deletePlaylist(id: String) {
+        repo.store.deletePlaylist(id)
+        repo.resetMemory()
+        repo.loadFromCache()
+        refresh()
+        Toast.makeText(this, "IPTV supprimée", Toast.LENGTH_SHORT).show()
+    }
 
     private fun backupMenu() {
         val options = arrayOf(
@@ -277,8 +289,7 @@ class PlaylistsActivity : AppCompatActivity() {
         }.onSuccess {
             Toast.makeText(
                 this,
-                if (json) "Sauvegarde JSON écrite (identifiants en clair)"
-                else "Liste TXT écrite",
+                if (json) "Sauvegarde JSON écrite" else "Liste TXT écrite",
                 Toast.LENGTH_LONG
             ).show()
         }.onFailure {
@@ -297,62 +308,64 @@ class PlaylistsActivity : AppCompatActivity() {
             }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (text.trimStart().startsWith("{")) {
-                        PlaylistIo.importJson(repo.store, text)
-                    } else {
-                        PlaylistIo.importTxt(repo.store, text)
-                    }
+                    if (text.trimStart().startsWith("{")) PlaylistIo.importJson(repo.store, text)
+                    else PlaylistIo.importTxt(repo.store, text)
                 }
             }
             result.onSuccess { imported ->
                 if (imported.added == 0) {
-                    Toast.makeText(
-                        this@PlaylistsActivity,
-                        "Aucune nouvelle playlist (${imported.skipped} ligne(s) ignorée(s) ou déjà présente(s))",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(this@PlaylistsActivity, "Aucune nouvelle playlist importée", Toast.LENGTH_LONG).show()
                     return@onSuccess
                 }
-                val first = imported.firstId
-                if (repo.store.activePlaylistId.isBlank() && first != null) {
-                    repo.store.activatePlaylist(first)
+                if (repo.store.activePlaylistId.isBlank() && imported.firstId != null) {
+                    repo.store.activatePlaylist(imported.firstId)
                     repo.resetMemory()
-                    repo.loadFromCache()
+                    withContext(Dispatchers.IO) { repo.loadFromCache() }
                 }
                 refresh()
-                val suffix =
-                    if (imported.skipped > 0) " · ${imported.skipped} ligne(s) ignorée(s)" else ""
-                Toast.makeText(
-                    this@PlaylistsActivity,
-                    "${imported.added} playlist(s) importée(s)$suffix",
-                    Toast.LENGTH_LONG
-                ).show()
-                // Permet de charger/mettre à jour les chaînes des listes importées
-                // sans passer par « Tout mettre à jour » manuellement.
-                if (imported.addedIds.isNotEmpty()) {
-                    AlertDialog.Builder(this@PlaylistsActivity)
-                        .setTitle("Charger les chaînes ?")
-                        .setMessage(
-                            "Voulez-vous télécharger et mettre à jour les chaînes TV " +
-                                "des ${imported.added} liste(s) importée(s) maintenant ?"
-                        )
-                        .setPositiveButton("Mettre à jour") { _, _ ->
-                            updateImported(imported.addedIds)
-                        }
-                        .setNegativeButton("Plus tard", null)
-                        .show()
-                }
+                AlertDialog.Builder(this@PlaylistsActivity)
+                    .setTitle("Charger les chaînes ?")
+                    .setMessage("Synchroniser les ${imported.added} liste(s) importée(s) maintenant ?")
+                    .setPositiveButton("Actualiser") { _, _ -> updateImported(imported.addedIds) }
+                    .setNegativeButton("Plus tard", null)
+                    .show()
             }.onFailure {
-                Toast.makeText(
-                    this@PlaylistsActivity,
-                    "Import impossible : ${it.message}",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this@PlaylistsActivity, "Import impossible : ${it.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    // --------------------------------------------------- télécommande web
+    private fun updateImported(ids: List<String>) {
+        if (ids.isEmpty() || syncingState.value) return
+        val previousId = repo.store.activePlaylistId
+        syncingState.value = true
+        syncProgressState.value = 0f
+        lifecycleScope.launch {
+            var ok = 0
+            var fail = 0
+            ids.forEachIndexed { idx, id ->
+                if (repo.store.playlists.none { it.id == id }) return@forEachIndexed
+                repo.store.activatePlaylist(id)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+                syncProgressState.value = idx.toFloat() / ids.size.coerceAtLeast(1)
+                val res = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
+                    runOnUiThread { syncMessageState.value = "(${idx + 1}/${ids.size}) $status" }
+                }
+                if (res.isSuccess) ok++ else fail++
+            }
+            if (previousId.isNotBlank() && repo.store.playlists.any { it.id == previousId }) {
+                repo.store.activatePlaylist(previousId)
+                repo.resetMemory()
+                withContext(Dispatchers.IO) { repo.loadFromCache() }
+            }
+            syncProgressState.value = 1f
+            syncingState.value = false
+            syncMessageState.value = if (fail == 0) "✅ $ok liste(s) importée(s) et chargée(s)"
+            else "❌ $ok réussie(s) · $fail en échec"
+            refresh()
+        }
+    }
 
     private fun toggleRemote() {
         if (RemoteServer.isRunning) {
@@ -362,76 +375,252 @@ class PlaylistsActivity : AppCompatActivity() {
         runCatching { RemoteServer.start(repo) }
             .onSuccess { showRemoteDialog(it) }
             .onFailure {
-                Toast.makeText(
-                    this,
-                    "Télécommande indisponible (port ${RemoteServer.PORT}) : ${it.message}",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this, "Télécommande indisponible : ${it.message}", Toast.LENGTH_LONG).show()
             }
     }
 
     private fun showRemoteDialog(url: String) {
         AlertDialog.Builder(this)
             .setTitle("Télécommande web")
-            .setMessage(
-                "Depuis un téléphone ou un ordinateur du même Wi-Fi, ouvre :\n\n$url\n\n" +
-                    "Le code à 4 chiffres est dans le lien ; sans lui, rien n'est accessible. " +
-                    "Cinq codes faux bloquent la télécommande cinq minutes. " +
-                    "Elle s'arrête d'elle-même quand tu quittes NovaTV."
-            )
-            .setPositiveButton("Arrêter") { _, _ ->
-                RemoteServer.stop()
-                Toast.makeText(this, "Télécommande arrêtée", Toast.LENGTH_SHORT).show()
-            }
+            .setMessage("Ouvrez depuis le même Wi-Fi :\n\n$url")
+            .setPositiveButton("Arrêter") { _, _ -> RemoteServer.stop() }
             .setNegativeButton("Laisser active", null)
             .show()
     }
 
-    private fun updateAll() {
-        lifecycleScope.launch {
-            binding.emptyText.visibility = View.VISIBLE
-            binding.emptyText.text = "Mise à jour des playlists…"
-            repo.refresh(includeEpg = true) { status ->
-                runOnUiThread { binding.emptyText.text = status }
-            }
-            refresh()
-        }
-    }
+    @Composable
+    private fun PlaylistsComposeScreen(
+        bg: Color,
+        accent: Color,
+        playlists: List<PlaylistConfig>,
+        activeId: String,
+        activeChannelCount: Int,
+        syncing: Boolean,
+        syncMessage: String,
+        syncProgress: Float,
+        onAdd: () -> Unit,
+        onUpdateAll: () -> Unit,
+        onBackup: () -> Unit,
+        onRemote: () -> Unit,
+        onActivate: (String) -> Unit,
+        onEdit: (String) -> Unit,
+        onUpdateOne: (String) -> Unit,
+        onClearCache: (String) -> Unit,
+        onDelete: (String) -> Unit,
+        onRename: (String, String) -> Unit,
+        onDone: () -> Unit
+    ) {
+        var deleteTarget by remember { mutableStateOf<PlaylistConfig?>(null) }
+        var renameTarget by remember { mutableStateOf<PlaylistConfig?>(null) }
+        var renameValue by remember { mutableStateOf("") }
 
-    /** Met à jour les chaînes (et le guide) des listes IPTV récemment importées. */
-    private fun updateImported(ids: List<String>) {
-        if (ids.isEmpty()) return
-        lifecycleScope.launch {
-            binding.emptyText.visibility = View.VISIBLE
-            binding.emptyText.text = "Mise à jour des listes importées…"
-            val previousId = repo.store.activePlaylistId
-            var done = 0
-            var failures = 0
-            ids.forEachIndexed { index, id ->
-                if (repo.store.playlists.none { it.id == id }) return@forEachIndexed
-                repo.store.activatePlaylist(id)
-                repo.resetMemory()
-                withContext(Dispatchers.IO) { repo.loadFromCache() }
-                binding.emptyText.text = "Mise à jour ${index + 1}/${ids.size}…"
-                val result = repo.refresh(includeEpg = repo.store.epgOnPlaylistChange) { status ->
-                    runOnUiThread { binding.emptyText.text = status }
+        if (deleteTarget != null) {
+            val target = deleteTarget!!
+            AlertDialog(
+                onDismissRequest = { deleteTarget = null },
+                containerColor = NexoraColors.BgSurface,
+                title = { Text("Supprimer « ${target.displayName()} » ?", color = NexoraColors.TextPrimary) },
+                text = { Text("Les chaînes, le guide et le cache de cette IPTV seront effacés.", color = NexoraColors.TextSecondary) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onDelete(target.id)
+                        deleteTarget = null
+                    }) { Text("Supprimer", color = NexoraColors.Red, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteTarget = null }) { Text("Annuler", color = NexoraColors.TextSecondary) }
                 }
-                if (result.isFailure) failures++ else done++
+            )
+        }
+
+        if (renameTarget != null) {
+            val target = renameTarget!!
+            AlertDialog(
+                onDismissRequest = { renameTarget = null },
+                containerColor = NexoraColors.BgSurface,
+                title = { Text("Renommer la playlist", color = NexoraColors.TextPrimary) },
+                text = { NxField("Nouveau nom", renameValue, accent = accent) { renameValue = it } },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (renameValue.isNotBlank()) onRename(target.id, renameValue.trim())
+                        renameTarget = null
+                    }) { Text("Enregistrer", color = accent, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renameTarget = null }) { Text("Annuler", color = NexoraColors.TextSecondary) }
+                }
+            )
+        }
+
+        Column(modifier = Modifier.fillMaxSize().background(bg)) {
+            NexoraHeader(
+                icon = Icons.Default.Tv,
+                title = "Mes Playlists IPTV",
+                subtitle = "${playlists.size} source(s) configurée(s)",
+                accent = accent,
+                trailing = {
+                    OutlinedButton(onClick = onDone) {
+                        Text("Fermer", color = NexoraColors.TextPrimary, fontSize = 12.sp)
+                    }
+                }
+            )
+
+            // Barre d'actions rapides
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onAdd,
+                    colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Ajouter", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(onClick = onUpdateAll, enabled = !syncing && playlists.isNotEmpty()) {
+                    Icon(Icons.Default.Refresh, null, tint = accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tout actualiser", color = NexoraColors.TextPrimary)
+                }
+                OutlinedButton(onClick = onBackup) {
+                    Icon(Icons.Default.ImportExport, null, tint = NexoraColors.Orange, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import / Export", color = NexoraColors.TextPrimary)
+                }
+                OutlinedButton(onClick = onRemote) {
+                    Icon(Icons.Default.PhoneAndroid, null, tint = NexoraColors.Green, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Remote", color = NexoraColors.TextPrimary)
+                }
             }
-            // L'IPTV active avant la mise à jour reste active à la fin.
-            if (previousId.isNotBlank() && repo.store.playlists.any { it.id == previousId }) {
-                repo.store.activatePlaylist(previousId)
-                repo.resetMemory()
-                withContext(Dispatchers.IO) { repo.loadFromCache() }
+
+            // Carte de progression inline (identique à vionix_native)
+            if (syncMessage.isNotBlank()) {
+                val ok = syncMessage.startsWith("✅")
+                val err = syncMessage.startsWith("❌")
+                val tint = when {
+                    ok -> NexoraColors.Green
+                    err -> NexoraColors.Red
+                    else -> accent
+                }
+                Surface(
+                    color = tint.copy(alpha = 0.11f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, tint.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (syncing) {
+                                CircularProgressIndicator(color = tint, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(syncMessage, color = if (ok || err) tint else NexoraColors.TextPrimary, fontSize = 13.sp)
+                        }
+                        if (syncing) {
+                            Spacer(Modifier.height(6.dp))
+                            if (syncProgress >= 0f) {
+                                LinearProgressIndicator(
+                                    progress = { syncProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(5.dp),
+                                    color = accent,
+                                    trackColor = NexoraColors.BgElevated
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().height(5.dp),
+                                    color = accent,
+                                    trackColor = NexoraColors.BgElevated
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            binding.emptyText.visibility = View.GONE
-            refresh()
-            val message = if (failures == 0) {
-                "$done liste(s) mise(s) à jour"
+
+            if (playlists.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Aucune playlist IPTV configurée", color = NexoraColors.TextSecondary, fontSize = 15.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = accent)) {
+                            Text("Ajouter ma première IPTV", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             } else {
-                "$done liste(s) mise(s) à jour · $failures en échec"
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(playlists, key = { it.id }) { pl ->
+                        val isActive = pl.id == activeId
+                        val modeColor = when (pl.mode) {
+                            Store.MODE_XTREAM -> NexoraColors.Blue
+                            Store.MODE_STALKER -> NexoraColors.Orange
+                            else -> NexoraColors.Green
+                        }
+                        Surface(
+                            onClick = { onActivate(pl.id) },
+                            color = if (isActive) accent.copy(alpha = 0.12f) else NexoraColors.BgCard,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                if (isActive) 1.5.dp else 1.dp,
+                                if (isActive) accent else NexoraColors.GlassBorder
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(modeColor.copy(alpha = 0.18f))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(pl.mode.uppercase(), color = modeColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        pl.displayName(),
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        pl.subtitle() + if (isActive) " · ACTIVE ($activeChannelCount chaînes)" else "",
+                                        color = if (isActive) accent else NexoraColors.TextSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                IconButton(onClick = { onUpdateOne(pl.id) }, enabled = !syncing) {
+                                    Icon(Icons.Default.Refresh, "Actualiser", tint = accent)
+                                }
+                                IconButton(onClick = {
+                                    renameTarget = pl
+                                    renameValue = pl.name
+                                }) {
+                                    Icon(Icons.Default.Edit, "Renommer", tint = NexoraColors.TextSecondary)
+                                }
+                                IconButton(onClick = { onEdit(pl.id) }) {
+                                    Icon(Icons.Default.Tv, "Modifier identifiants", tint = NexoraColors.TextPrimary)
+                                }
+                                IconButton(onClick = { onClearCache(pl.id) }) {
+                                    Icon(Icons.Default.CleaningServices, "Vider le cache", tint = NexoraColors.Orange)
+                                }
+                                IconButton(onClick = { deleteTarget = pl }) {
+                                    Icon(Icons.Default.Delete, "Supprimer", tint = NexoraColors.Red)
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            Toast.makeText(this@PlaylistsActivity, message, Toast.LENGTH_LONG).show()
         }
     }
 }
