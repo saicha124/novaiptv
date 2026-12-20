@@ -179,9 +179,9 @@ class PlayerActivity : AppCompatActivity() {
         private const val SLOW_RETRY_DELAY_MS = 20_000L
         private const val SLOW_RETRY_MAX = 6
         /** Retard maximal repris après une coupure du direct (garde le tampon). */
-        private const val LIVE_RETARD_MAX_MS = 90_000L
-        /** Retard maximal proposé au départ (réglage : 0, 10, 20, 30 ou 40 s). */
-        private const val START_RETARD_MAX_MS = 40_000L
+        private const val LIVE_RETARD_MAX_MS = 120_000L
+        /** Retard maximal proposé au départ (réglage : 0 à 90 s + marge DVR). */
+        private const val START_RETARD_MAX_MS = 105_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
     }
@@ -240,6 +240,8 @@ class PlayerActivity : AppCompatActivity() {
     private var stallHold = false
     private var trackSelector: DefaultTrackSelector? = null
     private var freezeCount = 0
+    /** Repli qualité déjà appliqué pendant ce buffering prolongé. */
+    private var qualityFallbackDone = false
     /** Instant où le buffering a commencé, pour relancer si ça dure trop. */
     private var bufferingStart = 0L
 
@@ -405,6 +407,22 @@ class PlayerActivity : AppCompatActivity() {
                 ) {
                     stallHold = true
                     bufferingStart = 0L
+                    // Réseau faible persistant : on bascule en 480p pour
+                    // réduire le débit nécessaire, une seule fois.
+                    if (!qualityFallbackDone) {
+                        qualityFallbackDone = true
+                        runCatching {
+                            trackSelector?.setParameters(
+                                trackSelector!!.buildUponParameters()
+                                    .setMaxVideoBitrate(1_500_000)
+                                    .setMaxVideoSize(854, 480)
+                                    .build()
+                            )
+                        }
+                        TimingLog.log(
+                            "lecture: buffering prolongé · repli 480p/1,5 Mbit/s · «$streamLabel»"
+                        )
+                    }
                     if (dvrActive) {
                         // Le tampon local ne donne plus d'image : le relancer en
                         // boucle ne sert à rien, on repasse une fois en direct.
@@ -524,12 +542,15 @@ class PlayerActivity : AppCompatActivity() {
     /** Une lecture saine d'une minute remet les compteurs de relances à zéro. */
     private val reconnectHealthy = Runnable {
         freezeCount = 0
+        qualityFallbackDone = false
         reconnectAttempts = 0
         slowRetries = 0
         rangeResetUrl = ""
         sameUrlRetries = 0
         failoverAttempts = 0
         authAttempts = 0
+        popcornAuthRetries = 0
+        popcornRecovering = false
         hostFailureCount.clear()
         networkMonitor.resetFailures()
         playbackEngine.decisions.resetHysteresis()
@@ -583,6 +604,10 @@ class PlayerActivity : AppCompatActivity() {
     private var popcornSourceUrl = ""
     /** Vrai quand la lecture est déjà repassée sur l'adresse d'origine. */
     private var popcornFallbackDone = false
+    /** Vrai pendant une re-résolution du cache Popcorn sur 401. */
+    private var popcornRecovering = false
+    /** Tentatives de re-résolution du cache Popcorn sur 401. */
+    private var popcornAuthRetries = 0
     /** Piste audio choisie à la main : le choix automatique s'arrête. */
     private var audioPickedByUser = false
     /** Piste audio retenue par le choix automatique, pour ce flux. */
@@ -1157,11 +1182,16 @@ class PlayerActivity : AppCompatActivity() {
                 // Cache Popcorn muet ou en erreur : on repasse sur l'adresse
                 // d'origine au lieu d'afficher une erreur.
                 if (!popcornFallbackDone && popcornSourceUrl.isNotBlank() &&
-                    PopcornProxy.isRunning()
+                    PopcornProxy.isRunning() && !popcornRecovering
                 ) {
                     val popStatus = httpStatus(error)
+                    val exoPlayer = player ?: return
+                    if (isPopcornAuthExpired(popStatus) && popcornAuthRetries < 2) {
+                        recoverPopcornAuth(exoPlayer)
+                        return
+                    }
                     fallbackFromPopcorn(
-                        null,
+                        exoPlayer,
                         if (popStatus > 0) "erreur lecteur HTTP $popStatus" else "erreur lecteur"
                     )
                     return
@@ -1762,13 +1792,35 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    /** Libellé court du retard choisi, pour le bouton du lecteur. */
-    private fun retardLabel(sec: Int): String =
-        if (sec <= 0) "aucun" else "$sec s"
+    /** Clé de retard personnalisé (chaîne en direct, film ou série). */
+    private fun currentRetardKey(): String =
+        if (directMode) vodId else current?.id.orEmpty()
 
-    /** Met à jour le bouton « Retard » du lecteur. */
+    /** Retard effectif (override de la chaîne/du film, sinon réglage global). */
+    private fun effectiveRetardSec(): Int = repo.store.retardFor(currentRetardKey())
+
+    /** Libellé court du tampon de départ choisi, pour le bouton du lecteur. */
+    private fun retardLabel(sec: Int): String = when {
+        sec <= 0 -> "aucun"
+        sec == 60 -> "1 min"
+        sec == 90 -> "1m30"
+        else -> "$sec s"
+    }
+
+    /** Départ réel du direct avec le DVR : tampon choisi + réserve anti-coupure. */
+    private fun departReelLabel(sec: Int): String {
+        val reserve = LiveDvr.ANTI_CUT_RESERVE_SEC
+        return if (sec <= 0) "direct au bord (sans DVR)"
+        else "${retardLabel(sec)} + $reserve s DVR"
+    }
+
+    /** Met à jour le bouton « Retard » du lecteur (indique ★ si spécifique à la chaîne). */
     private fun updateRetardLabel() {
-        val text = "Retard : ${retardLabel(repo.store.startRetardSec)}"
+        val key = currentRetardKey()
+        val sec = effectiveRetardSec()
+        val star = if (repo.store.hasRetardOverride(key)) " ★" else ""
+        val text = if (sec <= 0) "Retard : 0s$star"
+        else "Retard : ${retardLabel(sec)}$star"
         binding.btnRetard.text = text
         binding.btnQuickRetard.text = text
     }
@@ -1801,26 +1853,49 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * Choix du retard pendant la lecture (chaîne, film ou série) : Aucun,
-     * 10, 20, 30 ou 40 s. Le choix est enregistré et appliqué tout de suite.
-     * En direct, la lecture recule ou revient au bord du direct aussitôt.
+     * Choix du retard directement depuis la chaîne, le film ou la série :
+     * 0 s, 10 s, 20 s, 30 s, 40 s, 1 min ou 1 min 30. L'utilisateur peut
+     * l'appliquer uniquement à cette chaîne/ce titre (★) ou globalement.
      */
     private fun showRetardDialog() {
-        val values = intArrayOf(0, 10, 20, 30, 40)
-        val labels = arrayOf(
-            "Aucun (bord du direct)",
-            "10 s",
-            "20 s",
-            "30 s",
-            "40 s"
-        )
-        val current = values.indexOf(repo.store.startRetardSec).coerceAtLeast(0)
+        val values = com.novatv.player.data.START_RETARD_CHOICES
+        val reserve = LiveDvr.ANTI_CUT_RESERVE_SEC
+        val key = currentRetardKey()
+        val activeSec = effectiveRetardSec()
+        val isCustom = repo.store.hasRetardOverride(key)
+        val labels = values.map { sec ->
+            when (sec) {
+                0 -> "0 s (direct au bord)"
+                10 -> "10 s (+ $reserve s DVR) · rapide"
+                20 -> "20 s (+ $reserve s DVR) · équilibré"
+                30 -> "30 s (+ $reserve s DVR) · conseillé le soir"
+                40 -> "40 s (+ $reserve s DVR) · stable"
+                60 -> "1 min (+ $reserve s DVR) · anti-coupure fort"
+                90 -> "1 min 30 (+ $reserve s DVR) · ultra anti-coupure"
+                else -> "$sec s (+ $reserve s DVR)"
+            }
+        }.toTypedArray()
+        val current = values.indexOf(activeSec).coerceAtLeast(0)
+        val title = if (directMode) "Retard / Pré-tampon (ce film/série)"
+        else "Retard sur cette chaîne${if (isCustom) " (personnalisé ★)" else ""}"
+        retardDialog?.dismiss()
         retardDialog = AlertDialog.Builder(this)
-            .setTitle("Retard au départ")
+            .setTitle(title)
             .setSingleChoiceItems(labels, current) { dialog, which ->
                 dialog.dismiss()
                 retardDialog = null
-                applyRetardChoice(values[which])
+                val chosen = values[which]
+                if (key.isNotBlank()) {
+                    repo.store.setRetardFor(key, chosen)
+                }
+                applyRetardChoice(chosen, saveGlobal = false)
+            }
+            .setNeutralButton("Appliquer à tout") { dialog, _ ->
+                dialog.dismiss()
+                retardDialog = null
+                val chosen = values[current]
+                if (key.isNotBlank()) repo.store.setRetardFor(key, null)
+                applyRetardChoice(chosen, saveGlobal = true)
             }
             .setNegativeButton(android.R.string.cancel) { d, _ ->
                 d.dismiss()
@@ -1832,12 +1907,15 @@ class PlayerActivity : AppCompatActivity() {
     private fun toastRetard(text: String) =
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
-    /** Enregistre le retard choisi et l'applique à la lecture en cours. */
-    private fun applyRetardChoice(sec: Int) {
+    /** Enregistre le retard choisi (local ou global) et l'applique à la lecture en cours. */
+    private fun applyRetardChoice(sec: Int, saveGlobal: Boolean = true) {
         try {
-            repo.store.startRetardSec = sec
+            if (saveGlobal) {
+                repo.store.startRetardSec = sec
+            }
             updateRetardLabel(); updateBufferLabel()
-            TimingLog.log("réglage: retard au départ = ${sec}s (choix dans le lecteur)")
+            val scopeLabel = if (saveGlobal) "global" else "chaîne/titre"
+            TimingLog.log("réglage: retard ($scopeLabel) = ${sec}s (choix dans le lecteur)")
             val exo = player
             if (exo == null) {
                 TimingLog.log("réglage: retard de ${sec}s enregistré · aucun lecteur")
@@ -1851,7 +1929,7 @@ class PlayerActivity : AppCompatActivity() {
             if (directMode) {
                 // Un film ou une série ne peut pas avancer plus que son tampon :
                 // le choix sert au prochain démarrage du titre.
-                toastRetard("Retard de ${retardLabel(sec)} enregistré pour la prochaine lecture")
+                toastRetard("Départ réel : ${departReelLabel(sec)} · à la prochaine lecture")
                 return
             }
             // Direct déjà lu depuis le tampon local : la nouvelle valeur demande un
@@ -1874,7 +1952,7 @@ class PlayerActivity : AppCompatActivity() {
                     "réglage: retard de ${sec}s non appliqué · direct sans fenêtre ni tampon" +
                         " · «$streamLabel»"
                 )
-                toastRetard("Retard de ${retardLabel(sec)} enregistré · chaîne sans fenêtre")
+                toastRetard("Tampon enregistré · départ réel : ${departReelLabel(sec)}")
                 return
             }
             if (sec <= 0) {
@@ -1896,7 +1974,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             TimingLog.log("réglage: erreur lors de l'application · ${e.javaClass.simpleName} · ${e.message}")
-            toastRetard("Retard de ${retardLabel(sec)} enregistré")
+            toastRetard("Tampon enregistré · départ réel : ${departReelLabel(sec)}")
         }
     }
 
@@ -1915,7 +1993,8 @@ class PlayerActivity : AppCompatActivity() {
             if (sec <= 0) {
                 if (hls) "Retard supprimé" else "Retard supprimé · nouveau tampon"
             } else {
-                if (hls) "Retard de $sec s appliqué" else "Retard de $sec s · nouveau tampon"
+                if (hls) "Retard de $sec s appliqué"
+                else "Tampon ${departReelLabel(sec)} · nouveau tampon"
             }
         )
         // playUrl arrête l'ancien tampon et en ouvre un avec la valeur choisie.
@@ -2069,50 +2148,16 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * Test de débit avant la première image (qualité automatique seulement) :
-     * 512 Ko lus au plus, puis la définition est plafonnée si le réseau est juste.
-     * Évite de laisser le tampon se vider pendant tout le film.
+     * Lancement direct d'un film/série : l'adaptation se fait en temps réel
+     * via PopcornProxy + AdaptiveBufferManager + EveningShield, sans sonde
+     * préalable qui ouvrirait une connexion supplémentaire ni écraserait le
+     * réglage qualité de l'utilisateur en cas de creux passager.
      */
     private fun startWithProbe(url: String, position: Long) {
         pendingSeek = position
         currentUrl = url
-        if (speedProbed || downloadedPlayback || url.isBlank() ||
-            repo.store.videoQuality != Store.QUALITY_AUTO
-        ) {
-            playUrl(url)
-            return
-        }
         speedProbed = true
-        binding.buffering.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            val budget = if (repo.store.lowEndMode) 1_200L else 1_800L
-            val measured = withContext(Dispatchers.IO) {
-                SpeedProbe.measure(repo.mediaClient(), url, budget)
-            }
-            if (isFinishing || isDestroyed) return@launch
-            val chosen = if (measured.usable) {
-                SpeedProbe.qualityFor(measured.kbps)
-            } else {
-                Store.QUALITY_AUTO
-            }
-            if (measured.usable) {
-                TimingLog.log(
-                    "lecture: test de débit ${measured.kbps / 1000} Mb/s" +
-                        " · qualité conseillée ${SpeedProbe.qualityLabel(chosen)}"
-                )
-            }
-            if (chosen != Store.QUALITY_AUTO && chosen != repo.store.videoQuality) {
-                repo.store.videoQuality = chosen
-                Toast.makeText(
-                    this@PlayerActivity,
-                    "Débit ${measured.kbps / 1000} Mb/s : ${SpeedProbe.qualityLabel(chosen)}",
-                    Toast.LENGTH_SHORT
-                ).show()
-                restartPlayer()
-            } else {
-                playUrl(url)
-            }
-        }
+        playUrl(url)
     }
 
     /**
@@ -2291,6 +2336,8 @@ class PlayerActivity : AppCompatActivity() {
         if (!directMode) PopcornProxy.stop()
         popcornSourceUrl = ""
         popcornFallbackDone = false
+        popcornRecovering = false
+        popcornAuthRetries = 0
         audioPickedByUser = false
         autoAudioKey = ""
         dvrSourceUrl = ""
@@ -2298,6 +2345,8 @@ class PlayerActivity : AppCompatActivity() {
         dvrBufferingStart = 0L
                 dvrDelaySec = 0
         dvrRetryDone = false
+        qualityFallbackDone = false
+        freezeCount = 0
         binding.bufferingImage.visibility = View.GONE
         // Session de lecture pour le moteur (spec §3.A).
         val mt = if (directMode) {
@@ -2319,13 +2368,18 @@ class PlayerActivity : AppCompatActivity() {
         }
         vodId = resolvedVodId
         val downloaded = found?.request?.toMediaItem()
-        // Films : tampon local (DVR) optionnel, activé seulement si un retard
-        // de départ est réglé (opt-in). Sinon lecture directe.
-        val filmDvr = directMode && downloaded == null && !LiveDvr.isHls(url) &&
-            repo.store.startRetardSec > 0 && url !in dvrFailedUrls
+        // Direct : tampon disque circulaire (LiveDvr), avec coussin renforcé
+        // entre 18 h et 00 h (ou en mode soirée).
+        // Films/séries : priorité à PopcornProxy (cache par blocs de 1,5 Go,
+        // seek/reprise natifs, télémétrie) au lieu de LiveDvr.
+        val eveningActive = repo.store.eveningMode || isEveningHours()
+        val chosenRetard = effectiveRetardSec()
         val liveDvr = !directMode && downloaded == null && !LiveDvr.isHls(url) &&
-            repo.store.startRetardSec > 0 && url !in dvrFailedUrls
-        val dvrDelay = repo.store.startRetardSec
+            (chosenRetard > 0 || eveningActive) && url !in dvrFailedUrls
+        val filmDvr = directMode && downloaded == null && !LiveDvr.isHls(url) &&
+            !repo.store.vodCache && chosenRetard > 0 && url !in dvrFailedUrls
+        val dvrDelay = if (liveDvr && eveningActive) maxOf(chosenRetard, 20) else chosenRetard
+        updateRetardLabel()
         if ((filmDvr || liveDvr) && dvrDelay > 0) {
             val local = LiveDvr.start(this, url, dvrDelay, directMode)
             if (local.isNotBlank()) {
@@ -2333,24 +2387,15 @@ class PlayerActivity : AppCompatActivity() {
                 dvrSourceUrl = url
                 dvrLocalUrl = local
                 dvrBufferingStart = System.currentTimeMillis()
-                dvrDelaySec = dvrDelay
-                // Image figée pendant le préchargement : logo immédiat, puis
-                // premier plan décodé du flux (capture) si possible.
-                // Image figée : logo de la chaîne, puis premier plan décodé
-                // du flux si la capture aboutit.
+                dvrDelaySec = dvrDelay + LiveDvr.ANTI_CUT_RESERVE_SEC
+                // Logo / affiche immédiats pendant le préchargement, sans ouvrir
+                // de seconde connexion HTTP (MediaMetadataRetriever) qui
+                // concurrencerait le flux principal sur les comptes IPTV limités.
                 showPreloadLogo()
-                lifecycleScope.launch {
-                    val bmp = withTimeoutOrNull(12000L) {
-                        withContext(Dispatchers.IO) { extractFirstFrame(url) }
-                    }
-                    if (bmp != null && !isFinishing && !isDestroyed &&
-                        binding.bufferingImage.visibility == View.VISIBLE
-                    ) {
-                        showFrozenFrame(bmp)
-                    }
-                }
                 TimingLog.log(
-                    "dvr: lecture via tampon local · retard ${dvrDelay}s"
+                    "dvr: lecture via tampon local · départ ${dvrDelay}s" +
+                        " + réserve ${LiveDvr.ANTI_CUT_RESERVE_SEC}s" +
+                        (if (eveningActive) " (bouclier soirée)" else "")
                 )
             } else {
                 dvrFailedUrls.add(url)
@@ -2359,7 +2404,10 @@ class PlayerActivity : AppCompatActivity() {
         // Cache Popcorn : un proxy local sert le film depuis les blocs du
         // disque, et ExoPlayer ne joint plus le serveur directement. En cas
         // d'échec du proxy, la lecture garde l'adresse d'origine.
-        if (directMode && downloaded == null && dvrLocalUrl.isBlank() && repo.store.vodCache) {
+        val hlsSource = LiveDvr.isHls(url) || LiveDvr.isHls(playbackUrl)
+        if (directMode && downloaded == null && dvrLocalUrl.isBlank() &&
+            repo.store.vodCache && !hlsSource
+        ) {
             val cacheKey = if (vodId.isNotBlank()) "vod:$vodId" else playbackUrl
             val popcorn = PopcornProxy.start(
                 this,
@@ -2448,9 +2496,12 @@ class PlayerActivity : AppCompatActivity() {
             // préchargement par octets ne s'applique pas, on garde l'attente
             // sur le tampon du lecteur.
             val hls = LiveDvr.isHls(url) || LiveDvr.isHls(playbackUrl)
-            // Le tampon DVR local gère déjà le préchargement amont : pas de
-            // double téléchargement via le cache disque dans ce cas.
-            val cacheLead = startLeadHold && repo.store.vodCache && !hls && dvrLocalUrl.isBlank()
+            // Lorsque PopcornProxy est actif, il assure déjà le préchargement
+            // séquentiel sur une seule connexion : pas de second téléchargement
+            // parallèle (SpeedProbe + VodCache.prefetch) qui saturerait la ligne.
+            val popcornActive = popcornSourceUrl.isNotBlank() && PopcornProxy.isRunning()
+            val cacheLead = startLeadHold && repo.store.vodCache && !hls &&
+                dvrLocalUrl.isBlank() && !popcornActive
             if (cacheLead) {
                 holdForRealPreload(exo, item, url)
             } else {
@@ -2459,17 +2510,7 @@ class PlayerActivity : AppCompatActivity() {
                 exo.playWhenReady = !startLeadHold
                 if (startLeadHold) {
                     binding.buffering.visibility = View.VISIBLE
-                    // Image figée pendant l'attente de départ (logo, puis
-                    // premier plan du flux).
                     showPreloadLogo()
-                    lifecycleScope.launch {
-                        val bmp = withTimeoutOrNull(8000L) {
-                            withContext(Dispatchers.IO) { extractFirstFrame(url) }
-                        }
-                        if (bmp != null && !isFinishing && !isDestroyed) {
-                            showFrozenFrame(bmp)
-                        }
-                    }
                     TimingLog.log(
                         "lecture: attente de ${startRetardMs() / 1000}s d'avance" +
                             " avant la première image · «$streamLabel»"
@@ -3034,9 +3075,18 @@ class PlayerActivity : AppCompatActivity() {
         // Repli automatique : le proxy ne livre plus d'octets depuis quelques
         // secondes ou renvoie une erreur. Le film repart tout seul sur son
         // adresse d'origine, sans relancer la lecture à la main.
+        if (popcornRecovering) return
         if (!popcornFallbackDone && popcornSourceUrl.isNotBlank() &&
-            PopcornProxy.needsFallback()
+            PopcornProxy.isRunning() && PopcornProxy.needsFallback()
         ) {
+            val status = PopcornProxy.lastHttpStatus
+            // Lien de stockage expiré (401/403) : on vide le cache Popcorn et on
+            // redemande un lien frais au portail, au lieu de rejouer l'adresse
+            // d'origine qui est elle aussi expirée.
+            if (isPopcornAuthExpired(status) && popcornAuthRetries < 2) {
+                recoverPopcornAuth(exo)
+                return
+            }
             fallbackFromPopcorn(exo, PopcornProxy.fallbackReason())
             return
         }
@@ -3044,8 +3094,40 @@ class PlayerActivity : AppCompatActivity() {
         if (!running) {
             binding.popBadge.visibility = View.GONE
             binding.popTelemetry.visibility = View.GONE
+            // Bouclier du soir sur le DIRECT via LiveDvr : comme un retard est
+            // accepté, on ralentit très légèrement (0,94× → 0,60×, tonalité
+            // audio préservée par Sonic) quand la réserve de l'anneau disque
+            // diminue, afin d'éviter toute coupure entre 18 h et 00 h.
+            if (eveningShield.active && !directMode && dvrLocalUrl.isNotBlank()) {
+                val dvr = LiveDvr.status()
+                if (dvr != null) {
+                    val aheadSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000.0
+                    val totalAhead = aheadSec + dvr.aheadSeconds
+                    val videoBps = (exo.videoFormat?.bitrate?.takeIf { it > 0 } ?: 0).toDouble()
+                        .let { if (it > 0.0) it else estimatedBitsPerSec.toDouble() }
+                    val videoMbps = if (videoBps > 0.0) videoBps / 1_000_000.0 else 3.5
+                    val deficit = dvr.rateMbps > 0.0 && dvr.rateMbps < videoMbps * 0.95
+                    val next = eveningShield.onTick(
+                        totalAhead,
+                        deficit,
+                        dvr.stalled,
+                        rebufferCount
+                    )
+                    if (next != null) {
+                        refillSpeed = next
+                        exo.playbackParameters = PlaybackParameters(next)
+                        TimingLog.log(
+                            "lecture: bouclier soirée DIRECT à ${formatSpeed(next)}" +
+                                " · avance=${totalAhead.toInt()}s · débit=${"%.1f".format(dvr.rateMbps)} Mbit/s" +
+                                " · «$streamLabel»"
+                        )
+                    }
+                }
+            }
             return
         }
+        // Fait décroître l'estimation EWMA quand le réseau devient muet.
+        PopcornProxy.buffer.onTick(bufferFullPaused = PopcornProxy.bufferFullPaused)
         val duration = exo.duration
         if (duration > 0L) {
             PopcornProxy.setDuration(duration / 1000.0)
@@ -3078,10 +3160,12 @@ class PlayerActivity : AppCompatActivity() {
         if (eveningShield.active && directMode) {
             val aheadSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000.0
             val diskSec = PopcornProxy.cachedAheadSeconds().toDouble()
+            val zeroSpeed = !PopcornProxy.bufferFullPaused &&
+                (PopcornProxy.buffer.downloadMbps() <= 0.05 || PopcornProxy.buffer.isStalled())
             val next = eveningShield.onTick(
                 aheadSec + diskSec,
-                deficit,
-                PopcornProxy.buffer.downloadMbps() <= 0.05,
+                deficit && !PopcornProxy.bufferFullPaused,
+                zeroSpeed,
                 rebufferCount
             )
             if (next != null) {
@@ -3129,6 +3213,96 @@ class PlayerActivity : AppCompatActivity() {
         Toast.makeText(this, "Cache local arrêté : lecture directe", Toast.LENGTH_SHORT).show()
     }
 
+    /** Vrai si le code HTTP indique un lien de stockage expiré (401/403). */
+    private fun isPopcornAuthExpired(status: Int): Boolean = status == 401 || status == 403
+
+    /**
+     * Le lien de stockage du cache Popcorn a expiré (401/403) : on vide le
+     * cache disque, on renouvelle la session Stalker, on redemande un lien
+     * frais et on redémarre le proxy pour repartir de la position courante.
+     */
+    private fun recoverPopcornAuth(exo: ExoPlayer) {
+        popcornRecovering = true
+        val position = exo.currentPosition.coerceAtLeast(0L)
+        lifecycleScope.launch {
+            try {
+                if (repo.store.sourceMode == Store.MODE_STALKER) {
+                    runCatching { repo.renewStalkerSession() }
+                }
+                val fresh = when {
+                    episodeNumber > 0 -> repo.resolveEpisode(episodeCmd, episodeNumber)
+                    episodeCmd.isNotBlank() -> repo.resolveVod(episodeCmd)
+                    vodId.isNotBlank() -> repo.resolveVodById(vodId)
+                    else -> ""
+                }
+                if (fresh.isBlank()) {
+                    // Pas de lien frais : on ne rejoue pas l'URL expirée.
+                    // On arrête le proxy et on force ExoPlayer à sortir du
+                    // cache (pas de blocs résiduels) puis on laisse le parcours
+                    // normal redemander un lien ou afficher une erreur.
+                    PopcornProxy.stop()
+                    popcornSourceUrl = ""
+                    popcornFallbackDone = true
+                    exo.stop()
+                    TimingLog.log(
+                        "lecture: aucun lien frais · proxy arrêté · «$streamLabel»"
+                    )
+                    if (!retryThroughPortal(401)) scheduleReconnect("lien frais indisponible")
+                    return@launch
+                }
+                val cacheKey = if (vodId.isNotBlank()) "vod:$vodId" else fresh
+                // resume = false : le cache disque est vidé pour ne pas réutiliser
+                // les blocs liés à l'ancienne URL signée. PopcornProxy.start()
+                // arrête déjà la session précédente.
+                val session = PopcornProxy.start(
+                    this@PlayerActivity,
+                    fresh,
+                    resume = false,
+                    cacheKey = cacheKey
+                )
+                if (session != null) {
+                    popcornSourceUrl = fresh
+                    popcornFallbackDone = false
+                    popcornAuthRetries++
+                    runCatching {
+                        exo.setMediaItem(MediaItem.Builder().setUri(session.localUrl).build(), position)
+                        exo.prepare()
+                        exo.playWhenReady = true
+                    }
+                    TimingLog.log(
+                        "lecture: cache Popcorn renouvelé (lien frais) · pos=${position / 1000}s" +
+                            " · «$streamLabel»"
+                    )
+                } else {
+                    // Échec du proxy : lecture directe sur le lien frais.
+                    popcornFallbackDone = true
+                    popcornSourceUrl = ""
+                    runCatching {
+                        exo.setMediaItem(MediaItem.Builder().setUri(fresh).build(), position)
+                        exo.prepare()
+                        exo.playWhenReady = true
+                    }
+                    TimingLog.log(
+                        "lecture: cache Popcorn indisponible · lecture directe" +
+                            " · «$streamLabel»"
+                    )
+                }
+            } catch (e: Exception) {
+                TimingLog.log("lecture: échec renouvellement cache · ${e.message} · «$streamLabel»")
+                // Abandon propre : on arrête le proxy sans rejouer l'URL expirée,
+                // on vide les blocs résiduels, et on laisse le parcours normal
+                // redemander un lien ou afficher une erreur.
+                PopcornProxy.stop()
+                popcornSourceUrl = ""
+                popcornFallbackDone = true
+                exo.stop()
+                if (!retryThroughPortal(401)) scheduleReconnect("échec renouvellement")
+            } finally {
+                popcornRecovering = false
+            }
+        }
+    }
+
     /**
      * Barre de progression de l'attente. La cible est le seuil de démarrage
      * (30 s au plus), pas la réserve finale : la barre ne doit pas laisser
@@ -3139,18 +3313,22 @@ class PlayerActivity : AppCompatActivity() {
         // Remplissage du tampon DVR local (40 s) : on affiche le compte à
         // rebours restant, sans barre trompeuse. L'image figée reste visible.
         if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) {
-            val delay = if (dvrDelaySec > 0) dvrDelaySec else repo.store.startRetardSec.coerceAtLeast(10)
+            val reserve = LiveDvr.ANTI_CUT_RESERVE_SEC
+            val delay = if (dvrDelaySec > 0) dvrDelaySec else repo.store.startRetardSec + reserve
+            val tampon = (delay - reserve).coerceAtLeast(0)
             val elapsed = if (dvrBufferingStart > 0L) {
                 (System.currentTimeMillis() - dvrBufferingStart) / 1000L
             } else 0L
-            val progress = (elapsed * 100L / delay).toInt().coerceIn(0, 100)
+            val remaining = (delay - elapsed).coerceAtLeast(0L)
+            val progress = (elapsed * 100L / delay.coerceAtLeast(1)).toInt().coerceIn(0, 100)
             binding.buffering.visibility = View.VISIBLE
             binding.bufferingImage.visibility = View.VISIBLE
             binding.preloadBar.visibility = View.VISIBLE
             binding.preloadBar.progress = progress
             val server = dvrServerLabel()
-            binding.preloadText.text = "Chargement du film : $progress %" +
-                (if (server.isBlank()) "" else "\n$server")
+            binding.preloadText.text =
+                "Départ dans $remaining s · tampon $tampon s + réserve $reserve s = $delay s" +
+                    (if (server.isBlank()) "" else "\n$server")
             return
         }
         // Après la fin de l'attente de départ, on cache la barre et l'image
@@ -3263,10 +3441,10 @@ class PlayerActivity : AppCompatActivity() {
                         " · ralentissement continu à 0,90× · «$streamLabel»"
                 )
             }
-            // Le ralentissement continu n'est appliqué qu'aux films/séries.
-            // Sur un direct, il fait reculer la position par rapport au bord
-            // et provoque des rechargements en boucle (image figée).
-            if (directMode && !repo.store.ecoMode) {
+            // Le ralentissement continu n'est appliqué qu'aux films/séries
+            // (et au direct lorsqu'il est amorti par LiveDvr, où un retard est accepté).
+            val safeSlow = directMode || dvrLocalUrl.isNotBlank()
+            if (safeSlow && !repo.store.ecoMode) {
                 val cur = exo.playbackParameters.speed
                 if (cur > 0.91f) {
                     exo.playbackParameters = PlaybackParameters(0.90f, 1.0f)
@@ -4082,8 +4260,8 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    /** Retard de départ choisi dans les réglages, en millisecondes (0 à 40 s). */
-    private fun startRetardMs(): Long = repo.store.startRetardSec * 1000L
+    /** Retard effectif (chaîne/film ou global) choisi dans les réglages, en ms (0 à 90 s). */
+    private fun startRetardMs(): Long = effectiveRetardSec() * 1000L
 
     /** Attente maximale pour l'avance de départ d'un film : la même valeur, 40 s au plus. */
     private fun startLeadWaitMs(): Long = startRetardMs().coerceAtMost(START_RETARD_MAX_MS)
@@ -4094,10 +4272,13 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun startLead(exo: ExoPlayer) {
         if (!startLeadHold) return
-        // Le préchargement sur disque gère lui-même la fin de l'attente.
-        // Un film HLS n'y passe pas : il attend sur le tampon du lecteur.
-        if (repo.store.vodCache && !LiveDvr.isHls(currentUrl)) return
-        val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        val popcornActive = popcornSourceUrl.isNotBlank() && PopcornProxy.isRunning()
+        // Le préchargement sur disque (VodCache) gère lui-même la fin de l'attente
+        // lorsqu'il n'y a pas de PopcornProxy.
+        if (!popcornActive && repo.store.vodCache && !LiveDvr.isHls(currentUrl)) return
+        val exoAhead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        val diskAhead = if (popcornActive) PopcornProxy.cachedAheadSeconds() * 1000L else 0L
+        val ahead = maxOf(exoAhead, diskAhead)
         val waited = System.currentTimeMillis() - startLeadSince
         if (ahead < startRetardMs() && waited < startLeadWaitMs()) {
             binding.buffering.visibility = View.VISIBLE

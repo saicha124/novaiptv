@@ -16,7 +16,10 @@ import java.util.UUID
 /** Clé de la répartition des anciennes listes globales entre les IPTV. */
 private const val CONTENT_MIGRATED_KEY = "contentScopedV2"
 private const val START_RETARD_KEY = "startRetardSec"
-private val START_RETARD_CHOICES = setOf(0, 10, 20, 30, 40)
+private const val CHANNEL_RETARD_KEY = "channelRetardMap"
+/** Choix de retard acceptés (en secondes) — jusqu'à 1 min 30 (90 s). */
+val START_RETARD_CHOICES = intArrayOf(0, 10, 20, 30, 40, 60, 90)
+private val START_RETARD_SET = START_RETARD_CHOICES.toSet()
 
 /** Une playlist (service) enregistrée : M3U, Xtream ou portail Stalker. */
 data class PlaylistConfig(
@@ -112,10 +115,11 @@ class Store(context: Context) {
     private val deviceContext: Context = context.applicationContext
 
     /** Mi Box S et équivalents : 2 Go de RAM annoncés par le système. */
-    private val lowRamDevice: Boolean by lazy {
+    val lowRamDevice: Boolean by lazy {
         val manager = deviceContext.getSystemService(Context.ACTIVITY_SERVICE)
             as? android.app.ActivityManager
-        manager?.isLowRamDevice == true
+        val heapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        manager?.isLowRamDevice == true || heapMb in 1..256
     }
 
     companion object {
@@ -1188,25 +1192,72 @@ class Store(context: Context) {
         set(value) = putStr("livePriority", if (value == "low") "low" else "stable")
 
     /**
-     * Retard au départ, en secondes : 0 (aucun), 10, 20, 30 ou 40. Le direct
-     * démarre de ce nombre de secondes en arrière du bord ; un film ou un
-     * épisode charge la même avance avant la première image. 0 = lecture
-     * directe, sans attente. Réglable dans Préférences > Lecture vidéo.
+     * Tampon de départ global, en secondes : 0 (aucun), 10, 20, 30, 40, 60 ou
+     * 90 s (1 min 30). Le direct attend ce délai avant la première image (plus
+     * la réserve DVR), et un film/épisode charge la même avance avant lecture.
+     * Chaque chaîne ou film peut aussi avoir son propre retard via [retardFor].
      */
     var startRetardSec: Int
         get() {
             val stored = int(START_RETARD_KEY, -1)
-            if (stored >= 0) return if (stored in START_RETARD_CHOICES) stored else 0
-            // Ancien réglage à interrupteur : faux = aucun retard.
+            if (stored >= 0) {
+                if (stored in START_RETARD_SET) return stored
+                // Migration des anciennes valeurs (6, 15, 45, 120…) vers le palier proche.
+                return when {
+                    stored == 0 -> 0
+                    stored <= 15 -> 10
+                    stored <= 25 -> 20
+                    stored <= 35 -> 30
+                    stored <= 50 -> 40
+                    stored <= 75 -> 60
+                    else -> 90
+                }
+            }
             if (!bool("startRetard", true)) return 0
-            // Valeur par défaut selon le réseau : peu de retard sur un réseau
-            // non mesuré (fibre, Ethernet), plus de marge sinon.
-            return if (unmeteredNetwork()) 10 else 20
+            // 10 s par défaut : démarrage fluide avec coussin anti-coupure.
+            return 10
         }
         set(value) = putInt(
             START_RETARD_KEY,
-            if (value in START_RETARD_CHOICES) value else 20
+            if (value in START_RETARD_SET) value else value.coerceIn(0, 90)
         )
+
+    /** Retard personnalisé par chaîne / film / série (clé = id). */
+    private fun loadRetardMap(): MutableMap<String, Int> {
+        val raw = str(CHANNEL_RETARD_KEY, "")
+        if (raw.isBlank()) return mutableMapOf()
+        return runCatching {
+            val type = object : TypeToken<MutableMap<String, Int>>() {}.type
+            Gson().fromJson<MutableMap<String, Int>>(raw, type) ?: mutableMapOf()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    /** Retard effectif pour une chaîne ou un film : override local, sinon global. */
+    fun retardFor(key: String): Int {
+        if (key.isBlank()) return startRetardSec
+        val custom = loadRetardMap()[key] ?: return startRetardSec
+        return custom.coerceIn(0, 90)
+    }
+
+    /** Vrai si cette chaîne / ce film dispose d'un retard personnalisé. */
+    fun hasRetardOverride(key: String): Boolean =
+        key.isNotBlank() && loadRetardMap().containsKey(key)
+
+    /** Enregistre (ou efface si null) le retard personnalisé d'une chaîne / d'un film. */
+    fun setRetardFor(key: String, sec: Int?) {
+        if (key.isBlank()) return
+        val map = loadRetardMap()
+        if (sec == null) map.remove(key) else map[key] = sec.coerceIn(0, 90)
+        putStr(CHANNEL_RETARD_KEY, Gson().toJson(map))
+    }
+
+    /** Bouclier Anti-Bridage FAI (DoH IPv4 + camouflage UA non-auth + TCP Boost). */
+    var antiBridageShield: Boolean
+        get() = bool("antiBridageShield", true)
+        set(value) {
+            putBool("antiBridageShield", value)
+            com.novatv.player.util.Doh.clearCache()
+        }
 
     /** Vrai si un retard de départ est demandé. */
     val startRetard: Boolean get() = startRetardSec > 0
@@ -1606,6 +1657,42 @@ class Store(context: Context) {
             }
         }
         return emptyList()
+    }
+
+    /** Enregistre la sélection de chaînes utile à l'accueil (françaises en direct + sport). */
+    fun saveHomeChannels(list: List<Channel>, playlistId: String) =
+        writeJson(cacheFile("homechannels.json", playlistId), list)
+
+    fun loadHomeChannels(): List<Channel> {
+        val primary = readJson(
+            cacheFile("homechannels.json"),
+            object : TypeToken<List<Channel>>() {}.type,
+            emptyList<Channel>()
+        )
+        if (primary.isNotEmpty()) return primary
+        val target = File(dir, cacheFile("homechannels.json"))
+        val global = File(dir, "homechannels.json")
+        if (global.exists() && global.absolutePath != target.absolutePath) {
+            val list = runCatching {
+                gson.fromJson<List<Channel>>(global.readText(), object : TypeToken<List<Channel>>() {}.type)
+            }.getOrNull().orEmpty()
+            if (list.isNotEmpty()) {
+                runCatching { global.copyTo(target, overwrite = false) }
+                return list
+            }
+        }
+        return emptyList()
+    }
+
+    /** Charge la sélection de chaînes de l'accueil pour une playlist donnée. */
+    fun loadHomeChannelsForPlaylist(playlistId: String): List<Channel> {
+        val suffix = if (playlistId.isBlank()) "" else "_$playlistId"
+        return runCatching {
+            val file = File(dir, "homechannels$suffix.json")
+            if (!file.exists()) emptyList()
+            else gson.fromJson<List<Channel>>(file.readText(), object : TypeToken<List<Channel>>() {}.type)
+                ?: emptyList()
+        }.getOrDefault(emptyList())
     }
 
     /** Charge les chaînes en cache pour une playlist donnée (multi-sources). */

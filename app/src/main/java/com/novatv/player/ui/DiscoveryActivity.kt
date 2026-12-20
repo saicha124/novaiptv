@@ -70,15 +70,18 @@ class DiscoveryActivity : AppCompatActivity() {
         // Films
         addSectionHeader("Films")
         for ((cat, entries) in data.movies) {
-            if (entries.isEmpty()) continue
+            // Ne garder que les films réellement présents dans le catalogue IPTV.
+            val playable = entries.filter { it.hasPlayable }
+            if (playable.isEmpty()) continue
             hasAny = true
-            addRail(cat, entries)
+            addRail(cat, playable)
         }
         addSectionHeader("Séries")
         for ((cat, entries) in data.series) {
-            if (entries.isEmpty()) continue
+            val playable = entries.filter { it.hasPlayable }
+            if (playable.isEmpty()) continue
             hasAny = true
-            addRail(cat, entries)
+            addRail(cat, playable)
         }
         if (!hasAny) {
             showEmpty("Aucune donnée", "Vérifiez votre connexion Internet et votre clé API TMDB.")

@@ -27,13 +27,21 @@ class HomeActivity : ComponentActivity() {
         setContent {
             val activity = this
             val vm: HomeViewModel = viewModel()
-            val state by vm.state.collectAsState()
-            val rotatingMovies by vm.rotatingMovies.collectAsState()
-            val rotatingSeries by vm.rotatingSeries.collectAsState()
-            val selectedMovieGenre by vm.selectedRandomMovieGenre.collectAsState()
-            val selectedSeriesGenre by vm.selectedRandomSeriesGenre.collectAsState()
+            val stateHolder = vm.state.collectAsState()
+            val state by stateHolder
+            val selectedMovieGenreHolder = vm.selectedRandomMovieGenre.collectAsState()
+            val selectedMovieGenre by selectedMovieGenreHolder
+            val selectedSeriesGenreHolder = vm.selectedRandomSeriesGenre.collectAsState()
+            val selectedSeriesGenre by selectedSeriesGenreHolder
             val showExit = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(Unit) { vm.load() }
+            // Au retour dans l'application, un quart d'heure a pu passer
+            // pendant que l'appareil était en veille : on renouvelle alors
+            // les rangées tout de suite.
+            androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                vm.refreshIfNewSlot()
+                onPauseOrDispose { }
+            }
             MaterialTheme {
                 Surface(color = HomeColors.Bg) {
                     androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
@@ -65,14 +73,17 @@ class HomeActivity : ComponentActivity() {
                         onMix = { vm.mix() },
                         onRailHidden = { id, hidden -> vm.setRailHidden(id, hidden) },
                         onBack = { showExit.value = true },
-                        rotatingMovies = rotatingMovies,
-                        rotatingSeries = rotatingSeries,
+                        rotatingMovies = state.rotatingMovies,
+                        rotatingSeries = state.rotatingSeries,
                         selectedRandomMovieGenreKey = selectedMovieGenre.key,
                         selectedRandomSeriesGenreKey = selectedSeriesGenre.key,
                         onRandomMovieGenreSelect = { vm.selectRandomMovieGenre(it) },
                         onRandomMovieRefresh = { vm.triggerRandomMoviesRefresh() },
                         onRandomSeriesGenreSelect = { vm.selectRandomSeriesGenre(it) },
-                        onRandomSeriesRefresh = { vm.triggerRandomSeriesRefresh() }
+                        onRandomSeriesRefresh = { vm.triggerRandomSeriesRefresh() },
+                        stateProvider = { stateHolder.value },
+                        movieGenreKeyProvider = { selectedMovieGenreHolder.value.key },
+                        seriesGenreKeyProvider = { selectedSeriesGenreHolder.value.key }
                         )
                         if (showExit.value) {
                             androidx.compose.material3.AlertDialog(

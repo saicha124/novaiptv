@@ -237,20 +237,20 @@ class VodDetailActivity : AppCompatActivity() {
             binding.seasonList.visibility = View.GONE
             binding.btnPlay.requestFocus()
         }
-        // Préchargement des premiers mégaoctets pour démarrer sans délai.
-        lifecycleScope.launch(Dispatchers.IO) {
-            val current = item ?: return@launch
-            val url = if (seasons.isNotEmpty()) {
-                val target = seasons.flatMap { it.episodes }.firstOrNull()
-                if (target != null) repo.episodeUrl(target) else repo.vodUrl(current)
-            } else {
-                repo.vodUrl(current)
+        // Préchargement léger désactivé sur Stalker et quand le proxy Popcorn
+        // est actif : sinon la fiche consomme un second jeton create_link et
+        // lance 200 Mo en parallèle de la lecture (coupures et 401/403).
+        if (repo.store.sourceMode != com.novatv.player.data.Store.MODE_STALKER && !repo.store.vodCache) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val current = item ?: return@launch
+                val url = if (seasons.isNotEmpty()) {
+                    val target = seasons.flatMap { it.episodes }.firstOrNull()
+                    if (target != null) repo.episodeUrl(target) else repo.vodUrl(current)
+                } else {
+                    repo.vodUrl(current)
+                }
+                if (url.isNotBlank()) VodCache.prefetch(this@VodDetailActivity, url, VodCache.PREFETCH_BYTES)
             }
-            // 65 Mo hors pointe, 200 Mo de 18 h à 00 h : au clic sur « Lire »,
-            // le début est déjà sur le disque et l'image part tout de suite.
-            val target = if (VodCache.isPeakHours()) VodCache.PREFETCH_PEAK_BYTES
-            else VodCache.PREFETCH_OFFPEAK_BYTES
-            VodCache.prefetch(this@VodDetailActivity, url, target)
         }
     }
 

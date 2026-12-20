@@ -37,7 +37,12 @@ class ContinuousLoadControl private constructor(
     /** Durée continue réellement disponible sur le disque (cache Popcorn). */
     @Volatile var contiguousDiskMs: Long,
     /** Taille du tampon du lecteur, en octets, pour le calcul des seuils. */
-    private val targetBytes: Long
+    private val targetBytes: Long,
+    /** Seuils configurés (en microsecondes), au lieu de constantes figées. */
+    private val minBufferUsCfg: Long,
+    private val maxBufferUsCfg: Long,
+    private val startupBufferUsCfg: Long,
+    private val rebufferBufferUsCfg: Long
 ) : DefaultLoadControl(
     allocator,
     minBufferMs,
@@ -81,7 +86,11 @@ class ContinuousLoadControl private constructor(
                 isLiveStream,
                 false,
                 0L,
-                targetBufferBytes.toLong()
+                targetBufferBytes.toLong(),
+                minBufferMs.coerceAtLeast(1_000) * 1_000L,
+                maxBufferMs.coerceAtLeast(minBufferMs).coerceAtLeast(5_000) * 1_000L,
+                bufferForPlaybackMs.coerceAtLeast(500) * 1_000L,
+                bufferForPlaybackAfterRebufferMs.coerceAtLeast(1_000) * 1_000L
             )
         }
     }
@@ -143,17 +152,18 @@ class ContinuousLoadControl private constructor(
         playbackSpeed: Float
     ): Boolean {
         val bufferedUs = effectiveBufferedUs(bufferedDurationUs)
-        val minUs = 45_000_000L
+        val minUs = minBufferUsCfg
+        val maxUs = maxBufferUsCfg
         // 1. Pré-tamponnage initial : ne jamais bloquer.
         if (bufferedUs < minUs) return true
         val allocated = allocatedBytes()
         val ceiling = if (isLiveStream) targetBytes else (targetBytes * 1.10).toLong()
 
         if (isLiveStream) {
-            // 2. Pause Live : on ne laisse pas la mémoire grossir sans fin.
-            if (isPaused && bufferedUs >= 15_000_000L) return false
-            // 4. Maintien de la socket : relance avant le minimum.
-            val refill = maxOf(45_000_000L, 150_000_000L - 6_000_000L)
+            // 2. Pause Live : on laisse une réserve confortable sans saturer la RAM.
+            if (isPaused && bufferedUs >= maxOf(minUs, 30_000_000L)) return false
+            // 4. Maintien de la socket : relance avant que le tampon ne tombe sous le max.
+            val refill = maxOf(minUs, maxUs - 6_000_000L)
             if (bufferedUs <= refill) {
                 if (allocated >= ceiling) {
                     (getAllocator()).trim()
@@ -164,7 +174,7 @@ class ContinuousLoadControl private constructor(
             return false
         }
 
-        // 2. Pause VOD : le film continue de se remplir, jamais coupé à 15 s.
+        // 2. Pause VOD : le film continue de se remplir jusqu'au plafond RAM, jamais coupé à 15 s.
         if (isPaused) {
             if (allocated >= ceiling) {
                 (getAllocator()).trim()
@@ -178,8 +188,7 @@ class ContinuousLoadControl private constructor(
             return false
         }
         // 5. Hystérésis VOD : reprise à max - 10 s.
-        val maxUs = 240_000_000L
-        val refill = maxOf(45_000_000L, maxUs - 10_000_000L)
+        val refill = maxOf(minUs, maxUs - 10_000_000L)
         return bufferedUs <= refill
     }
 
@@ -194,6 +203,7 @@ class ContinuousLoadControl private constructor(
         // Touche OK : l'image arrive tout de suite, le cache continue après.
         if (userForcedPlayback && System.currentTimeMillis() - forcedAtMs < FORCE_GRACE_MS) {
             userForcedPlayback = false
+            waitingSinceMs = 0L
             return true
         }
         val bufferedUs = effectiveBufferedUs(bufferedDurationUs)
@@ -203,33 +213,50 @@ class ContinuousLoadControl private constructor(
 
         if (rebuffering) {
             val stableWait = if (isLiveStream) LIVE_REBUFFER_STABLE_MS else VOD_REBUFFER_STABLE_MS
-            // Escalade VOD : 20 s, 25 s, puis 35 s de réserve avant de repartir.
-            val targetSec = when {
-                rebufferCount <= 1 -> 20
-                rebufferCount == 2 -> 25
-                else -> 35
+            // Escalade VOD/Live : on augmente progressivement la réserve avant de repartir
+            // afin de casser les micro-coupures en chaîne en heures chargées (18h-00h).
+            val baseSec = (rebufferBufferUsCfg / 1_000_000L).toInt().coerceAtLeast(6)
+            val targetSec = if (isLiveStream) {
+                when {
+                    rebufferCount <= 1 -> baseSec.coerceAtLeast(6)
+                    rebufferCount == 2 -> maxOf(baseSec, 10)
+                    else -> maxOf(baseSec, 15)
+                }
+            } else {
+                when {
+                    rebufferCount <= 1 -> maxOf(baseSec, 12)
+                    rebufferCount == 2 -> maxOf(baseSec, 20)
+                    else -> maxOf(baseSec, 30)
+                }
             }
             val targetUs = targetSec * 1_000_000L
-            if (bufferedUs >= targetUs) return true
-            if (waited > stableWait && bufferedUs >= 15_000_000L) return true
-            // Soupapes : mieux vaut une image saccadée qu'un écran figé.
-            if (waited >= 60_000L) return bufferedUs >= 5_000_000L
-            if (waited >= 45_000L) return bufferedUs >= 10_000_000L
-            if (waited >= 25_000L) return bufferedUs >= 15_000_000L
+            if (bufferedUs >= targetUs) { waitingSinceMs = 0L; return true }
+            if (waited > stableWait && bufferedUs >= maxOf(startupBufferUsCfg, 6_000_000L)) {
+                waitingSinceMs = 0L
+                return true
+            }
+            // Soupapes : mieux vaut une image lente qu'un écran noir figé.
+            if (waited >= 45_000L && bufferedUs >= 3_000_000L) { waitingSinceMs = 0L; return true }
+            if (waited >= 25_000L && bufferedUs >= 6_000_000L) { waitingSinceMs = 0L; return true }
+            if (waited >= 15_000L && bufferedUs >= 10_000_000L) { waitingSinceMs = 0L; return true }
             return false
         }
 
-        // Démarrage initial : 70 % de la cible, 10 s au moins.
+        // Démarrage initial : respecte startupBufferMs configuré (rapide mais sûr).
         if (!isLiveStream) {
-            val target = 15_000_000L
-            val enough = (target * 7 / 10).coerceAtLeast(10_000_000L)
-            if (bufferedUs >= enough) return true
-            if (waited >= 12_000L && bufferedUs >= 6_000_000L) return true
-            if (waited >= 25_000L && bufferedUs >= 3_000_000L) return true
+            val enough = startupBufferUsCfg.coerceIn(3_000_000L, 15_000_000L)
+            if (bufferedUs >= enough) { waitingSinceMs = 0L; return true }
+            if (waited >= 10_000L && bufferedUs >= 3_000_000L) { waitingSinceMs = 0L; return true }
+            if (waited >= 20_000L && bufferedUs >= 1_500_000L) { waitingSinceMs = 0L; return true }
             if (bufferedUs > lastBufferedUs) lastBufferedUs = bufferedUs
             return false
         }
         // Direct : départ dès la première réserve utile.
-        return bufferedUs >= 6_000_000L || waited >= 12_000L
+        val liveStart = startupBufferUsCfg.coerceIn(2_500_000L, 8_000_000L)
+        if (bufferedUs >= liveStart || waited >= 10_000L) {
+            waitingSinceMs = 0L
+            return true
+        }
+        return false
     }
 }

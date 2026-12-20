@@ -77,6 +77,19 @@ class TmdbClient(
     fun fetch(endpoint: String, category: String, kind: String, page: Int = 1): List<DiscoveryMedia> {
         if (!hasKey()) return emptyList()
         val url = "$BASE$endpoint?api_key=$apiKey&language=fr-FR&page=$page"
+        return fetchUrl(url, kind, category)
+    }
+
+    fun searchMovie(kind: String, query: String, year: Int): List<DiscoveryMedia> {
+        if (!hasKey() || query.isBlank()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val url = "$BASE/search/movie?api_key=$apiKey&language=fr-FR&query=$encoded" +
+            if (year > 0) "&year=$year" else ""
+        return fetchUrl(url, kind, "Recherche TMDB")
+    }
+
+    fun fetchUrl(url: String, kind: String, category: String): List<DiscoveryMedia> {
+        if (!hasKey()) return emptyList()
         return runCatching {
             val request = Request.Builder().url(url).header("Accept", "application/json").build()
             http.newCall(request).execute().use { response ->
@@ -86,6 +99,47 @@ class TmdbClient(
                 parse(body, kind, category)
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Films sortis cette année (TMDB discover), triés par popularité. */
+    fun fetchReleasedThisYear(kind: String, year: Int): List<DiscoveryMedia> {
+        if (!hasKey() || year <= 0) return emptyList()
+        val today = java.time.LocalDate.now().toString()
+        val out = LinkedHashMap<Int, DiscoveryMedia>()
+        for (page in 1..10) {
+            val url = "$BASE/discover/movie?api_key=$apiKey&language=fr-FR&include_adult=false&include_video=false" +
+                "&primary_release_year=$year&primary_release_date.lte=$today&sort_by=popularity.desc&vote_count.gte=1&page=$page"
+            val pageItems = fetchUrl(url, kind, "Films sortis cette année")
+            if (pageItems.isEmpty()) break
+            for (m in pageItems) out.putIfAbsent(m.id, m)
+            if (out.size >= 200) break
+        }
+        return out.values.toList()
+    }
+
+    /** Films les plus populaires actuellement, récents seulement (TMDB discover). */
+    fun fetchPopularNow(kind: String): List<DiscoveryMedia> {
+        if (!hasKey()) return emptyList()
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val today = java.time.LocalDate.now().toString()
+        val out = LinkedHashMap<Int, DiscoveryMedia>()
+        for (page in 1..5) {
+            val url = "$BASE/discover/movie?api_key=$apiKey&language=fr-FR&include_adult=false&include_video=false" +
+                "&primary_release_date.gte=${currentYear - 1}-01-01&primary_release_date.lte=$today&sort_by=popularity.desc&vote_count.gte=1&page=$page"
+            val pageItems = fetchUrl(url, kind, "Films les plus populaires actuellement")
+            if (pageItems.isEmpty()) break
+            for (m in pageItems) out.putIfAbsent(m.id, m)
+            if (out.size >= 100) break
+        }
+        return out.values.toList()
+    }
+
+    /** Films de l'année à forte popularité (TMDB discover, vote élevé). */
+    fun fetchStrongPopularityThisYear(kind: String, year: Int): List<DiscoveryMedia> {
+        if (!hasKey() || year <= 0) return emptyList()
+        val url = "$BASE/discover/movie?api_key=$apiKey&language=fr-FR&include_adult=false&include_video=false" +
+            "&primary_release_year=$year&sort_by=popularity.desc&vote_average.gte=7&vote_count.gte=20&page=1"
+        return fetchUrl(url, kind, "Forte popularité cette année")
     }
 
     fun fetchAll(endpoints: List<Pair<String, String>>, kind: String): Map<String, List<DiscoveryMedia>> {

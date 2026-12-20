@@ -9,6 +9,7 @@ import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodDetails
 import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
+import com.novatv.player.ui.home.HomeRailBuilder
 import com.novatv.player.util.Adult
 import com.novatv.player.util.CategoryOrder
 import com.novatv.player.util.Doh
@@ -58,15 +59,34 @@ class Repo(context: Context) {
         .build()
 
     /**
-     * Client dédié à la lecture : pas de `callTimeout`, sinon un film de plus de
-     * trois minutes serait coupé en pleine lecture. Les en-têtes Stalker (MAC,
-     * jeton) sont ajoutés à chaque requête, car la session peut n'être créée
-     * qu'après l'ouverture du lecteur.
+     * Client dédié à la lecture : pas de `callTimeout`, avec TCP Window Booster
+     * (inspiré de vionix_native : fenêtre de réception agrandie, `tcpNoDelay`,
+     * `IPTOS_LOWDELAY`) pour mieux résister aux latences élevées et au bridage
+     * FAI, tout en restant léger sur Mi Box S 1ère gén (2 Go RAM).
      */
     private val mediaHttp = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .dns(Doh.resolver(store))
+        .socketFactory(object : javax.net.SocketFactory() {
+            private val delegate = getDefault()
+            private val rcvBytes = if (store.lowRamDevice) 2 * 1024 * 1024 else 4 * 1024 * 1024
+            private fun boost(s: java.net.Socket): java.net.Socket = s.apply {
+                runCatching { receiveBufferSize = rcvBytes }
+                runCatching { sendBufferSize = 512 * 1024 }
+                runCatching { tcpNoDelay = true }
+                runCatching { trafficClass = 0x10 }
+            }
+            override fun createSocket(): java.net.Socket = boost(delegate.createSocket())
+            override fun createSocket(host: String, port: Int) = boost(delegate.createSocket(host, port))
+            override fun createSocket(host: String, port: Int, localHost: java.net.InetAddress, localPort: Int) =
+                boost(delegate.createSocket(host, port, localHost, localPort))
+            override fun createSocket(host: java.net.InetAddress, port: Int) = boost(delegate.createSocket(host, port))
+            override fun createSocket(host: java.net.InetAddress, port: Int, localHost: java.net.InetAddress, localPort: Int) =
+                boost(delegate.createSocket(host, port, localHost, localPort))
+        })
         .addInterceptor { chain ->
             val request = chain.request()
             val builder = request.newBuilder()
@@ -200,6 +220,13 @@ class Repo(context: Context) {
     /** Mémoire de [visibleChannels], avec l'empreinte des données qui la composent. */
     private var visibleCache: List<Channel>? = null
     private var visibleCacheKey: String = ""
+
+    /** Sélection de chaînes utile à l'accueil (françaises en direct + sport),
+     *  pour éviter de charger les 7068 chaînes sur l'écran d'accueil. */
+    @Volatile
+    private var homeChannels: List<Channel> = emptyList()
+    @Volatile
+    private var homeChannelsOwner: String = ""
 
     /** Une playlist est chargée en mémoire (même si tout est masqué). */
     val hasChannels: Boolean get() = loadedForActivePlaylist() && channels.isNotEmpty()
@@ -824,6 +851,13 @@ class Repo(context: Context) {
             visibleCache = null
             visibleCacheKey = ""
             channelsForCache.clear()
+            // Sélection légère pour l'accueil : on la calcule et on la persiste
+            // pendant le refresh, pour que l'accueil ne relise jamais les 7068.
+            val homeSelection = (HomeRailBuilder.frenchLiveChannels(list).take(25) +
+                HomeRailBuilder.sportChannels(list)).distinctBy { it.id }
+            homeChannels = homeSelection
+            homeChannelsOwner = playlistId
+            runCatching { store.saveHomeChannels(homeSelection, playlistId) }
             store.lastRefresh = System.currentTimeMillis()
             // Le catalogue films/séries n'est vidé qu'une fois la nouvelle liste
             // de chaînes obtenue : une mise à jour en échec ne doit pas effacer
@@ -969,6 +1003,8 @@ class Repo(context: Context) {
         runCatching { store.migrateScopedContent() }
         channels = emptyList()
         memoryPlaylistId = ""
+        homeChannels = emptyList()
+        homeChannelsOwner = ""
         channelsForCache.clear()
         replaceEpg(emptyMap())
         loaded = false
@@ -1416,9 +1452,23 @@ class Repo(context: Context) {
      * le worker ne répond pas ou n'a pas de clé : l'accueil retombe alors sur
      * le classement local.
      */
-    suspend fun tmdbTrending(kind: String): List<String> =
+    suspend fun tmdbTrending(kind: String): List<Charts.ChartEntry> =
         withContext(Dispatchers.IO) {
             runCatching { Synopsis.fetchTrending(http, kind) }.getOrDefault(emptyList())
+        }
+
+    /**
+     * Films ou séries récents et populaires (TMDB discover via le worker).
+     * Sert de second classement « du moment » quand les tendances de la
+     * semaine ne suffisent pas.
+     */
+    suspend fun tmdbDiscover(
+        kind: String,
+        year: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    ): List<Charts.ChartEntry> =
+        withContext(Dispatchers.IO) {
+            runCatching { Synopsis.fetchDiscover(http, kind, year = year) }
+                .getOrDefault(emptyList())
         }
 
     /**
@@ -1497,6 +1547,38 @@ class Repo(context: Context) {
         visibleCache = result
         visibleCacheKey = key
         return result
+    }
+
+    /**
+     * Chaînes utiles à l'accueil uniquement (françaises en direct + sport),
+     * lues depuis un cache léger plutôt que depuis la liste complète des 7068
+     * chaînes. Évite le chargement et le parsing de la playlist complète sur
+     * l'écran d'accueil. Retombe sur le filtrage de la liste complète une seule
+     * fois si le cache léger n'existe pas encore.
+     */
+    fun homeChannels(): List<Channel> {
+        val playlistId = store.activePlaylistId
+        if (homeChannels.isNotEmpty() && homeChannelsOwner == playlistId) return homeChannels
+        val cached = if (playlistId.isBlank()) store.loadHomeChannels()
+        else store.loadHomeChannelsForPlaylist(playlistId)
+        if (cached.isNotEmpty()) {
+            homeChannels = cached
+            homeChannelsOwner = playlistId
+            return cached
+        }
+        // Repli unique : on lit la liste complète, on filtre, puis on garde la
+        // sélection légère pour les lancements suivants.
+        if (!loadedForActivePlaylist()) {
+            runCatching { loadFromCache() }
+        }
+        val filtered = (HomeRailBuilder.frenchLiveChannels(channels).take(25) +
+            HomeRailBuilder.sportChannels(channels)).distinctBy { it.id }
+        if (filtered.isNotEmpty()) {
+            runCatching { store.saveHomeChannels(filtered, playlistId) }
+            homeChannels = filtered
+            homeChannelsOwner = playlistId
+        }
+        return filtered
     }
 
     /** Filtre des contenus adultes, à la demande des réglages. */
@@ -1761,6 +1843,8 @@ class Repo(context: Context) {
     fun resetMemory() {
         channels = emptyList()
         memoryPlaylistId = ""
+        homeChannels = emptyList()
+        homeChannelsOwner = ""
         visibleCache = null
         visibleCacheKey = ""
         channelsForCache.clear()

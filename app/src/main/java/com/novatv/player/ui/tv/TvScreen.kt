@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.dimensionResource
+import com.novatv.player.R
 import com.novatv.player.model.Channel
 import com.novatv.player.model.Program
 import com.novatv.player.ui.tv.TvUiState
@@ -74,13 +76,14 @@ fun TvScreen(
         }
     }
 
+    val railWidth = dimensionResource(R.dimen.rail_width)
     val sidebarWidth by animateDpAsState(
         targetValue = when (activeFocusArea) {
-            "CATEGORIES" -> 220.dp
-            "GROUPS" -> 70.dp
-            "CHANNELS_LIST" -> 70.dp
+            "CATEGORIES" -> railWidth
+            "GROUPS" -> 72.dp
+            "CHANNELS_LIST" -> 72.dp
             "EPG_GRID" -> 0.dp
-            else -> 220.dp
+            else -> railWidth
         },
         animationSpec = tween(250),
         label = "sidebarWidth"

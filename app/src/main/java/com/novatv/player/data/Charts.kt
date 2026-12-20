@@ -31,7 +31,23 @@ import java.util.concurrent.TimeUnit
  * titre, ou conserver un sous-titre que le site découpe), on récupère aussi
  * le titre original de chaque fiche et on calcule plusieurs variantes de clé.
  */
+typealias ChartEntry = com.novatv.player.data.Charts.ChartEntry
+typealias TrendingEntry = com.novatv.player.data.Charts.ChartEntry
+typealias TrendingMovie = com.novatv.player.data.Charts.ChartEntry
+typealias TrendingItem = com.novatv.player.data.Charts.ChartEntry
+
 object Charts {
+
+    /** Entrée de classement TMDB enrichie (titre, titre original, année, popularité, votes). */
+    data class ChartEntry(
+        val title: String,
+        val originalTitle: String = "",
+        val year: Int = 0,
+        val popularity: Double = 0.0,
+        val voteAverage: Double = 0.0,
+        val voteCount: Int = 0,
+        val tmdbId: Int = 0
+    )
 
     /** Nombre de titres du classement. */
     const val LIMIT = 100
@@ -343,10 +359,9 @@ object Charts {
      * Correspondance renforcée : clé exacte (plusieurs variantes), puis repli
      * approximatif par distance d'édition pour les titres proches.
      */
-    fun ranked(pool: List<VodItem>, chart: List<String>, limit: Int = LIMIT): List<VodItem> {
-        if (chart.isEmpty() || pool.isEmpty()) return emptyList()
+    fun ranked(pool: List<VodItem>, entries: List<ChartEntry>, limit: Int = LIMIT): List<VodItem> {
+        if (entries.isEmpty() || pool.isEmpty()) return emptyList()
 
-        // Index des items par toutes leurs clés candidates.
         val byKey = HashMap<String, MutableList<VodItem>>()
         for (item in pool) {
             for (key in keys(item.name)) {
@@ -355,60 +370,69 @@ object Charts {
         }
 
         val out = ArrayList<VodItem>(limit)
-        val seen = HashSet<String>()
+        val usedIds = HashSet<String>()
+        val usedTitles = HashSet<String>()
 
-        // Passe 1 : correspondance exacte sur l'une des variantes.
-        for (title in chart) {
-            val hits = ArrayList<VodItem>()
-            for (key in keys(title)) {
-                byKey[key]?.let { hits.addAll(it) }
+        for (entry in entries) {
+            if (out.size >= limit) break
+            val candidates = LinkedHashSet<VodItem>()
+            val entryKeys = LinkedHashSet<String>()
+            entryKeys.addAll(keys(entry.title))
+            if (entry.originalTitle.isNotBlank()) entryKeys.addAll(keys(entry.originalTitle))
+            for (key in entryKeys) byKey[key]?.let { candidates.addAll(it) }
+
+            val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            var best: VodItem? = null
+            var bestScore = Double.NEGATIVE_INFINITY
+            for (item in candidates) {
+                if (item.id in usedIds) continue
+                val tKey = matchKey(item.name)
+                if (tKey in usedTitles) continue
+                val itemYear = item.year?.filter { it.isDigit() }?.take(4)?.toIntOrNull() ?: 0
+                if (entry.year > 0 && itemYear > 0 && kotlin.math.abs(entry.year - itemYear) > 1) continue
+                if (entry.year == 0 && itemYear > 0 && itemYear < currentYear - 2) continue
+                val rating = item.rating?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                val score = rating + (if (entry.year > 0 && itemYear == entry.year) 1.0 else 0.0)
+                if (best == null || score > bestScore) {
+                    bestScore = score
+                    best = item
+                }
             }
-            for (item in hits) {
-                if (!seen.add(item.id)) continue
-                out.add(item)
+
+            if (best == null) {
+                val tKey = matchKey(entry.title).ifBlank { normalizeName(stripStopWords(entry.title)) }
+                if (tKey.length >= 4) {
+                    var bestDist = Int.MAX_VALUE
+                    var bestItem: VodItem? = null
+                    for (item in pool) {
+                        if (item.id in usedIds) continue
+                        val iKey = matchKey(item.name).ifBlank { normalizeName(stripStopWords(item.name.orEmpty())) }
+                        if (iKey.length < 4) continue
+                        if (tKey.firstOrNull() != iKey.firstOrNull()) continue
+                        if (kotlin.math.abs(tKey.length - iKey.length) > 4) continue
+                        val itemYear = item.year?.filter { it.isDigit() }?.take(4)?.toIntOrNull() ?: 0
+                        if (entry.year > 0 && itemYear > 0 && kotlin.math.abs(entry.year - itemYear) > 1) continue
+                        if (entry.year == 0 && itemYear > 0 && itemYear < currentYear - 2) continue
+                        val dist = levenshtein(tKey, iKey)
+                        val threshold = when {
+                            tKey.length >= 15 -> 2
+                            tKey.length >= 10 -> 1
+                            else -> 1
+                        }
+                        if (dist <= threshold && dist < bestDist) {
+                            bestDist = dist
+                            bestItem = item
+                        }
+                    }
+                    best = bestItem
+                }
+            }
+
+            if (best != null) {
+                usedIds.add(best.id)
+                usedTitles.add(matchKey(best.name))
+                out.add(best)
                 if (out.size >= limit) return out
-            }
-        }
-
-        // Passe 2 : repli approximatif pour les titres du classement non trouvés.
-        // On ne tente que s'il reste de la place et des items non utilisés.
-        if (out.size < limit) {
-            val usedIds = seen.toMutableSet()
-            // On tente le fuzzy pour chaque titre restant, dans l'ordre du classement.
-            for (title in chart) {
-                if (out.size >= limit) break
-                // sauter si déjà matché exactement (heuristique : titre dont une variante existe)
-                if (keys(title).any { byKey.containsKey(it) }) {
-                    // déjà tenté en passe 1 ; on ne refait pas le fuzzy pour éviter les doublons
-                    continue
-                }
-                val tKey = matchKey(title).ifBlank { normalizeName(stripStopWords(title)) }
-                if (tKey.length < 3) continue
-                // chercher l'item le plus proche non utilisé
-                var best: VodItem? = null
-                var bestDist = Int.MAX_VALUE
-                for (item in pool) {
-                    if (item.id in usedIds) continue
-                    val iKey = matchKey(item.name).ifBlank { normalizeName(stripStopWords(item.name.orEmpty())) }
-                    if (iKey.length < 3) continue
-                    val dist = levenshtein(tKey, iKey)
-                    // Repli conservateur : plus de tolérance pour les titres longs
-                    // (catalogues anglais), toujours avec première lettre commune.
-                    val threshold = when {
-                        tKey.length >= 15 -> 3
-                        tKey.length >= 10 -> 2
-                        else -> 1
-                    }
-                    if (dist <= threshold && dist < bestDist &&
-                        tKey.firstOrNull() == iKey.firstOrNull() && tKey.length >= 6) {
-                        bestDist = dist
-                        best = item
-                    }
-                }
-                if (best != null) {
-                    usedIds.add(best.id)
-                    out.add(best)
-                }
             }
         }
 

@@ -220,29 +220,48 @@ class PreferencesActivity : AppCompatActivity() {
                 toast("Appliqué à la lecture en cours et aux suivantes")
             }
         }
-        val retards = intArrayOf(0, 10, 20, 30, 40)
+        val retards = com.novatv.player.data.START_RETARD_CHOICES
+        val reserve = com.novatv.player.util.LiveDvr.ANTI_CUT_RESERVE_SEC
         valueRow(
             "🕒",
-            "Retard au départ",
+            "Retard accepté / Tampon de départ",
             retardLabel(store.startRetardSec),
-            "Direct en arrière, films et séries avec la même avance"
+            "Direct & VOD : jusqu'à 1 min 30 de retard pour absorber le bridage (18h–00h). " +
+                "Réglable aussi chaîne par chaîne dans le lecteur."
         ) { index ->
             choose(
-                "Retard au départ",
-                arrayOf(
-                    "Aucun (direct au bord, film immédiat)",
-                    "10 s",
-                    "20 s (recommandé)",
-                    "30 s",
-                    "40 s (plus de marge)"
-                ),
+                "Retard accepté / Tampon de départ",
+                retards.map { sec ->
+                    when (sec) {
+                        0 -> "Aucun (direct au bord, film immédiat)"
+                        10 -> "10 s (+ $reserve s DVR = ${10 + reserve} s) · rapide"
+                        20 -> "20 s (+ $reserve s DVR = ${20 + reserve} s) · équilibré"
+                        30 -> "30 s (+ $reserve s DVR = ${30 + reserve} s) · conseillé le soir"
+                        40 -> "40 s (+ $reserve s DVR = ${40 + reserve} s) · stable"
+                        60 -> "1 min (+ $reserve s DVR = ${60 + reserve} s) · anti-coupure fort"
+                        90 -> "1 min 30 (+ $reserve s DVR = ${90 + reserve} s) · ultra anti-coupure"
+                        else -> "${sec} s"
+                    }
+                }.toTypedArray(),
                 retards.indexOf(store.startRetardSec).coerceAtLeast(0)
             ) { pick ->
                 store.startRetardSec = retards[pick]
-                TimingLog.log("réglage: retard au départ = ${retards[pick]} s")
-                toast("Retard de ${retardLabel(retards[pick])} à la prochaine lecture")
+                TimingLog.log("réglage: retard global = ${retards[pick]} s")
+                toast(
+                    if (retards[pick] <= 0) "Direct au bord à la prochaine lecture"
+                    else "Retard de ${formatRetardShort(retards[pick])} (+ $reserve s DVR) enregistré"
+                )
                 render(index)
             }
+        }
+        switchRow(
+            "🛡️",
+            "Bouclier Anti-Bridage FAI (Algérie Télécom)",
+            "DNS chiffré DoH IPv4 (1.1.1.1 / 8.8.8.8) + TCP Window Booster pour 18h–00h",
+            store.antiBridageShield
+        ) {
+            store.antiBridageShield = it
+            toast(if (it) "Bouclier Anti-Bridage activé" else "Bouclier Anti-Bridage désactivé")
         }
         switchRow(
             "🌙",
@@ -590,9 +609,20 @@ class PreferencesActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private fun formatRetardShort(sec: Int): String = when {
+        sec <= 0 -> "0 s"
+        sec == 60 -> "1 min"
+        sec == 90 -> "1 min 30"
+        sec > 60 -> "${sec / 60} min ${sec % 60}"
+        else -> "$sec s"
+    }
+
     /** Libellé court du retard de départ. */
-    private fun retardLabel(sec: Int): String =
-        if (sec <= 0) "Aucun (direct au bord)" else "$sec s"
+    private fun retardLabel(sec: Int): String {
+        val reserve = com.novatv.player.util.LiveDvr.ANTI_CUT_RESERVE_SEC
+        return if (sec <= 0) "Aucun (direct au bord)"
+        else "${formatRetardShort(sec)} (+ $reserve s DVR)"
+    }
 
     private fun toast(message: String) =
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

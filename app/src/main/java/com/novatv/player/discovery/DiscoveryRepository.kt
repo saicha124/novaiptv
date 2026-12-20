@@ -19,7 +19,7 @@ class DiscoveryRepository(
 
     companion object {
         const val TTL_RANKINGS_MS = 8 * 60 * 60 * 1000L
-        private const val KEY_MOVIES = "discovery_movies"
+        private const val KEY_MOVIES = "discovery_movies_v7"
         private const val KEY_SERIES = "discovery_series"
         private val MAP_TYPE = object : TypeToken<Map<String, List<DiscoveryMedia>>>() {}.type
     }
@@ -35,7 +35,17 @@ class DiscoveryRepository(
         }
         var data = emptyMap<String, List<DiscoveryMedia>>()
         // TMDB principal
-        if (tmdb.hasKey()) data = tmdb.fetchAll(TmdbClient.MOVIE_ENDPOINTS, VodItem.KIND_MOVIE)
+        if (tmdb.hasKey()) {
+            val base = tmdb.fetchAll(TmdbClient.MOVIE_ENDPOINTS, VodItem.KIND_MOVIE).toMutableMap()
+            val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            val released = tmdb.fetchReleasedThisYear(VodItem.KIND_MOVIE, currentYear)
+            if (released.isNotEmpty()) base["Films sortis cette année"] = released
+            val popularNow = tmdb.fetchPopularNow(VodItem.KIND_MOVIE)
+            if (popularNow.isNotEmpty()) base["Films les plus populaires actuellement"] = popularNow
+            val strong = tmdb.fetchStrongPopularityThisYear(VodItem.KIND_MOVIE, currentYear)
+            if (strong.isNotEmpty()) base["Forte popularité cette année"] = strong
+            data = base
+        }
         // Trakt complémentaire
         if (data.isEmpty() || data.values.all { it.isEmpty() }) {
             val t = trakt.fetchMovies()
@@ -88,7 +98,13 @@ class DiscoveryRepository(
             if (item.kind != media.kind) continue
             for (k in Charts.keys(item.name)) byKey.putIfAbsent(k, item)
         }
-        for (k in candidates) byKey[k]?.let { return it }
+        for (k in candidates) {
+            val item = byKey[k] ?: continue
+            val itemYear = item.year?.filter { it.isDigit() }?.take(4)?.toIntOrNull() ?: 0
+            val mediaYear = media.year.toIntOrNull() ?: 0
+            if (mediaYear != 0 && itemYear != 0 && kotlin.math.abs(mediaYear - itemYear) > 1) continue
+            return item
+        }
 
         val tKey = Charts.matchKey(media.title).ifBlank { normalizeName(media.title) }
         if (tKey.length < 4) return null
@@ -98,13 +114,20 @@ class DiscoveryRepository(
             if (item.kind != media.kind) continue
             val iKey = Charts.matchKey(item.name).ifBlank { normalizeName(item.name.orEmpty()) }
             if (iKey.length < 4 || tKey.firstOrNull() != iKey.firstOrNull()) continue
+            if (kotlin.math.abs(tKey.length - iKey.length) > 4) continue
             val dist = levenshtein(tKey, iKey)
             val threshold = when {
                 tKey.length >= 15 -> 3
                 tKey.length >= 10 -> 2
                 else -> 1
             }
-            if (dist <= threshold && dist < bestDist) {
+            if (dist > threshold) continue
+            // contrainte d'année : si les deux années sont connues, elles
+            // doivent être proches (remakes / homonymes rejetés).
+            val itemYear = item.year?.filter { it.isDigit() }?.take(4)?.toIntOrNull() ?: 0
+            val mediaYear = media.year.toIntOrNull() ?: 0
+            if (mediaYear != 0 && itemYear != 0 && kotlin.math.abs(mediaYear - itemYear) > 1) continue
+            if (dist < bestDist) {
                 bestDist = dist
                 best = item
             }

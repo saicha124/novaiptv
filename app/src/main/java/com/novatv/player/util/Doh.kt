@@ -5,62 +5,137 @@ import com.novatv.player.data.Store
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Résolution DNS chiffrée (DNS over HTTPS), à la demande.
+ * Résolution DNS chiffrée anti-blocage (DoH) inspirée de vionix_native :
  *
- * Certains fournisseurs d'accès redirigent ou bloquent la résolution des
- * portails IPTV : le nom échoue alors que le serveur répond très bien en
- * direct. En passant par Cloudflare en HTTPS, la résolution ne peut plus être
- * réécrite en route. En cas d'échec (réseau filtré, DoH injoignable), on
- * retombe silencieusement sur le DNS du système : la lecture n'est jamais
- * bloquée par ce réglage.
+ * - Amorçage direct par IP (1.1.1.1, 8.8.8.8, 9.9.9.9) sans récursion DNS.
+ * - Priorité IPv4 (`Inet4Address`) : évite les timeouts IPv6 fréquents sur
+ *   certains serveurs IPTV et box Android TV.
+ * - Rejet des IP usurpées / sinkhole FAI (ex. Algérie Télécom `105.105.*`,
+ *   `105.101.*`, `197.200.0.*`).
+ * - Mémorisation du dernier résolveur fonctionnel + cache mémoire 10 min.
+ * - Repli transparent sur le DNS système en cas d'indisponibilité DoH.
  */
 object Doh {
 
-    private const val ENDPOINT = "https://cloudflare-dns.com/dns-query"
+    private data class Endpoint(val url: String, val accept: String)
+
+    private val ENDPOINTS = listOf(
+        Endpoint("https://cloudflare-dns.com/dns-query", "application/dns-json"),
+        Endpoint("https://1.1.1.1/dns-query", "application/dns-json"),
+        Endpoint("https://8.8.8.8/resolve", "application/json"),
+        Endpoint("https://9.9.9.9/dns-query", "application/dns-json")
+    )
+
     private const val TTL_MS = 10 * 60 * 1000L
 
+    private val bootstrapDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> = when (hostname.lowercase()) {
+            "cloudflare-dns.com", "1.1.1.1" -> listOf(
+                InetAddress.getByAddress("1.1.1.1", byteArrayOf(1, 1, 1, 1)),
+                InetAddress.getByAddress("1.0.0.1", byteArrayOf(1, 0, 0, 1))
+            )
+            "dns.google", "8.8.8.8" -> listOf(
+                InetAddress.getByAddress("8.8.8.8", byteArrayOf(8, 8, 8, 8)),
+                InetAddress.getByAddress("8.8.4.4", byteArrayOf(8, 8, 4, 4))
+            )
+            "dns.quad9.net", "9.9.9.9" -> listOf(
+                InetAddress.getByAddress("9.9.9.9", byteArrayOf(9, 9, 9, 9))
+            )
+            else -> Dns.SYSTEM.lookup(hostname)
+        }
+    }
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(6, TimeUnit.SECONDS)
+        .dns(bootstrapDns)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
         .build()
 
     private val cache = ConcurrentHashMap<String, Pair<Long, List<InetAddress>>>()
 
-    /** Résolveur à installer sur les clients OkHttp : DoH si activé, sinon système. */
+    @Volatile
+    private var lastWorkingIdx = 0
+
+    /** Résolveur OkHttp : DoH anti-blocage si activé (ou via le bouclier), IPv4 d'abord. */
     fun resolver(store: Store): Dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            if (!store.dohEnabled) return Dns.SYSTEM.lookup(hostname)
+            val clean = hostname.trim()
+            if (isIpLiteral(clean)) return listOf(InetAddress.getByName(clean))
+            val useDoh = store.dohEnabled || store.antiBridageShield
+            if (!useDoh) return prioritizeIpv4(Dns.SYSTEM.lookup(clean))
             return try {
-                this@Doh.lookup(hostname)
-            } catch (error: Exception) {
-                Dns.SYSTEM.lookup(hostname)
+                prioritizeIpv4(this@Doh.lookup(clean))
+            } catch (_: Exception) {
+                prioritizeIpv4(Dns.SYSTEM.lookup(clean))
             }
         }
     }
 
-    /** Résolution A puis AAAA via DoH, avec cache mémoire de dix minutes. */
+    /** Trie IPv4 en premier (évite les timeouts IPv6 sur les portails IPTV). */
+    fun prioritizeIpv4(addresses: List<InetAddress>): List<InetAddress> =
+        addresses.sortedBy { if (it is Inet4Address) 0 else 1 }
+
+    /** Vrai si la chaîne est une adresse IP littérale (IPv4 ou IPv6). */
+    private fun isIpLiteral(host: String): Boolean {
+        val parts = host.split(".")
+        if (parts.size == 4 && parts.all { p -> p.toIntOrNull()?.let { it in 0..255 } == true }) {
+            return true
+        }
+        return host.contains(":")
+    }
+
+    /** Filtre les IP locales / usurpées / sinkhole FAI connues. */
+    private fun isPoisoned(addr: InetAddress, host: String): Boolean {
+        if (host.equals("localhost", ignoreCase = true) || host.endsWith(".local", ignoreCase = true)) {
+            return false
+        }
+        val ip = addr.hostAddress ?: return true
+        if (ip == "0.0.0.0" || ip.startsWith("127.") || ip == "255.255.255.255") return true
+        if (addr.isAnyLocalAddress || addr.isLoopbackAddress) return true
+        if (ip.startsWith("105.105.") || ip.startsWith("105.101.") || ip.startsWith("197.200.0.")) {
+            return true
+        }
+        return false
+    }
+
+    /** Résolution A (IPv4) prioritaire via DoH multi-fournisseurs avec cache 10 min. */
     fun lookup(host: String): List<InetAddress> {
         val now = System.currentTimeMillis()
         cache[host]?.let { (stamp, addresses) ->
             if (now - stamp < TTL_MS && addresses.isNotEmpty()) return addresses
         }
-        val addresses = (query(host, "A") + query(host, "AAAA")).distinct()
-        if (addresses.isEmpty()) throw UnknownHostException(host)
-        cache[host] = now to addresses
-        return addresses
+        val n = ENDPOINTS.size
+        val start = lastWorkingIdx.coerceIn(0, n - 1)
+        for (offset in 0 until n) {
+            val idx = (start + offset) % n
+            val ep = ENDPOINTS[idx]
+            val found = runCatching {
+                (query(ep, host, "A") + query(ep, host, "AAAA"))
+                    .distinct()
+                    .filter { !isPoisoned(it, host) }
+            }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) {
+                val sorted = prioritizeIpv4(found)
+                lastWorkingIdx = idx
+                cache[host] = now to sorted
+                return sorted
+            }
+        }
+        throw UnknownHostException(host)
     }
 
-    private fun query(host: String, type: String): List<InetAddress> {
+    private fun query(endpoint: Endpoint, host: String, type: String): List<InetAddress> {
         val request = Request.Builder()
-            .url("$ENDPOINT?name=$host&type=$type")
-            .header("Accept", "application/dns-json")
+            .url("${endpoint.url}?name=$host&type=$type")
+            .header("Accept", endpoint.accept)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return emptyList()
@@ -69,9 +144,10 @@ object Doh {
             val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
                 ?: return emptyList()
             val answers = json.getAsJsonArray("Answer") ?: return emptyList()
+            val expectedType = if (type == "A") 1 else 28
             return answers.mapNotNull { element ->
                 val record = element.asJsonObject
-                if (record.get("type")?.asInt != if (type == "A") 1 else 28) return@mapNotNull null
+                if (record.get("type")?.asInt != expectedType) return@mapNotNull null
                 val data = record.get("data")?.asString ?: return@mapNotNull null
                 runCatching { InetAddress.getByName(data.trim()) }.getOrNull()
             }

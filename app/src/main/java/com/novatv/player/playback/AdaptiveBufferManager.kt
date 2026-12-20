@@ -64,36 +64,69 @@ class AdaptiveBufferManager {
     /** Chaque bloc reçu du réseau passe ici (octets lus par le proxy). */
     fun recordBytesDownloaded(bytes: Long, nowMs: Long = System.currentTimeMillis()) {
         if (bytes <= 0L) return
-        // Silence de plus de 3 s : pause volontaire (tampon plein). La fenêtre
-        // repart, mais la vitesse lissée n'est pas effacée.
-        if (lastByteAtMs > 0L && nowMs - lastByteAtMs > GRACE_MS) {
+        // Silence mesuré AVANT la mise à jour de lastByteAtMs : au-delà de 3 s
+        // sans données, la fenêtre repart proprement et l'estimation est amortie.
+        val silence = if (lastByteAtMs > 0L) nowMs - lastByteAtMs else 0L
+        if (silence > GRACE_MS) {
+            val factor = exp(-0.5 * ((silence - GRACE_MS) / 1000.0)).coerceIn(0.05, 1.0)
+            smoothedDownloadSpeedBps *= factor
             windowBytes = 0L
             windowStart = nowMs
+            lastDecayAt = nowMs
         }
         lastByteAtMs = nowMs
         if (windowStart == 0L) windowStart = nowMs
         windowBytes += bytes
         val elapsed = nowMs - windowStart
         if (elapsed < WINDOW_MS) return
-        val instBps = windowBytes * 1000.0 / elapsed
-        val diff = instBps - smoothedDownloadSpeedBps
-        speedVarianceBps = BETA * diff * diff + (1.0 - BETA) * speedVarianceBps
-        smoothedDownloadSpeedBps = ALPHA * instBps + (1.0 - ALPHA) * smoothedDownloadSpeedBps
+        // Débit instantané en bits/s (8 bits par octet × 1000 ms/s).
+        val instBps = windowBytes * 8_000.0 / elapsed
+        if (smoothedDownloadSpeedBps <= 0.0) {
+            smoothedDownloadSpeedBps = instBps
+            speedVarianceBps = 0.0
+        } else {
+            val diff = instBps - smoothedDownloadSpeedBps
+            speedVarianceBps = BETA * diff * diff + (1.0 - BETA) * speedVarianceBps
+            smoothedDownloadSpeedBps = ALPHA * instBps + (1.0 - ALPHA) * smoothedDownloadSpeedBps
+        }
         windowBytes = 0L
         windowStart = nowMs
-        // Décroissance sur silence réseau : une vitesse élevée d'il y a
-        // 10 secondes ne doit pas faire croire que le réseau tient encore.
-        val silence = nowMs - lastByteAtMs
-        if (silence > GRACE_MS) {
-            val factor = exp(-0.5 * ((silence - GRACE_MS) / 1000.0))
-            smoothedDownloadSpeedBps *= factor
-            lastDecayAt = nowMs
-        }
+        lastDecayAt = nowMs
     }
 
-    fun downloadMbps(): Double = smoothedDownloadSpeedBps * 8.0 / 1_000_000.0
+    /**
+     * Appelé chaque seconde par le lecteur ou le proxy : fait décroître la
+     * vitesse lissée quand le réseau est muet (hors pause volontaire tampon plein).
+     */
+    fun onTick(
+        nowMs: Long = System.currentTimeMillis(),
+        bufferFullPaused: Boolean = false
+    ) {
+        if (bufferFullPaused) {
+            lastDecayAt = nowMs
+            return
+        }
+        val last = lastByteAtMs
+        if (last <= 0L) return
+        val silence = nowMs - last
+        if (silence <= GRACE_MS) return
+        val dtSec = ((nowMs - maxOf(lastDecayAt, last + GRACE_MS)).coerceAtLeast(0L)) / 1000.0
+        if (dtSec <= 0.0) return
+        val factor = exp(-0.5 * dtSec).coerceIn(0.05, 1.0)
+        smoothedDownloadSpeedBps *= factor
+        if (smoothedDownloadSpeedBps < 1_000.0) smoothedDownloadSpeedBps = 0.0
+        lastDecayAt = nowMs
+    }
 
-    fun videoMbps(): Double = effectiveVideoBitrateBps * 8.0 / 1_000_000.0
+    /** Vrai si plus aucun octet n'arrive depuis plus de [silenceMs] (hors pause). */
+    fun isStalled(silenceMs: Long = 3_500L, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = lastByteAtMs
+        return last > 0L && nowMs - last >= silenceMs
+    }
+
+    fun downloadMbps(): Double = smoothedDownloadSpeedBps / 1_000_000.0
+
+    fun videoMbps(): Double = effectiveVideoBitrateBps / 1_000_000.0
 
     /** Débit vidéo estimé : taille du fichier divisée par la durée. */
     fun updateBitrateFromLength(totalBytes: Long, durationSec: Double) {

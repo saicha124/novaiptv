@@ -8,6 +8,10 @@ import com.novatv.player.data.Charts
 import com.novatv.player.data.FrenchFilter
 import com.novatv.player.data.Repo
 import com.novatv.player.data.Synopsis
+import com.novatv.player.discovery.DiscoveryCache
+import com.novatv.player.discovery.DiscoveryConfig
+import com.novatv.player.discovery.DiscoveryRepository
+import com.novatv.player.discovery.TmdbClient
 import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.home.HomeRailBuilder.Prepared
@@ -17,15 +21,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 
 /**
@@ -45,6 +45,9 @@ import kotlinx.coroutines.withContext
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
+        /** Durée d'un tirage : 15 min, calé sur l'horloge (10:00, 10:15, 10:30…). */
+        private const val ROTATION_SLOT_MS = 15 * 60 * 1000L
+
         data class GenreSection(
             val key: String,
             val displayName: String,
@@ -85,89 +88,88 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<HomeUiState> = _state
     private var loadJob: Job? = null
 
-    // Rotation 15 min pour les rails aléatoires par catégorie.
-    private val rotationTickFlow = flow {
-        while (true) {
-            emit(System.currentTimeMillis() / (15 * 60 * 1000L))
-            delay(15 * 60 * 1000L)
-        }
-    }
-
-    private data class RotInput(
-        val genre: GenreSection,
-        val trigger: Long,
-        val tick: Long,
-        val prepared: HomeRailBuilder.Prepared?
-    )
-
     private val _preparedFlow = MutableStateFlow<HomeRailBuilder.Prepared?>(null)
 
     val selectedRandomMovieGenre = MutableStateFlow(RANDOM_MOVIE_CATEGORIES.first())
     val selectedRandomSeriesGenre = MutableStateFlow(RANDOM_SERIES_CATEGORIES.first())
-    private val _movieRandomTrigger = MutableStateFlow(0L)
-    private val _seriesRandomTrigger = MutableStateFlow(0L)
     private val _randomMoviePool = MutableStateFlow<List<VodItem>>(emptyList())
     private val _randomSeriesPool = MutableStateFlow<List<VodItem>>(emptyList())
 
-    private data class RotInput2(
-        val genre: GenreSection,
-        val trigger: Long,
-        val tick: Long,
-        val prepared: HomeRailBuilder.Prepared?,
-        val pool: List<VodItem>
-    )
+    // Les listes aléatoires vivent dans l'état principal de l'écran : un clic
+    // sur « Mélanger » ou sur un onglet remplace la liste et recrée la rangée
+    // tout de suite, sans attendre le portail. Le tirage automatique reprend
+    // toutes les 15 min.
 
-    val rotatingMovies: StateFlow<List<VodItem>> = combine(
-        selectedRandomMovieGenre, _movieRandomTrigger, rotationTickFlow, _preparedFlow, _randomMoviePool
-    ) { genre, trigger, tick, prepared, pool ->
-        RotInput2(genre, trigger, tick, prepared, pool)
-    }.flatMapLatest { input ->
-        val genre = input.genre
-        val trigger = input.trigger
-        val tick = input.tick
-        val prepared = input.prepared
-        val pool = input.pool
-        if (prepared == null) flowOf(emptyList())
-        else flow {
-            val base = if (genre.searchKeyword.isBlank()) prepared.films
-            else if (pool.isNotEmpty()) pool
-            else {
-                val filtered = prepared.films.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
-                if (filtered.isNotEmpty()) filtered else prepared.films
-            }
-            val deduped = dedupByTitle(base).take(80)
-            emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random(trigger xor tick)).take(20))
-        }
-    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    /** Quart d'heure affiché : change toutes les 15 min (10:00, 10:15, 10:30…). */
+    private var lastRotationSlot: Long = System.currentTimeMillis() / ROTATION_SLOT_MS
 
-    val rotatingSeries: StateFlow<List<VodItem>> = combine(
-        selectedRandomSeriesGenre, _seriesRandomTrigger, rotationTickFlow, _preparedFlow, _randomSeriesPool
-    ) { genre, trigger, tick, prepared, pool ->
-        RotInput2(genre, trigger, tick, prepared, pool)
-    }.flatMapLatest { input ->
-        val genre = input.genre
-        val trigger = input.trigger
-        val tick = input.tick
-        val prepared = input.prepared
-        val pool = input.pool
-        if (prepared == null) flowOf(emptyList())
-        else flow {
-            val base = if (genre.searchKeyword.isBlank()) prepared.series
-            else if (pool.isNotEmpty()) pool
-            else {
-                val filtered = prepared.series.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
-                if (filtered.isNotEmpty()) filtered else prepared.series
+    init {
+        viewModelScope.launch {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val next = ((now / ROTATION_SLOT_MS) + 1) * ROTATION_SLOT_MS
+                delay((next - now).coerceAtLeast(1_000L))
+                refreshIfNewSlot()
             }
-            val deduped = dedupByTitle(base).take(80)
-            emit(if (deduped.isEmpty()) emptyList() else deduped.shuffled(java.util.Random((trigger xor tick) xor 0x5DEECE66DL)).take(20))
         }
-    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }
+
+    /**
+     * Nouveau tirage quand le quart d'heure a changé. Appelé par la minuterie
+     * (écran allumé) et au retour dans l'application : Android gèle les
+     * minuteurs en arrière-plan, donc le contrôle au réveil est nécessaire.
+     */
+    fun refreshIfNewSlot() {
+        val slot = System.currentTimeMillis() / ROTATION_SLOT_MS
+        if (slot <= lastRotationSlot) return
+        lastRotationSlot = slot
+        if (preparedCache == null) return
+        TimingLog.log("accueil: renouvellement 15 min · quart d'heure=$slot")
+        mix()
+    }
+
+    // Tirage synchrone : la liste change dans la même image que le clic, donc
+    // un onglet ne peut plus laisser l'ancienne liste avec la nouvelle
+    // étiquette pendant que la catégorie du portail se charge.
+    private fun refreshRotatingMovies(seed: Long = System.nanoTime()) {
+        if (_preparedFlow.value == null) return
+        val genre = selectedRandomMovieGenre.value
+        val pool = _randomMoviePool.value
+        val tick = System.currentTimeMillis() / (15 * 60 * 1000L)
+        // Le pool du portail est préféré (plus large). Avant qu'il ne soit
+        // chargé, on retombe sur le catalogue en cache complet (et non sur le
+        // sous-ensemble déjà préparé), pour garder de la variété à chaque
+        // « Mélanger ».
+        val base = if (pool.isNotEmpty()) pool
+        else frenchPrefer(keywordFilter(repo.cachedVod(VodItem.KIND_MOVIE), genre))
+        val items = mixByCategory(base, seed xor tick, 20)
+        _state.update { it.copy(rotatingMovies = items, movieRotation = it.movieRotation + 1) }
+        TimingLog.log(
+            "accueil: mélange films · ${items.size} films · ${genre.displayName} · " +
+                items.take(3).joinToString(" | ") { item -> item.name }
+        )
+    }
+
+    private fun refreshRotatingSeries(seed: Long = System.nanoTime()) {
+        if (_preparedFlow.value == null) return
+        val genre = selectedRandomSeriesGenre.value
+        val pool = _randomSeriesPool.value
+        val tick = System.currentTimeMillis() / (15 * 60 * 1000L)
+        val base = if (pool.isNotEmpty()) pool
+        else frenchPrefer(keywordFilter(repo.cachedVod(VodItem.KIND_SERIES), genre))
+        val deduped = dedupByTitle(base).take(80)
+        val items = if (deduped.isEmpty()) emptyList()
+        else deduped.shuffled(java.util.Random((seed xor tick) xor 0x5DEECE66DL)).take(20)
+        _state.update { it.copy(rotatingSeries = items, seriesRotation = it.seriesRotation + 1) }
+        TimingLog.log(
+            "accueil: mélange séries · ${items.size} séries · ${genre.displayName} · " +
+                items.take(3).joinToString(" | ") { item -> item.name }
+        )
+    }
 
     // Rotation des rangées « au hasard » : horloge de 15 minutes combinée à un
     // déclencheur manuel (bouton « Mélanger », changement de puce) par XOR.
-    private var randomTick: Long = System.currentTimeMillis() / (15 * 60 * 1000L)
+    private var randomTick: Long = System.currentTimeMillis() / ROTATION_SLOT_MS
     private var randomTrigger: Long = 0L
 
     private fun currentSeed(): Long = randomTrigger xor randomTick
@@ -188,19 +190,22 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // rafraîchit si la source n'est pas encore chargée (premier lancement
             // après le choix du profil).
             withContext(Dispatchers.IO) {
-                if (!repo.loadedForActivePlaylist()) repo.loadFromCache()
-                if (repo.visibleChannels().isEmpty() && repo.store.hasSource) {
+                // L'accueil ne charge que la sélection légère de chaînes (françaises
+                // en direct + sport), pas la liste complète de la playlist.
+                if (repo.homeChannels().isEmpty() && repo.store.hasSource) {
                     runCatching { repo.refresh(includeEpg = true) { } }
-                    if (!repo.loadedForActivePlaylist()) repo.loadFromCache()
                 }
             }
             val tDirect = System.currentTimeMillis()
             _state.value = HomeUiState(loading = true, hidden = hidden)
 
-            // 1. Direct : chaînes et reprises, sans lire le catalogue.
+            // 1. Direct : chaînes et reprises, sans lire le catalogue. L'accueil
+            //    n'a besoin que des chaînes françaises en direct et des chaînes
+            //    sport : on ne conserve que celles-là, au lieu des 7068 chaînes
+            //    de la playlist.
             val liveInput = withContext(Dispatchers.IO) {
                 HomeInputs(
-                    channels = repo.visibleChannels(),
+                    channels = repo.homeChannels(),
                     recent = repo.store.vodRecent,
                     plots = HashMap(repo.store.vodPlots),
                     imageBase = repo.imageBase().orEmpty()
@@ -233,17 +238,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val prepared = withContext(Dispatchers.Default) { buildPrepared(liveInput, catalog) }
             preparedCache = prepared
             _preparedFlow.value = prepared
-            if (selectedRandomMovieGenre.value.searchKeyword.isNotBlank())
-                loadRandomMovieCategory(selectedRandomMovieGenre.value)
-            if (selectedRandomSeriesGenre.value.searchKeyword.isNotBlank())
-                loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
+            // Le pool est toujours chargé, y compris pour « Toutes » : on
+            // récupère alors tout le catalogue du portail pour avoir de la
+            // variété à chaque « Mélanger ».
+            loadRandomMovieCategory(selectedRandomMovieGenre.value)
+            loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
             TimingLog.log(
                 "accueil: index en ${System.currentTimeMillis() - tIndex} ms · " +
                     "${prepared.films.size} films · ${prepared.series.size} séries"
             )
 
             val tCore = System.currentTimeMillis()
-            randomTick = System.currentTimeMillis() / (15 * 60 * 1000L)
+            randomTick = System.currentTimeMillis() / ROTATION_SLOT_MS
+            lastRotationSlot = randomTick
             val seed = currentSeed()
             val core = withContext(Dispatchers.Default) {
                 HomeRailBuilder.core(prepared, seed)
@@ -258,6 +265,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             )
             TimingLog.log(
                 "accueil: rangées en ${System.currentTimeMillis() - tCore} ms · ${core.rails.size} rangées"
+            )
+            refreshRotatingMovies()
+            refreshRotatingSeries()
+            TimingLog.log(
+                "accueil: sport · " +
+                    (liveRails.firstOrNull { it.id == "sport" }?.cards?.joinToString(" | ") { it.title }
+                        ?: "aucune chaîne")
+            )
+            TimingLog.log(
+                "accueil: direct chaînes · " +
+                    (liveRails.firstOrNull { it.id == "live" }?.cards
+                        ?.joinToString(" | ") { "${it.title} [${it.subtitle}]" } ?: "aucune")
             )
 
             // 2b. Classement de popularité (TMDB) et description du bandeau :
@@ -285,79 +304,100 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value.rails.any { it.id == g.id }
             }
             if (prepared.films.isEmpty() || prepared.series.isEmpty() || !hasAllGenreRails) {
-                launch {
-                    // Chargement ciblé : une catégorie du portail par genre, pour
-                    // remplir les rangées de genre sans télécharger tout le portail.
-                    val movies = withContext(Dispatchers.IO) {
-                        val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
-                            .getOrDefault(emptyList())
-                        val used = mutableSetOf<String>()
-                        val collected = LinkedHashMap<String, VodItem>()
-                        for (genre in HomeRailBuilder.GENRES) {
-                            val match = categories.firstOrNull { cat ->
-                                !used.contains(cat.id) &&
-                                    genre.words.any { word ->
-                                        HomeRailBuilder.fold(cat.name)
-                                            .contains(HomeRailBuilder.fold(word))
-                                    }
-                            }
-                            if (match == null) continue
-                            used.add(match.id)
-                            val items = runCatching {
-                                repo.loadVodCategory(VodItem.KIND_MOVIE, match.id, match.name)
-                            }.getOrDefault(emptyList())
-                            items.forEach { collected[it.id] = it }
-                        }
-                        if (collected.isEmpty()) {
-                            runCatching { repo.vodPreview(VodItem.KIND_MOVIE, 80) }
-                                .getOrDefault(emptyList())
-                        } else {
-                            collected.values.toList()
-                        }
-                    }
-                    val series = withContext(Dispatchers.IO) {
-                        runCatching { repo.vodPreview(VodItem.KIND_SERIES, 80) }
-                            .getOrDefault(emptyList())
-                    }
-                    if (movies.isEmpty() && series.isEmpty()) return@launch
-                    val newFilms = if (movies.isNotEmpty()) {
-                        val filtered = movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { movies }
-                        (prepared.films + filtered).distinctBy { it.id }
-                    } else prepared.films
-                    val newSeries = if (series.isNotEmpty()) {
-                        val filtered = series.filter { FrenchFilter.isFrench(it) }.ifEmpty { series }
-                        (prepared.series + filtered).distinctBy { it.id }
-                    } else prepared.series
-                    val newPrepared = withContext(Dispatchers.Default) {
-                        HomeRailBuilder.prepare(
-                            HomeInputs(
-                                channels = emptyList(),
-                                recent = emptyList(),
-                                films = newFilms,
-                                series = newSeries,
-                                plots = liveInput.plots,
-                                imageBase = liveInput.imageBase
-                            )
-                        )
-                    }
-                    preparedCache = newPrepared
-                    _preparedFlow.value = newPrepared
-                    val seed = currentSeed()
-                    val core = withContext(Dispatchers.Default) {
-                        HomeRailBuilder.core(newPrepared, seed, topFilmsCache, topSeriesCache)
-                    }
-                    val genres = withContext(Dispatchers.Default) {
-                        HomeRailBuilder.genres(newPrepared, seed)
-                    }
-                    _state.value = _state.value.copy(
-                        featured = core.featured ?: _state.value.featured,
-                        rails = orderRails(liveCache + core.rails + genres).distinctBy { it.id }
-                    )
-                    // Rejouer le classement TMDB sur le catalogue fraîchement chargé.
-                    launch { updatePopularity(newPrepared, hidden) }
-                }
+                launch { fillFromPortal(prepared, liveInput, hidden) }
             }
         }
+    }
+
+    /** Remplit l'accueil depuis le portail quand le cache ne suffit pas. */
+    private suspend fun fillFromPortal(
+        prepared: HomeRailBuilder.Prepared,
+        liveInput: HomeInputs,
+        hidden: Set<String>
+    ) {
+        // Chargement ciblé : une catégorie du portail par genre, pour remplir
+        // les rangées de genre sans télécharger tout le portail.
+        val movies = withContext(Dispatchers.IO) {
+            val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
+                .getOrDefault(emptyList())
+            val used = mutableSetOf<String>()
+            val collected = LinkedHashMap<String, VodItem>()
+            for (genre in HomeRailBuilder.GENRES) {
+                val match = categories.firstOrNull { cat ->
+                    !used.contains(cat.id) &&
+                        genre.words.any { word ->
+                            HomeRailBuilder.fold(cat.name)
+                                .contains(HomeRailBuilder.fold(word))
+                        }
+                }
+                if (match == null) continue
+                used.add(match.id)
+                val items = runCatching {
+                    repo.loadVodCategory(VodItem.KIND_MOVIE, match.id, match.name)
+                }.getOrDefault(emptyList())
+                items.forEach { collected[it.id] = it }
+            }
+            if (collected.isEmpty()) {
+                runCatching { repo.vodPreview(VodItem.KIND_MOVIE, 80) }
+                    .getOrDefault(emptyList())
+            } else {
+                collected.values.toList()
+            }
+        }
+        val series = withContext(Dispatchers.IO) {
+            runCatching { repo.vodPreview(VodItem.KIND_SERIES, 80) }
+                .getOrDefault(emptyList())
+        }
+        if (movies.isEmpty() && series.isEmpty()) return
+        val newFilms = if (movies.isNotEmpty()) {
+            val filtered = movies.filter { FrenchFilter.isFrench(it) }.ifEmpty { movies }
+            (prepared.films + filtered).distinctBy { it.id }
+        } else prepared.films
+        val newSeries = if (series.isNotEmpty()) {
+            val filtered = series.filter { FrenchFilter.isFrench(it) }.ifEmpty { series }
+            (prepared.series + filtered).distinctBy { it.id }
+        } else prepared.series
+        val newPrepared = withContext(Dispatchers.Default) {
+            HomeRailBuilder.prepare(
+                HomeInputs(
+                    channels = emptyList(),
+                    recent = emptyList(),
+                    films = newFilms,
+                    series = newSeries,
+                    plots = liveInput.plots,
+                    imageBase = liveInput.imageBase
+                )
+            )
+        }
+        preparedCache = newPrepared
+        // Les pools aléatoires sont vidés pour se recalculer sur le nouveau
+        // catalogue (catégories existantes dans l'application).
+        _randomMoviePool.value = emptyList()
+        _randomSeriesPool.value = emptyList()
+        _preparedFlow.value = newPrepared
+        // Recharger les pools sur le nouveau catalogue pour retrouver la
+        // variété à chaque « Mélanger ».
+        loadRandomMovieCategory(selectedRandomMovieGenre.value)
+        loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
+        refreshRotatingMovies()
+        refreshRotatingSeries()
+        val seed = currentSeed()
+        // On n'utilise le cache que s'il est assez fourni : un cache transitoire
+        // (un seul film) ne doit pas écraser le rail lors du rechargement.
+        val cachedTopFilms = if (topFilmsCache.size >= 5) topFilmsCache else emptyList()
+        val cachedTopSeries = if (topSeriesCache.size >= 5) topSeriesCache else emptyList()
+        val core = withContext(Dispatchers.Default) {
+            HomeRailBuilder.core(newPrepared, seed, cachedTopFilms, cachedTopSeries)
+        }
+        val genres = withContext(Dispatchers.Default) {
+            HomeRailBuilder.genres(newPrepared, seed)
+        }
+        _state.value = _state.value.copy(
+            featured = core.featured ?: _state.value.featured,
+            rails = orderRails(liveCache + core.rails + genres).distinctBy { it.id }
+        )
+        // Rejouer le classement TMDB sur le catalogue fraîchement chargé.
+        viewModelScope.launch { updatePopularity(newPrepared, hidden) }
     }
 
     /**
@@ -368,57 +408,98 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun updatePopularity(prepared: Prepared, hidden: Set<String>) {
         val t0 = System.currentTimeMillis()
-        val tmdbMovies = withContext(Dispatchers.IO) {
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        // 1. Sources « du moment » via le worker (clé TMDB côté serveur) :
+        //    tendances de la semaine, puis sorties récentes populaires.
+        val trendingMovies = withContext(Dispatchers.IO) {
             runCatching { repo.tmdbTrending(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
         }
-        val tmdbSeries = withContext(Dispatchers.IO) {
+        val discoverMovies = withContext(Dispatchers.IO) {
+            runCatching { repo.tmdbDiscover(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        }
+        val trendingSeries = withContext(Dispatchers.IO) {
             runCatching { repo.tmdbTrending(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
         }
-        val imdbMovies = withContext(Dispatchers.IO) {
-            runCatching { repo.imdbMoviemeterCached(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        val discoverSeries = withContext(Dispatchers.IO) {
+            runCatching { repo.tmdbDiscover(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
         }
-        val imdbSeries = withContext(Dispatchers.IO) {
-            runCatching { repo.imdbMoviemeterCached(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+        fun merge(vararg lists: List<Charts.ChartEntry>): List<Charts.ChartEntry> {
+            val seen = HashSet<String>()
+            val out = ArrayList<Charts.ChartEntry>()
+            for (list in lists) for (entry in list) {
+                val key = com.novatv.player.util.normalizeName(entry.title)
+                    .ifBlank { com.novatv.player.util.normalizeName(entry.originalTitle) }
+                if (key.isNotBlank() && seen.add(key)) out.add(entry)
+            }
+            return out
         }
-        // Films : classement AlloCiné (français) en priorité, sinon TMDB + IMDb.
-        val allocineMovies = withContext(Dispatchers.IO) {
-            runCatching { repo.topChart(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+        var movieEntries = merge(trendingMovies, discoverMovies)
+        var seriesEntries = merge(trendingSeries, discoverSeries)
+        // 2. Si TMDB ne répond pas : classement IMDb, puis AlloCiné.
+        if (movieEntries.isEmpty()) {
+            val imdb = withContext(Dispatchers.IO) {
+                runCatching { repo.imdbMoviemeterCached(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+            }.map { Charts.ChartEntry(it) }
+            val allocine = if (imdb.isEmpty()) withContext(Dispatchers.IO) {
+                runCatching { repo.topChart(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+            }.map { Charts.ChartEntry(it) } else emptyList()
+            movieEntries = merge(imdb, allocine)
         }
-        val movieChart = if (allocineMovies.isNotEmpty()) allocineMovies
-        else (tmdbMovies + imdbMovies).distinct()
-        val seriesChart = (tmdbSeries + imdbSeries).distinct()
-        if (movieChart.isEmpty() && seriesChart.isEmpty()) {
-            TimingLog.log("accueil: classement du moment indisponible, classement local gardé")
-            return
+        if (seriesEntries.isEmpty()) {
+            val imdb = withContext(Dispatchers.IO) {
+                runCatching { repo.imdbMoviemeterCached(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+            }.map { Charts.ChartEntry(it) }
+            seriesEntries = merge(imdb)
         }
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val pair = withContext(Dispatchers.Default) {
-            val recentFilms = prepared.films
-            val recentSeries = prepared.series
-            val films = if (movieChart.isEmpty()) emptyList()
-            else Charts.ranked(recentFilms, movieChart, HomeRailBuilder.RAIL_CARDS)
-            val series = if (seriesChart.isEmpty()) emptyList()
-            else Charts.ranked(recentSeries, seriesChart, HomeRailBuilder.RAIL_CARDS)
-            films to series
+        val allFilms = prepared.allFilms.ifEmpty { prepared.films }
+        val frenchFilms = allFilms.filter { FrenchFilter.isFrench(it) }.ifEmpty { allFilms }
+        val (films, series) = withContext(Dispatchers.Default) {
+            HomeRailBuilder.topMoment(
+                frenchFilms, movieEntries, HomeRailBuilder.RAIL_CARDS, currentYear,
+                currentYearOnly = true
+            ) to
+                HomeRailBuilder.topMoment(prepared.series, seriesEntries, HomeRailBuilder.RAIL_CARDS, currentYear)
         }
-        if (pair.first.size < 2 && pair.second.size < 2) return
-        topFilmsCache = pair.first
-        topSeriesCache = pair.second
+        TimingLog.log(
+            "accueil: top du moment en ${System.currentTimeMillis() - t0} ms · " +
+                "films=${films.size}/${movieEntries.size} entrées · " +
+                "séries=${series.size}/${seriesEntries.size} entrées · " +
+                films.take(3).joinToString(" | ") { it.name }
+        )
+        if (films.isEmpty() && series.isEmpty()) return
+        if (films.size >= topFilmsCache.size) topFilmsCache = films
+        if (series.size >= topSeriesCache.size) topSeriesCache = series
         val cards = prepared.cards
-        val rails = _state.value.rails.map { rail ->
-            when {
-                rail.id == "top_movies" && pair.first.isNotEmpty() ->
-                    rail.copy(cards = cards.cards(pair.first))
-                rail.id == "top_series" && pair.second.isNotEmpty() ->
-                    rail.copy(cards = cards.cards(pair.second))
-                else -> rail
+        var rails = _state.value.rails
+        if (films.isNotEmpty()) rails = publishTopRail(
+            rails, "top_movies", "🔥 Top films du moment", films, cards,
+            "Sorties de l'année $currentYear · classement de popularité"
+        )
+        if (series.isNotEmpty()) rails = publishTopRail(
+            rails, "top_series", "🔥 Top séries du moment", series, cards,
+            "Classement de popularité du moment"
+        )
+        _state.value = _state.value.copy(rails = rails, hidden = hidden)
+    }
+
+    /** Remplace la rangée « top » ou l'ajoute si elle n'existait pas encore. */
+    private fun publishTopRail(
+        rails: List<HomeRail>,
+        id: String,
+        title: String,
+        items: List<VodItem>,
+        cards: HomeRailBuilder.HomeCards,
+        subtitle: String = "Classement de popularité du moment"
+    ): List<HomeRail> {
+        val ranked = cards.cards(items).mapIndexed { index, card -> card.copy(rank = index + 1) }
+        val existing = rails.firstOrNull { it.id == id }
+        if (existing != null) {
+            return rails.map { rail ->
+                if (rail.id == id) rail.copy(title = title, subtitle = subtitle, cards = ranked) else rail
             }
         }
-        _state.value = _state.value.copy(rails = rails, hidden = hidden)
-        TimingLog.log(
-            "accueil: classement du moment en ${System.currentTimeMillis() - t0} ms · " +
-                "${pair.first.size}/${movieChart.size} films · ${pair.second.size}/${seriesChart.size} séries"
-        )
+        val added = HomeRail(id = id, title = title, subtitle = subtitle, cards = ranked)
+        return orderRails(rails + added)
     }
 
     /**
@@ -483,6 +564,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Préfère les titres français quand il y en a, sinon garde tout. */
+    private fun frenchPrefer(items: List<VodItem>): List<VodItem> {
+        val fr = items.filter { FrenchFilter.isFrench(it) }
+        return if (fr.isNotEmpty()) fr else items
+    }
+
+    /** Filtre par le mot-clé du genre ; repli sur tout si rien ne correspond. */
+    private fun keywordFilter(items: List<VodItem>, genre: GenreSection): List<VodItem> {
+        if (genre.searchKeyword.isBlank()) return items
+        val m = items.filter { matchesKeyword(it, genre.searchKeyword, genre.altKeyword) }
+        return if (m.isNotEmpty()) m else items
+    }
+
     private fun matchesKeyword(item: VodItem, keyword: String, alt: String): Boolean {
         if (keyword.isBlank()) return true
         val text = HomeRailBuilder.fold(item.name + " " + (item.category ?: ""))
@@ -500,94 +594,168 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         return groups.values.toList()
     }
 
+    /**
+     * Tirage de [limit] films réparti sur toutes les catégories de [items] :
+     * chaque catégorie est mélangée, puis on tire un film par catégorie à tour
+     * de rôle (et on recommence) pour que toutes les catégories soient
+     * représentées, même celles qui n'ont que quelques films. L'ordre final
+     * est mélangé à son tour, et l'ordre des catégories aussi : aucune n'est
+     * toujours servie en premier.
+     */
+    private fun mixByCategory(
+        items: List<VodItem>,
+        seed: Long,
+        limit: Int = 20
+    ): List<VodItem> {
+        if (items.isEmpty() || limit <= 0) return emptyList()
+        val deduped = dedupByTitle(items)
+        if (deduped.size <= limit) return deduped.shuffled(kotlin.random.Random(seed))
+        val random = kotlin.random.Random(seed)
+        val groups = LinkedHashMap<String, MutableList<VodItem>>()
+        for (item in deduped) {
+            val key = HomeRailBuilder.fold(item.category.orEmpty()).trim()
+            groups.getOrPut(key) { ArrayList() }.add(item)
+        }
+        val buckets = groups.values.toMutableList()
+        buckets.forEach { it.shuffle(random) }
+        buckets.shuffle(random)
+        val picked = ArrayList<VodItem>(limit)
+        var round = 0
+        while (picked.size < limit) {
+            var added = false
+            for (bucket in buckets) {
+                if (picked.size >= limit) break
+                if (round < bucket.size) {
+                    picked.add(bucket[round])
+                    added = true
+                }
+            }
+            if (!added) break
+            round++
+        }
+        picked.shuffle(random)
+        return picked
+    }
+
     fun selectRandomMovieGenre(genre: GenreSection) {
+        TimingLog.log("accueil: onglet films · ${genre.key} (${genre.displayName})")
         _randomMoviePool.value = emptyList()
         selectedRandomMovieGenre.value = genre
-        _movieRandomTrigger.value = System.nanoTime()
-        if (genre.searchKeyword.isNotBlank()) loadRandomMovieCategory(genre)
+        refreshRotatingMovies()
+        loadRandomMovieCategory(genre)
     }
 
     private fun loadRandomMovieCategory(genre: GenreSection) {
         viewModelScope.launch {
-            val categories = withContext(Dispatchers.IO) {
-                runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }.getOrDefault(emptyList())
+            val pool = fetchRandomCategory(VodItem.KIND_MOVIE, genre)
+            if (selectedRandomMovieGenre.value.key == genre.key) {
+                _randomMoviePool.value = pool
+                refreshRotatingMovies()
             }
-            val match = categories.firstOrNull { cat ->
-                val n = HomeRailBuilder.fold(cat.name)
-                n.contains(HomeRailBuilder.fold(genre.searchKeyword)) ||
-                    (genre.altKeyword.isNotBlank() &&
-                        n.contains(HomeRailBuilder.fold(genre.altKeyword)))
-            }
-            if (match == null) {
-                _randomMoviePool.value = emptyList()
-                return@launch
-            }
-            val items = withContext(Dispatchers.IO) {
-                runCatching { repo.loadVodCategory(VodItem.KIND_MOVIE, match.id, match.name) }
-                    .getOrDefault(emptyList())
-            }
-            _randomMoviePool.value = items.filter { FrenchFilter.isFrench(it) }.ifEmpty { items }
         }
     }
 
+    private suspend fun fetchRandomCategory(kind: String, genre: GenreSection): List<VodItem> {
+        // 1. Si une catégorie Stalker correspond au genre, on la charge (toutes
+        //    les catégories qui portent le genre, réunies).
+        val categories = if (genre.searchKeyword.isBlank()) emptyList()
+        else withContext(Dispatchers.IO) {
+            runCatching { repo.vodCategories(kind) }.getOrDefault(emptyList())
+        }
+        val matches = categories.filter { cat ->
+            val n = HomeRailBuilder.fold(cat.name)
+            n.contains(HomeRailBuilder.fold(genre.searchKeyword)) ||
+                (genre.altKeyword.isNotBlank() &&
+                    n.contains(HomeRailBuilder.fold(genre.altKeyword)))
+        }
+        if (matches.isNotEmpty()) {
+            val combined = LinkedHashMap<String, VodItem>()
+            for (cat in matches) {
+                val items = withContext(Dispatchers.IO) {
+                    runCatching { repo.loadVodCategory(kind, cat.id, cat.name) }
+                        .getOrDefault(emptyList())
+                }
+                items.forEach { item -> combined[item.id] = item }
+            }
+            if (combined.isNotEmpty()) {
+                return frenchPrefer(combined.values.toList())
+            }
+        }
+        // 2. Repli : tout le catalogue du portail (cache puis réseau), filtré
+        //    par le genre puis préférant le français. Couvre « Toutes » et les
+        //    genres absents du portail.
+        val all = withContext(Dispatchers.IO) {
+            runCatching { repo.loadVod(kind) }.getOrDefault(emptyList())
+        }
+        return frenchPrefer(keywordFilter(all, genre))
+    }
+
     fun triggerRandomMoviesRefresh() {
-        _movieRandomTrigger.value = System.nanoTime()
+        refreshRotatingMovies()
     }
 
     fun selectRandomSeriesGenre(genre: GenreSection) {
+        TimingLog.log("accueil: onglet séries · ${genre.key} (${genre.displayName})")
         _randomSeriesPool.value = emptyList()
         selectedRandomSeriesGenre.value = genre
-        _seriesRandomTrigger.value = System.nanoTime()
-        if (genre.searchKeyword.isNotBlank()) loadRandomSeriesCategory(genre)
+        refreshRotatingSeries()
+        loadRandomSeriesCategory(genre)
     }
 
     private fun loadRandomSeriesCategory(genre: GenreSection) {
         viewModelScope.launch {
-            val categories = withContext(Dispatchers.IO) {
-                runCatching { repo.vodCategories(VodItem.KIND_SERIES) }.getOrDefault(emptyList())
+            val pool = fetchRandomCategory(VodItem.KIND_SERIES, genre)
+            if (selectedRandomSeriesGenre.value.key == genre.key) {
+                _randomSeriesPool.value = pool
+                refreshRotatingSeries()
             }
-            val match = categories.firstOrNull { cat ->
-                val n = HomeRailBuilder.fold(cat.name)
-                n.contains(HomeRailBuilder.fold(genre.searchKeyword)) ||
-                    (genre.altKeyword.isNotBlank() &&
-                        n.contains(HomeRailBuilder.fold(genre.altKeyword)))
-            }
-            if (match == null) {
-                _randomSeriesPool.value = emptyList()
-                return@launch
-            }
-            val items = withContext(Dispatchers.IO) {
-                runCatching { repo.loadVodCategory(VodItem.KIND_SERIES, match.id, match.name) }
-                    .getOrDefault(emptyList())
-            }
-            _randomSeriesPool.value = items.filter { FrenchFilter.isFrench(it) }.ifEmpty { items }
         }
     }
 
     fun triggerRandomSeriesRefresh() {
-        _seriesRandomTrigger.value = System.nanoTime()
+        refreshRotatingSeries()
     }
 
-    /** « Mélanger » : nouveau tirage des rangées aléatoires, sans relire le disque. */
+    /**
+     * « Mélanger » : nouveau tirage immédiat des rangées aléatoires et des
+     * rangées de genre. Les candidats de genre sont déjà préparés : le tirage
+     * se fait tout de suite sur le fil de l'écran, dans la même image que le
+     * clic. Les autres rangées (direct, top, nouveautés) ne sont pas touchées.
+     */
     fun mix() {
         val prepared = preparedCache ?: return
+        val t0 = System.currentTimeMillis()
         randomTrigger = System.nanoTime()
-        _preparedFlow.value = prepared
-        _movieRandomTrigger.value = System.nanoTime()
-        _seriesRandomTrigger.value = System.nanoTime()
+        refreshRotatingMovies()
+        refreshRotatingSeries()
         val seed = currentSeed()
-        viewModelScope.launch {
-            val core = withContext(Dispatchers.Default) {
-                HomeRailBuilder.core(prepared, seed, topFilmsCache, topSeriesCache)
+        val current = _state.value
+        val previousGenres = current.rails
+            .filter { it.id.startsWith("genre_") }
+            .associate { rail ->
+                rail.id to rail.cards.take(2).map { card -> card.vodItem?.id ?: card.title }
             }
-            val genres = withContext(Dispatchers.Default) {
-                HomeRailBuilder.genres(prepared, seed)
+        var genres = HomeRailBuilder.genres(prepared, seed)
+        var attempt = 0
+        while (attempt < 12 && genres.any { rail ->
+                val old = previousGenres[rail.id]
+                old != null && old == rail.cards.take(2).map { card ->
+                    card.vodItem?.id ?: card.title
+                }
             }
-            _state.value = _state.value.copy(
-                featured = core.featured ?: _state.value.featured,
-                rails = orderRails(liveCache + core.rails + genres)
-            )
+        ) {
+            attempt++
+            genres = HomeRailBuilder.genres(prepared, seed + attempt * 0x5DEECE66DL)
         }
+        val others = current.rails.filter { !it.id.startsWith("genre_") }
+        _state.value = current.copy(rails = orderRails(others + genres))
+        TimingLog.log(
+            "accueil: rangées de genre mélangées · essai=$attempt · genres=${genres.size} · " +
+                "${System.currentTimeMillis() - t0} ms · " +
+                genres.joinToString(" · ") { rail ->
+                    rail.id + "=" + rail.cards.take(2).joinToString(" | ") { card -> card.title }
+                }
+        )
     }
 
     private class Catalog(
@@ -620,7 +788,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 series = series,
                 plots = input.plots,
                 imageBase = input.imageBase
-            )
+            ),
+            allFilms = catalog.movies
         )
     }
 }

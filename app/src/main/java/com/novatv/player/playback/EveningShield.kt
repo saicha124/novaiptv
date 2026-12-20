@@ -49,21 +49,40 @@ class EveningShield {
      * Palier visé selon la réserve et le débit. [bufferedSec] est la réserve
      * effective (mémoire et disque), [deficit] dit si le réseau ne couvre pas
      * le flux, [zeroSpeed] si plus rien n'arrive.
+     *
+     * Hystérésis par palier : on descend vite pour protéger la réserve, et on
+     * remonte progressivement dès que la réserve repasse au-dessus du seuil de
+     * reprise (+8 s de marge) afin d'éviter l'effet yo-yo sans rester bloqué à
+     * 0,60× inutilement.
      */
     fun target(bufferedSec: Double, deficit: Boolean, zeroSpeed: Boolean): Float {
         if (!active) return NORMAL_SPEED
-        // Hystérésis : on remonte 10 s au-dessus du seuil de descente.
-        return when {
-            bufferedSec < 12.0 || (zeroSpeed && bufferedSec < 20.0) ||
-                (deficit && bufferedSec < 30.0) -> 0.60f
-            bufferedSec < 25.0 || (deficit && bufferedSec < 45.0) ||
-                (zeroSpeed && bufferedSec < 35.0) -> 0.70f
-            bufferedSec < 42.0 || (deficit && bufferedSec < 60.0) ||
-                (zeroSpeed && bufferedSec < 55.0) -> 0.80f
-            bufferedSec < 60.0 || deficit -> 0.90f
-            bufferedSec >= 65.0 -> NORMAL_SPEED
+        val downTarget = when {
+            bufferedSec < 10.0 || (zeroSpeed && bufferedSec < 18.0) ||
+                (deficit && bufferedSec < 22.0) -> 0.60f
+            bufferedSec < 20.0 || (zeroSpeed && bufferedSec < 30.0) ||
+                (deficit && bufferedSec < 35.0) -> 0.70f
+            bufferedSec < 32.0 || (zeroSpeed && bufferedSec < 42.0) ||
+                (deficit && bufferedSec < 50.0) -> 0.80f
+            bufferedSec < 46.0 || (zeroSpeed && bufferedSec < 55.0) ||
+                (deficit && bufferedSec < 70.0) -> 0.90f
+            bufferedSec < 60.0 || deficit -> START_SPEED
+            bufferedSec >= 75.0 && !deficit && !zeroSpeed -> NORMAL_SPEED
             else -> speed
         }
+        // Pour remonter d'un palier, on exige une marge supplémentaire (+8 s)
+        // sur le seuil correspondant afin d'éviter les oscillations.
+        if (downTarget > speed && !deficit && !zeroSpeed) {
+            return when {
+                speed < 0.65f && bufferedSec >= 22.0 -> 0.70f
+                speed < 0.75f && bufferedSec >= 34.0 -> 0.80f
+                speed < 0.85f && bufferedSec >= 48.0 -> 0.90f
+                speed < 0.92f && bufferedSec >= 60.0 -> START_SPEED
+                bufferedSec >= 75.0 -> NORMAL_SPEED
+                else -> speed
+            }
+        }
+        return if (downTarget <= speed) downTarget else speed
     }
 
     /**
@@ -82,9 +101,9 @@ class EveningShield {
             // Coupure malgré le bouclier : on repart plus bas tout de suite.
             lastRebuffers = rebufferCount
             val restart = when {
-                deficit && bufferedSec < 30.0 -> 0.60f
+                deficit && bufferedSec < 25.0 -> 0.60f
                 deficit -> 0.70f
-                bufferedSec < 25.0 -> 0.70f
+                bufferedSec < 20.0 -> 0.70f
                 else -> 0.80f
             }
             if (restart < speed) {
@@ -95,10 +114,8 @@ class EveningShield {
         }
         val wanted = target(bufferedSec, deficit, zeroSpeed)
         if (wanted == speed) return null
-        val criticalDrop = wanted < speed - 0.15f && bufferedSec < 8.0
+        val criticalDrop = wanted < speed && bufferedSec < 10.0
         if (!criticalDrop && nowMs - lastChangeAt < COOLDOWN_MS) return null
-        // Montée seulement quand la réserve dépasse le seuil avec 5 s de marge.
-        if (wanted > speed && bufferedSec < 65.0) return null
         speed = wanted
         lastChangeAt = nowMs
         return wanted

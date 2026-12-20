@@ -80,29 +80,37 @@ object Stalker {
 
     /**
      * Points d'entrée possibles du middleware : les anciens portails exposent
-     * `portal.php`, les plus récents `server/load.php`. On teste les deux.
+     * `portal.php`, les plus récents `server/load.php`. Si l'utilisateur saisit
+     * `https://` et que le port 443 est fermé ou muet (cas fréquent sur les
+     * portails Stalker), on essaie automatiquement le repli `http://`.
      */
     private fun loadCandidates(portal: String): List<String> {
         var value = portal.trim()
         if (value.isEmpty()) return emptyList()
         if (!value.startsWith("http")) value = "http://$value"
         value = value.substringBefore('?').trimEnd('/')
-        val out = LinkedHashSet<String>()
-        if (value.endsWith("load.php") || value.endsWith("portal.php")) {
-            out.add(value)
-            return out.toList()
+        val bases = mutableListOf(value)
+        if (value.startsWith("https://", ignoreCase = true)) {
+            bases.add("http://" + value.substringAfter("://"))
         }
-        if (value.endsWith("/c")) {
-            out.add("$value/portal.php")
-            out.add("$value/server/load.php")
-        } else if (value.contains("/stalker_portal")) {
-            out.add("$value/c/portal.php")
-            out.add("$value/c/server/load.php")
-        } else {
-            out.add("$value/c/portal.php")
-            out.add("$value/c/server/load.php")
-            out.add("$value/portal.php")
-            out.add("$value/server/load.php")
+        val out = LinkedHashSet<String>()
+        for (base in bases) {
+            if (base.endsWith("load.php") || base.endsWith("portal.php")) {
+                out.add(base)
+                continue
+            }
+            if (base.endsWith("/c")) {
+                out.add("$base/portal.php")
+                out.add("$base/server/load.php")
+            } else if (base.contains("/stalker_portal")) {
+                out.add("$base/c/portal.php")
+                out.add("$base/c/server/load.php")
+            } else {
+                out.add("$base/c/portal.php")
+                out.add("$base/c/server/load.php")
+                out.add("$base/portal.php")
+                out.add("$base/server/load.php")
+            }
         }
         return out.toList()
     }

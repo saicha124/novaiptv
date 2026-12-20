@@ -9,34 +9,38 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.IOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 /**
- * Proxy local des films et séries (guide §1 à §3).
+ * Proxy local des films et séries (guide §1 à §3, version fiabilisée).
  *
- * ExoPlayer ne joint plus le serveur IPTV directement : il lit une adresse
- * locale `http://127.0.0.1:<port>/vod/stream`. Le proxy télécharge le film en
- * blocs de 2 Mo dans le cache Popcorn, et sert au lecteur les octets déjà
- * présents. Le tampon profond vit donc sur le disque, pas dans la mémoire vive.
+ * ExoPlayer lit `http://127.0.0.1:<port>/vod/stream`. Le proxy télécharge le
+ * film en blocs de 2 Mo dans le cache Popcorn sur le disque, et expose les
+ * octets immédiatement au fur et à mesure de leur arrivée (plus d'attente d'un
+ * bloc complet de 2 Mo avant la première image).
  *
- * Le proxy absorbe les trois causes de coupure du soir :
- * - un serveur qui bride la connexion après quelques mégaoctets (Smart Burst
- *   Reset : on rouvre la connexion et le serveur redonne son débit initial) ;
- * - un débit trop juste (Parallel Boost : un second téléchargement en avance
- *   remplit les blocs suivants) ;
- * - une sonde de fin de fichier (MKV Cues, MP4 moov) qui ferait croire au
- *   lecteur que tout est déjà là.
- *
- * Le direct n'utilise pas ce proxy : il garde son propre tampon local
- * ([com.novatv.player.util.LiveDvr]), déjà écrit pour un flux sans fin.
+ * Corrections clés :
+ * - Réponses HTTP conformes (200 sans Range, 206 avec Content-Range valide,
+ *   support strict de `rangeEnd` et `HEAD`).
+ * - Repositionnement instantané du téléchargement lors d'une reprise ou d'un
+ *   seek (au lieu de rester bloqué à l'octet 0).
+ * - Vérification stricte de `response.isSuccessful` (jamais d'erreur HTML
+ *   écrite dans le cache vidéo).
+ * - Reconnexion silencieuse en cas d'EOF prématuré (`downOffset < totalBytes`)
+ *   avec `Range: bytes=<offset>-`.
+ * - Pas de tempête de reconnexions « burst reset » ni de double connexion
+ *   agressive sur les comptes IPTV mono-connexion.
  */
 @UnstableApi
 object PopcornProxy {
@@ -46,20 +50,28 @@ object PopcornProxy {
     private const val BLOCK = VodBlockCache.BLOCK_SIZE
     /** Tampon de lecture réseau (256 Ko). */
     private const val READ_BUFFER = 256 * 1024
-    /** Débit minimal exigé (Mbit/s). */
-    private const val REQUIRED_MBPS = 3.5
-    /** Deux secondes sous 85 % du débit exigé avant de rouvrir la connexion. */
-    private const val RESET_TICKS = 2
+    /** Débit minimal de référence si la vidéo n'a pas encore de bitrate (Mbit/s). */
+    private const val REQUIRED_MBPS = 3.0
+    /** Secondes consécutives sous le seuil critique avant réouverture. */
+    private const val RESET_TICKS = 10
     /** Délai minimal entre deux réouvertures de connexion. */
-    private const val RESET_COOLDOWN_MS = 25_000L
+    private const val RESET_COOLDOWN_MS = 60_000L
+    /** Distance au-delà de laquelle un seek repositionne le téléchargement amont. */
+    private const val SEEK_REPOSITION_THRESHOLD = 4L * 1024L * 1024L
     /** Une sonde de fin de fichier ne doit pas toucher la position de lecture. */
     private const val TAIL_PROBE_MAX = 50L * 1024L * 1024L
-    /** Silence du serveur avant de repasser sur l'adresse d'origine (ms). */
-    private const val FALLBACK_SILENCE_MS = 10_000L
+    /** Attente max avant d'envoyer les en-têtes HTTP initiaux (pour connaître Content-Length). */
+    private const val HEADER_WAIT_MS = 6_000L
+    /** Silence du serveur avant de considérer un repli nécessaire (ms). */
+    private const val FALLBACK_SILENCE_MS = 25_000L
     /** Échecs consécutifs du téléchargement avant le repli. */
-    private const val FALLBACK_FAILURES = 2
+    private const val FALLBACK_FAILURES = 3
     /** Réserve disque en dessous de laquelle un repli est permis (s). */
     private const val FALLBACK_SAFE_SECONDS = 8
+    /** Attente maximale dans streamFromCache avant de fermer la socket locale (ms). */
+    private const val STREAM_WAIT_TIMEOUT_MS = 45_000L
+    /** Délai de lecture amont : détecte un serveur muet sans couper un flux lent. */
+    private const val UPSTREAM_READ_TIMEOUT_S = 25L
 
     /** Une session de lecture : adresse locale, taille du fichier si connue. */
     data class Session(val sourceUrl: String, val localUrl: String, val totalBytes: Long)
@@ -74,25 +86,35 @@ object PopcornProxy {
     @Volatile private var scope: CoroutineScope? = null
     @Volatile private var downloadJob: Job? = null
     @Volatile private var boostJob: Job? = null
+    private val downloadGen = AtomicInteger(0)
+
     @Volatile private var stopped = true
     @Volatile private var rangeSupported = true
     @Volatile private var parallelBoostDisabled = false
     @Volatile private var downOffset = 0L
+    /** Position réellement servie au lecteur sur la socket HTTP (backpressure). */
+    @Volatile private var servedOffset = 0L
+    /** Position réelle de lecture (éviction & secondes d'avance). */
     @Volatile private var viewerOffset = 0L
     @Volatile private var totalBytes = 0L
     @Volatile private var finished = false
+    @Volatile private var headersReady = false
     @Volatile private var lastResetAt = 0L
     @Volatile private var preResetMbps = 0.0
     @Volatile private var uselessResets = 0
+    @Volatile private var resetCheckPending = false
     /** Date du dernier octet reçu du serveur (ms). */
     @Volatile private var lastUpstreamAt = 0L
     /** Échecs consécutifs du téléchargement. */
     @Volatile private var downloadFailures = 0
-    /** Vrai si le serveur ignore les plages : on arrête le téléchargement pour
-     * ne pas écraser le cache déjà écrit. */
+    /** Vrai si le téléchargement est en pause volontaire car le cache disque est plein. */
+    @Volatile var bufferFullPaused: Boolean = false
+        private set
+    /** Vrai si le serveur ignore les plages : on arrête le téléchargement pour ne pas écraser le cache. */
     @Volatile private var rangeIgnored = false
     @Volatile var lastHttpStatus = 0
         private set
+    @Volatile private var lastUpstreamError: String = ""
 
     /** Durée de la session de lecture (s), pour estimer le débit du flux. */
     @Volatile var durationSec = 0.0
@@ -107,27 +129,31 @@ object PopcornProxy {
     /** Secondes déjà prêtes sur le disque, d'après le débit estimé. */
     fun cachedAheadSeconds(): Int {
         val bitrate = buffer.effectiveVideoBitrateBps
-        if (bitrate <= 0.0) return 0
+        if (bitrate <= 0.0) {
+            // Estimation prudente par défaut (3,5 Mbit/s) pour que le bouclier
+            // soirée fonctionne même avant la détection du codec.
+            val bytes = cachedAheadBytes()
+            return if (bytes > 0L) (bytes * 8.0 / 3_500_000.0).toInt().coerceAtLeast(0) else 0
+        }
         return (cachedAheadBytes() * 8.0 / bitrate).toInt().coerceAtLeast(0)
     }
 
     /**
      * Vrai si le cache ne peut plus nourrir la lecture : le serveur ne donne
-     * plus d'octets depuis quelques secondes, ou il répond une erreur, et la
-     * réserve sur le disque est presque vide. Le lecteur doit alors repasser
-     * sur l'adresse d'origine du film.
+     * plus d'octets depuis longtemps, ou il répond une erreur définitive, et la
+     * réserve sur le disque est presque vide.
      */
     fun needsFallback(now: Long = System.currentTimeMillis()): Boolean {
         if (stopped || session == null) return false
-        // Fichier déjà entièrement téléchargé : le silence est normal.
         if (totalBytes > 0L && downOffset >= totalBytes) return false
+        if (bufferFullPaused) return false
         if (cachedAheadSeconds() > FALLBACK_SAFE_SECONDS) return false
         val status = lastHttpStatus
         val refused = status == 401 || status == 403 || status == 404 ||
             status == 410 || status == 451 || status in 500..599
         if (refused && downloadFailures >= FALLBACK_FAILURES) return true
         val last = lastUpstreamAt
-        return last > 0L && now - last >= FALLBACK_SILENCE_MS
+        return last > 0L && now - last >= FALLBACK_SILENCE_MS && downloadFailures >= 1
     }
 
     /** Raison du repli, en français, pour le journal. */
@@ -135,6 +161,7 @@ object PopcornProxy {
         val status = lastHttpStatus
         val cause = when {
             status > 0 && downloadFailures >= FALLBACK_FAILURES -> "serveur HTTP $status"
+            lastUpstreamError.isNotBlank() -> lastUpstreamError
             lastUpstreamAt <= 0L -> "aucun octet reçu"
             else -> "plus d'octets depuis ${(System.currentTimeMillis() - lastUpstreamAt) / 1000}s"
         }
@@ -167,45 +194,51 @@ object PopcornProxy {
 
     /**
      * Démarre une session de film ou de série. Renvoie l'adresse locale, ou
-     * null si le proxy ne peut pas démarrer : le lecteur retombe alors sur
-     * l'adresse d'origine.
+     * null si le proxy ne peut pas démarrer.
      */
-        fun start(
-            context: Context,
-            url: String,
-            durationSec: Double = 0.0,
-            resume: Boolean = false,
-            cacheKey: String = url
-        ): Session? {
+    fun start(
+        context: Context,
+        url: String,
+        durationSec: Double = 0.0,
+        resume: Boolean = false,
+        cacheKey: String = url
+    ): Session? {
         stop()
         if (url.isBlank()) return null
         val app = context.applicationContext as? App ?: return null
         this.durationSec = durationSec
-        client = app.repo.mediaClient()
+        client = app.repo.mediaClient().newBuilder()
+            .readTimeout(UPSTREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
         buffer.reset(0.0)
         lastHttpStatus = 0
+        lastUpstreamError = ""
         rangeIgnored = false
+        bufferFullPaused = false
+        headersReady = false
         VodBlockCache.pruneOtherSessions(context, cacheKey)
         finished = false
         rangeSupported = true
         parallelBoostDisabled = false
         uselessResets = 0
+        resetCheckPending = false
         lastResetAt = 0L
         lastUpstreamAt = System.currentTimeMillis()
         downloadFailures = 0
         // Clé stable : le cache survit à un nouveau lien signé (Stalker).
         val blockCache = VodBlockCache.forUrl(context, cacheKey, 0L)
-        // Reprise : on garde les blocs déjà sur le disque et on continue le
-        // téléchargement là où le cache s'arrête, au lieu de tout reprendre.
         val cachedAhead = if (resume) blockCache.getAvailableBytesFrom(0L) else 0L
         if (!resume || cachedAhead <= 0L) {
             blockCache.clear()
             totalBytes = 0L
             downOffset = 0L
+            servedOffset = 0L
             viewerOffset = 0L
         } else {
             totalBytes = blockCache.totalBytes
             downOffset = cachedAhead
+            servedOffset = 0L
             viewerOffset = 0L
             Log.i(TAG, "reprise du cache · $cachedAhead octets déjà sur le disque")
         }
@@ -215,7 +248,16 @@ object PopcornProxy {
         }.getOrNull() ?: return null
         server = socket
         stopped = false
-        val local = "http://127.0.0.1:${socket.localPort}/vod/stream"
+        val ext = when {
+            url.contains(".mkv", ignoreCase = true) -> "mkv"
+            url.contains(".mp4", ignoreCase = true) -> "mp4"
+            url.contains(".m4v", ignoreCase = true) -> "mp4"
+            url.contains(".ts", ignoreCase = true) -> "ts"
+            url.contains(".avi", ignoreCase = true) -> "avi"
+            url.contains(".webm", ignoreCase = true) -> "webm"
+            else -> "mp4"
+        }
+        val local = "http://127.0.0.1:${socket.localPort}/vod/stream.$ext"
         val created = Session(url, local, 0L)
         session = created
         val job = SupervisorJob()
@@ -230,8 +272,11 @@ object PopcornProxy {
     fun stop() {
         stopped = true
         finished = true
+        headersReady = true
+        bufferFullPaused = false
         lastUpstreamAt = 0L
         downloadFailures = 0
+        downloadGen.incrementAndGet()
         runCatching { server?.close() }
         server = null
         downloadJob?.cancel()
@@ -252,50 +297,125 @@ object PopcornProxy {
     /** Lit une requête HTTP et sert la plage demandée. */
     private suspend fun handle(connection: Socket) {
         runCatching {
-            connection.soTimeout = 20_000
+            connection.soTimeout = STREAM_WAIT_TIMEOUT_MS.toInt()
             val input = connection.getInputStream().buffered()
             val reader = input.bufferedReader(Charsets.ISO_8859_1)
             val requestLine = reader.readLine() ?: return@runCatching
+            val method = requestLine.substringBefore(' ').uppercase()
+            var hasRange = false
             var rangeStart = -1L
             var rangeEnd = -1L
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isBlank()) break
                 if (line.startsWith("Range:", ignoreCase = true)) {
-                    val value = line.substringAfter('=').trim()
+                    hasRange = true
+                    val value = line.substringAfter('=', "").trim()
                     val parts = value.split('-')
-                    rangeStart = parts.getOrNull(0)?.toLongOrNull() ?: -1L
-                    rangeEnd = parts.getOrNull(1)?.toLongOrNull() ?: -1L
+                    rangeStart = parts.getOrNull(0)?.trim()?.toLongOrNull() ?: 0L
+                    rangeEnd = parts.getOrNull(1)?.trim()?.toLongOrNull() ?: -1L
                 }
             }
             val out = connection.getOutputStream()
-            val remote = session?.sourceUrl ?: requestLine.substringAfter(' ').substringBefore(' ')
-            // Requête entière : le lecteur veut le début.
+            val remote = session?.sourceUrl ?: return@runCatching
             val start = if (rangeStart >= 0L) rangeStart else 0L
+
+            // Sonde de fin de fichier (MKV Cues / MP4 moov) : passe-plat direct.
             val tailProbe = totalBytes > TAIL_PROBE_MAX &&
                 start > 20L * 1024L * 1024L &&
                 (totalBytes - start) < TAIL_PROBE_MAX
-            if (tailProbe) {
-                serveTail(out, start, rangeEnd)
+            if (tailProbe && method != "HEAD") {
+                serveTail(out, start, rangeEnd, hasRange)
                 return@runCatching
             }
-            viewerOffset = start
-            cache?.setPlayPosition(start)
-            ensureDownloader(remote)
-            val length = if (totalBytes > 0L) totalBytes - start else -1L
-            writeHeaders(out, 206, length)
-            streamFromCache(out, start)
+
+            // Repositionne le téléchargement si le lecteur saute (reprise / seek)
+            // à une position non présente dans le cache.
+            val cachedAtStart = cache?.getAvailableBytesFrom(start) ?: 0L
+            val farFromDownloader = cachedAtStart <= 0L &&
+                abs(start - downOffset) > SEEK_REPOSITION_THRESHOLD
+            if (downloadJob?.isActive != true || farFromDownloader) {
+                if (farFromDownloader) {
+                    Log.i(TAG, "seek repositionnement amont : $downOffset -> $start")
+                }
+                startDownloaderFrom(remote, start)
+            }
+
+            // Attend brièvement les en-têtes amont pour annoncer Content-Length
+            // et permettre au lecteur de détecter la durée et le seek.
+            if (!headersReady && totalBytes <= 0L) {
+                val deadline = System.currentTimeMillis() + HEADER_WAIT_MS
+                while (!stopped && !headersReady && totalBytes <= 0L &&
+                    System.currentTimeMillis() < deadline
+                ) {
+                    delay(40L)
+                }
+            }
+
+            // Erreur définitive avant le premier octet : propager le code HTTP.
+            if (finished && totalBytes <= 0L && cachedAtStart <= 0L && lastHttpStatus in 400..599) {
+                writeError(out, lastHttpStatus)
+                return@runCatching
+            }
+
+            val total = totalBytes
+            if (hasRange && rangeStart >= 0L) {
+                if (total > 0L && start >= total) {
+                    writeError(out, 416)
+                    return@runCatching
+                }
+                val end = when {
+                    rangeEnd >= start && total > 0L -> minOf(rangeEnd, total - 1L)
+                    rangeEnd >= start -> rangeEnd
+                    total > 0L -> total - 1L
+                    else -> -1L
+                }
+                val length = if (end >= start) (end - start + 1L) else -1L
+                val contentRange = if (end >= start) {
+                    "bytes $start-$end/${if (total > 0L) total.toString() else "*"}"
+                } else {
+                    "bytes $start-*/${if (total > 0L) total.toString() else "*"}"
+                }
+                writeHeaders(out, 206, length, contentRange)
+                if (method != "HEAD") {
+                    streamFromCache(out, start, end)
+                }
+            } else {
+                val length = if (total > 0L) total else -1L
+                writeHeaders(out, 200, length, null)
+                if (method != "HEAD") {
+                    streamFromCache(out, 0L, if (total > 0L) total - 1L else -1L)
+                }
+            }
         }.onFailure { error ->
             if (!stopped) Log.w(TAG, "connexion: ${error.message}")
         }
         runCatching { connection.close() }
     }
 
-    private fun writeHeaders(out: OutputStream, status: Int, length: Long) {
+    private fun writeHeaders(
+        out: OutputStream,
+        status: Int,
+        length: Long,
+        contentRange: String?
+    ) {
+        val local = session?.localUrl.orEmpty().lowercase()
+        val mime = when {
+            local.endsWith(".mkv") -> "video/x-matroska"
+            local.endsWith(".mp4") -> "video/mp4"
+            local.endsWith(".ts") -> "video/mp2t"
+            local.endsWith(".avi") -> "video/x-msvideo"
+            local.endsWith(".webm") -> "video/webm"
+            else -> "application/octet-stream"
+        }
         val head = buildString {
-            append("HTTP/1.1 ").append(status).append(if (status == 206) " Partial Content" else " OK").append("\r\n")
-            append("Content-Type: application/octet-stream\r\n")
+            append("HTTP/1.1 ").append(status)
+                .append(if (status == 206) " Partial Content" else " OK").append("\r\n")
+            append("Content-Type: ").append(mime).append("\r\n")
             append("Accept-Ranges: bytes\r\n")
+            if (!contentRange.isNullOrBlank()) {
+                append("Content-Range: ").append(contentRange).append("\r\n")
+            }
             if (length >= 0L) append("Content-Length: ").append(length).append("\r\n")
             append("Connection: close\r\n\r\n")
         }
@@ -303,34 +423,55 @@ object PopcornProxy {
         out.flush()
     }
 
-    /** Sert les octets du cache dès qu'ils arrivent, sans jamais dépasser le disque. */
-    private suspend fun streamFromCache(out: OutputStream, start: Long) {
+    private fun writeError(out: OutputStream, status: Int) {
+        val reason = when (status) {
+            401 -> "Unauthorized"
+            403 -> "Forbidden"
+            404 -> "Not Found"
+            410 -> "Gone"
+            416 -> "Range Not Satisfiable"
+            429 -> "Too Many Requests"
+            else -> "Bad Gateway"
+        }
+        val head = "HTTP/1.1 $status $reason\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        out.write(head.toByteArray(Charsets.ISO_8859_1))
+        out.flush()
+    }
+
+    /** Sert les octets du cache dès qu'ils sont écrits (sans attendre 2 Mo). */
+    private suspend fun streamFromCache(out: OutputStream, start: Long, endInclusive: Long) {
         var cursor = start
         var waitedMs = 0L
         val chunk = ByteArray(READ_BUFFER)
         while (!stopped) {
+            if (endInclusive >= 0L && cursor > endInclusive) break
             val available = cache?.getAvailableBytesFrom(cursor) ?: 0L
             if (available <= 0L) {
-                // Fichier fini, ou plus rien depuis 20 s : on ferme la réponse
-                // pour que le lecteur réessaie au lieu d'attendre sans fin.
-                if (finished || waitedMs >= 20_000L) break
-                delay(40L)
-                waitedMs += 40L
+                if (finished || waitedMs >= STREAM_WAIT_TIMEOUT_MS) break
+                if (totalBytes > 0L && cursor >= totalBytes) break
+                delay(35L)
+                waitedMs += 35L
                 continue
             }
             waitedMs = 0L
-            val want = minOf(available, chunk.size.toLong()).toInt()
+            val remainingInRange = if (endInclusive >= 0L) (endInclusive - cursor + 1L) else Long.MAX_VALUE
+            val want = minOf(available, chunk.size.toLong(), remainingInRange).toInt()
             val read = readFromCache(cursor, chunk, want)
             if (read <= 0) {
                 if (finished) break
-                delay(40L)
+                delay(35L)
                 continue
             }
             out.write(chunk, 0, read)
             out.flush()
             cursor += read
-            viewerOffset = cursor
-            cache?.setPlayPosition(cursor)
+            servedOffset = cursor
+            // On ne fait pas avancer viewerOffset au-delà de ce que le lecteur
+            // consomme déjà, mais on initialise tant que le ratio n'a pas encore parlé.
+            if (viewerOffset == 0L || cursor > viewerOffset && durationSec <= 0.0) {
+                viewerOffset = cursor
+                cache?.setPlayPosition(cursor)
+            }
         }
     }
 
@@ -344,7 +485,9 @@ object PopcornProxy {
             val at = pos % BLOCK
             val file = java.io.File(blockCache.dir, "block_$index.bin")
             if (!file.exists()) break
-            val max = minOf((length - written).toLong(), BLOCK - at).toInt()
+            val availInBlock = (blockCache.blockWrittenBytes(index) - at).coerceAtLeast(0L)
+            if (availInBlock <= 0L) break
+            val max = minOf((length - written).toLong(), BLOCK - at, availInBlock).toInt()
             val read = runCatching {
                 RandomAccessFile(file, "r").use { raf ->
                     raf.seek(at)
@@ -358,11 +501,22 @@ object PopcornProxy {
         return written
     }
 
-    /** Sonde de fin de fichier : passe-plat, sans toucher la position de lecture. */
-    private suspend fun serveTail(out: OutputStream, start: Long, end: Long) {
+    /** Sonde de fin de fichier : passe-plat direct, sans toucher au cache séquentiel. */
+    private suspend fun serveTail(
+        out: OutputStream,
+        start: Long,
+        end: Long,
+        hasRange: Boolean
+    ) {
         val http = client ?: return
         val remote = session?.sourceUrl ?: return
-        val last = if (end >= start) end else (start + 8L * 1024L * 1024L - 1)
+        val total = totalBytes
+        val last = when {
+            end >= start && total > 0L -> minOf(end, total - 1L)
+            end >= start -> end
+            total > 0L -> total - 1L
+            else -> start + 8L * 1024L * 1024L - 1L
+        }
         val request = Request.Builder()
             .url(remote)
             .header("Range", "bytes=$start-$last")
@@ -370,132 +524,215 @@ object PopcornProxy {
         runCatching {
             http.newCall(request).execute().use { response ->
                 lastHttpStatus = response.code
+                if (!response.isSuccessful && response.code != 206) {
+                    writeError(out, response.code)
+                    return@use
+                }
                 val body = response.body ?: return@use
-                writeHeaders(out, 206, body.contentLength())
+                val contentRange = "bytes $start-$last/${if (total > 0L) total.toString() else "*"}"
+                writeHeaders(
+                    out,
+                    if (hasRange) 206 else 200,
+                    body.contentLength(),
+                    if (hasRange) contentRange else null
+                )
                 val input = body.byteStream()
                 val chunk = ByteArray(READ_BUFFER)
-                val deadline = System.currentTimeMillis() + 9_000L
-                while (System.currentTimeMillis() < deadline) {
-                    val read = input.read(chunk)
+                val deadline = System.currentTimeMillis() + 12_000L
+                var remaining = last - start + 1L
+                while (remaining > 0L && System.currentTimeMillis() < deadline) {
+                    val toRead = minOf(chunk.size.toLong(), remaining).toInt()
+                    val read = input.read(chunk, 0, toRead)
                     if (read <= 0) break
                     out.write(chunk, 0, read)
                     out.flush()
+                    remaining -= read
                 }
             }
         }
     }
 
-    /** Lance le téléchargement séquentiel si ce n'est pas déjà fait. */
-    private fun ensureDownloader(url: String) {
-        if (downloadJob?.isActive == true) return
+    /** Démarre ou repositionne le téléchargement séquentiel à [startOffset]. */
+    private fun startDownloaderFrom(url: String, startOffset: Long) {
         val current = scope ?: return
-        downloadJob = current.launch { downloadLoop(url) }
+        val gen = downloadGen.incrementAndGet()
+        downloadJob?.cancel()
+        boostJob?.cancel()
+        boostJob = null
+        downOffset = startOffset
+        finished = false
+        rangeIgnored = false
+        bufferFullPaused = false
+        downloadJob = current.launch { downloadLoop(url, startOffset, gen) }
     }
 
     /**
-     * Téléchargement en avant, bloc par bloc. Il s'arrête quand le cache est
-     * plein devant la lecture, et reprend dès que le lecteur avance.
+     * Téléchargement en avant, bloc par bloc. S'arrête quand le cache est plein
+     * devant la lecture, et reprend dès que le lecteur avance. Reconnecte
+     * silencieusement en cas d'EOF prématuré ou de coupure réseau.
      */
-    private suspend fun downloadLoop(url: String) {
+    private suspend fun downloadLoop(url: String, initialOffset: Long, myGen: Int) {
         val http = client ?: return
         var failures = 0
-        while (!stopped) {
-            if (rangeIgnored) return
+        var offset = initialOffset
+        downOffset = offset
+        while (!stopped && downloadGen.get() == myGen) {
+            if (rangeIgnored) {
+                finished = true
+                headersReady = true
+                return
+            }
             val blockCache = cache ?: return
             val maxAhead = blockCache.maxCacheBytes
-            // Rate-limiter Popcorn : on met le téléchargement en attente.
-            if (downOffset - viewerOffset >= maxAhead) {
-                delay(200L)
+            val anchor = maxOf(viewerOffset, 0L)
+            if (offset - anchor >= maxAhead) {
+                bufferFullPaused = true
+                delay(250L)
                 continue
             }
+            bufferFullPaused = false
             val request = Request.Builder()
                 .url(url)
-                .apply { if (rangeSupported && downOffset > 0L) header("Range", "bytes=$downOffset-") }
+                .apply {
+                    if (rangeSupported && offset > 0L) header("Range", "bytes=$offset-")
+                }
                 .build()
             var speedCheckAt = System.currentTimeMillis()
-            var checkStart = downOffset
+            var checkStart = offset
+            var connStartBytes = offset
             var lowTicks = 0
             runCatching {
                 http.newCall(request).execute().use { response ->
+                    if (stopped || downloadGen.get() != myGen) return@use
                     lastHttpStatus = response.code
-                    if (response.code == 401 || response.code == 403 || response.code == 429 ||
-                        response.code == 456 || response.code == 200 && downOffset > 0L
-                    ) {
-                        rangeSupported = false
-                        parallelBoostDisabled = true
+                    val contentType = response.body?.contentType()?.toString().orEmpty()
+                    if (!response.isSuccessful && response.code != 206) {
+                        val code = response.code
+                        lastUpstreamError = "HTTP $code"
+                        if (code == 401 || code == 403 || code == 404 || code == 410 ||
+                            code == 429 || code == 451 || code == 456
+                        ) {
+                            rangeSupported = false
+                            parallelBoostDisabled = true
+                            downloadFailures += 1
+                            headersReady = true
+                            if (code == 404 || code == 410 || code == 451) {
+                                finished = true
+                                return
+                            }
+                            if (code == 401 || code == 403) {
+                                // Laisser le lecteur renouveler le lien rapidement.
+                                downloadFailures = maxOf(downloadFailures, FALLBACK_FAILURES)
+                                finished = true
+                                return
+                            }
+                        }
+                        throw IOException("HTTP $code")
                     }
-                    if (response.code == 200 && downOffset > 0L) {
-                        // Le serveur ignore la plage : on n'écrase pas le cache,
-                        // on arrête le téléchargement et on laisse le lecteur
-                        // utiliser les octets déjà sur le disque.
+                    if (contentType.contains("text/html", ignoreCase = true)) {
+                        lastUpstreamError = "réponse HTML au lieu du flux"
+                        downloadFailures = maxOf(downloadFailures, FALLBACK_FAILURES)
+                        headersReady = true
+                        finished = true
+                        return
+                    }
+                    if (response.code == 200 && offset > 0L) {
+                        // Le serveur ignore la plage Range : on n'écrase pas le cache existant.
                         rangeIgnored = true
                         rangeSupported = false
+                        parallelBoostDisabled = true
+                        headersReady = true
+                        finished = true
                         Log.w(TAG, "serveur ignore les plages · téléchargement arrêté, cache conservé")
                         return@use
                     }
-                    readTotal(response)
+                    readTotal(response, offset)
+                    headersReady = true
                     failures = 0
-                    if (response.code in 200..299) downloadFailures = 0
+                    downloadFailures = 0
+                    lastUpstreamError = ""
                     val body = response.body ?: return@use
                     val stream = body.byteStream()
                     val chunk = ByteArray(READ_BUFFER)
-                    while (!stopped) {
-                        if (downOffset - viewerOffset >= maxAhead) {
-                            // Tampon plein : on garde la socket ouverte et on attend.
-                            delay(200L)
+                    while (!stopped && downloadGen.get() == myGen) {
+                        val curAnchor = maxOf(viewerOffset, 0L)
+                        if (offset - curAnchor >= maxAhead) {
+                            bufferFullPaused = true
+                            delay(250L)
                             continue
                         }
+                        bufferFullPaused = false
                         val read = stream.read(chunk)
                         if (read <= 0) {
+                            if (totalBytes > 0L && offset < totalBytes) {
+                                throw IOException("EOF prématuré à $offset/$totalBytes")
+                            }
                             finished = true
-                            break
+                            return
                         }
-                        blockCache.writeBytes(downOffset, chunk, 0, read)
-                        downOffset += read
+                        blockCache.writeBytes(offset, chunk, 0, read)
+                        offset += read
+                        downOffset = offset
                         lastUpstreamAt = System.currentTimeMillis()
                         buffer.recordBytesDownloaded(read.toLong())
                         val now = System.currentTimeMillis()
                         if (now - speedCheckAt >= 1000L) {
                             val secs = (now - speedCheckAt) / 1000.0
-                            val mbps = (downOffset - checkStart) * 8.0 / secs / 1_000_000.0
+                            val mbps = (offset - checkStart) * 8.0 / secs / 1_000_000.0
                             speedCheckAt = now
-                            checkStart = downOffset
-                            if (shouldBurstReset(mbps, downOffset)) {
+                            checkStart = offset
+                            if (resetCheckPending && now - lastResetAt >= 10_000L) {
+                                resetCheckPending = false
+                                if (buffer.downloadMbps() < preResetMbps * 1.20) {
+                                    uselessResets++
+                                    Log.i(TAG, "burst reset inutile ($uselessResets/2)")
+                                } else {
+                                    uselessResets = 0
+                                }
+                            }
+                            if (shouldBurstReset(mbps, offset - connStartBytes, now)) {
                                 lowTicks++
                                 if (lowTicks >= RESET_TICKS) {
                                     lowTicks = 0
                                     lastResetAt = now
                                     preResetMbps = buffer.downloadMbps()
-                                    throw java.io.IOException("burst reset")
+                                    resetCheckPending = true
+                                    throw IOException("burst reset")
                                 }
                             } else {
                                 lowTicks = 0
                             }
-                            maybeStartBoost(url)
+                            maybeStartBoost(url, myGen)
                         }
                     }
                 }
             }.onFailure { error ->
-                if (stopped) return
+                if (stopped || downloadGen.get() != myGen) return
+                headersReady = true
                 failures++
                 downloadFailures++
-                Log.w(TAG, "téléchargement: ${error.message} (essai $failures)")
-                // Reconnexion fantôme : immédiate la première fois, puis
-                // attente croissante bornée à 10 s.
-                val waitMs = if (failures <= 1) 0L else
-                    (500L * (1L shl (failures + 1).coerceAtMost(4)) + 50L + (0..200).random())
-                        .coerceAtMost(10_000L)
-                if (waitMs > 0L) delay(waitMs)
+                lastUpstreamError = error.message ?: error.javaClass.simpleName
+                Log.w(TAG, "téléchargement: $lastUpstreamError (essai $failures)")
+                val waitMs = if (error.message == "burst reset") 150L
+                else (500L * (1L shl failures.coerceAtMost(4)) + (50L..350L).random())
+                    .coerceAtMost(12_000L)
+                delay(waitMs)
             }
         }
     }
 
     /** Taille du fichier, lue dans Content-Range ou Content-Length. */
-    private fun readTotal(response: okhttp3.Response) {
+    private fun readTotal(response: okhttp3.Response, requestOffset: Long) {
         if (totalBytes > 0L) return
         val contentRange = response.header("Content-Range").orEmpty()
         val fromRange = contentRange.substringAfterLast('/').trim().toLongOrNull() ?: 0L
-        val length = if (fromRange > 0L) fromRange else response.body?.contentLength() ?: -1L
+        val cl = response.body?.contentLength() ?: -1L
+        val length = when {
+            fromRange > 0L -> fromRange
+            cl > 0L && response.code == 206 -> requestOffset + cl
+            cl > 0L -> cl
+            else -> 0L
+        }
         if (length > 0L) {
             totalBytes = length
             cache?.totalBytes = length
@@ -504,33 +741,38 @@ object PopcornProxy {
         }
     }
 
-    /** Vrai si la connexion traîne assez pour mériter une réouverture. */
-    private fun shouldBurstReset(mbps: Double, connectionBytes: Long): Boolean {
-        val required = maxOf(REQUIRED_MBPS, buffer.videoMbps())
-        val now = System.currentTimeMillis()
+    /**
+     * Réouverture prudente uniquement en cas d'effondrement sévère persistant :
+     * évite de casser le slow-start TCP et de déclencher les limites IPTV.
+     */
+    private fun shouldBurstReset(mbps: Double, connectionBytes: Long, now: Long): Boolean {
         if (!rangeSupported || parallelBoostDisabled) return false
-        if (connectionBytes < 4L * 1024L * 1024L) return false
-        if (now - lastResetAt < 4_000L) return false
-        if (now < lastResetAt + RESET_COOLDOWN_MS && uselessResets >= 2) return false
-        return mbps < required * 0.85
+        if (uselessResets >= 2) return false
+        if (connectionBytes < 8L * 1024L * 1024L) return false
+        if (now - lastResetAt < RESET_COOLDOWN_MS) return false
+        if (cachedAheadSeconds() >= 20) return false
+        val required = maxOf(REQUIRED_MBPS, buffer.videoMbps())
+        return mbps < required * 0.40
     }
 
     /**
-     * Parallel Boost : un second téléchargement remplit les blocs suivants tant
-     * que le débit est juste. Il s'arrête au premier refus du serveur, pour
-     * respecter la limite de connexions du fournisseur.
+     * Parallel Boost prudent : uniquement en cas de déficit réel de bande
+     * passante et quand le serveur a accepté les plages 206. S'arrête
+     * définitivement au premier refus pour respecter les limites fournisseur.
      */
-    private fun maybeStartBoost(url: String) {
+    private fun maybeStartBoost(url: String, myGen: Int) {
         if (parallelBoostDisabled || !rangeSupported || totalBytes <= 0L) return
+        if (!buffer.isBandwidthDeficit()) return
+        if (cachedAheadSeconds() >= 45) return
         if (boostJob?.isActive == true) return
         val blockCache = cache ?: return
-        val maxAhead = minOf(40L * 1024L * 1024L, blockCache.maxCacheBytes / 2)
+        val maxAhead = minOf(24L * 1024L * 1024L, blockCache.maxCacheBytes / 4)
         val current = scope ?: return
         boostJob = current.launch {
             runCatching {
                 var index = downOffset / BLOCK + 2
                 val http = client ?: return@launch
-                while (!stopped && (index * BLOCK) - downOffset < maxAhead) {
+                while (!stopped && downloadGen.get() == myGen && (index * BLOCK) - downOffset < maxAhead) {
                     if (blockCache.isBlockComplete(index)) {
                         index++
                         continue
@@ -552,7 +794,7 @@ object PopcornProxy {
                         val stream = body.byteStream()
                         val chunk = ByteArray(READ_BUFFER)
                         var at = from
-                        while (true) {
+                        while (!stopped && downloadGen.get() == myGen) {
                             val read = stream.read(chunk)
                             if (read <= 0) break
                             blockCache.writeBytes(at, chunk, 0, read)
@@ -564,6 +806,8 @@ object PopcornProxy {
                     }
                     index++
                 }
+            }.onFailure {
+                parallelBoostDisabled = true
             }
         }
     }

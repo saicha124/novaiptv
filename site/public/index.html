@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>NovaTV 2.13.260 — Accueil corrigé</title>
+         <title>NovaTV 2.13.318 — Télécommande web</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-                <h1>NovaTV 2.13.260</h1>
-      <p class="lead">versionCode 358, minSdk 21, cible Android 14. 2.13.260 : aléatoire par catégorie corrigé.</p>
-          <a class="dl" href="/NovaTV-2.13.260.apk" download>⬇ Télécharger l'APK (15,1 Mo)</a>
-        <div class="meta"><span>NovaTV-2.13.260.apk</span><span>15 802 556 octets</span></div>
+                <h1>NovaTV 2.13.318</h1>
+      <p class="lead">versionCode 416, minSdk 21, cible Android 14. 2.13.318 : code de récupération Popcorn simplifié et nettoyé (révision), pour que les films et séries démarrent.</p>
+          <a class="dl" href="/NovaTV-2.13.318.apk" download>⬇ Télécharger l'APK (15.1 Mo)</a>
+        <div class="meta"><span>NovaTV-2.13.318.apk</span><span>15828794 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,7 +74,217 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.260.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.318.apk</code></li>
+
+  <h2>Nouveautés 2.13.318</h2>
+  <ul>
+    <li><strong>Reprise VOD sur erreur 401 (code nettoyé).</strong> Quand le lien de lecture renvoie une erreur 401, l'application renouvelle la session Stalker, demande un lien frais, vide le cache Popcorn et relance la lecture à la position courante. Le code de récupération a été simplifié et nettoyé (prédicat commun, suppression des appels redondants, abandon propre si aucun lien frais).</li>
+    <li><strong>Libellés du départ réel conservés.</strong> Le réglage « Tampon de départ » précise toujours que le direct démarre à tampon + 10 s de réserve anti-coupure du DVR (6 s réglés, première image vers 16 s).</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.313</h2>
+  <ul>
+    <li><strong>Départ réel annoncé clairement.</strong> Le réglage « Tampon de départ » précise maintenant que le direct démarre à tampon + 10 s de réserve anti-coupure du DVR. Avec 6 s réglés, la première image arrive vers 16 s ; avec 10 s, vers 20 s.</li>
+    <li><strong>Libellés et compte à rebours corrigés.</strong> Le lecteur affiche « Départ : 16 s » et « Départ dans X s · tampon 6 s + réserve 10 s = 16 s ». Le dialogue de retard et les Préférences montrent le total pour chaque choix (6 s → 16 s, 10 s → 20 s, 15 s → 25 s, 20 s → 30 s, 30 s → 40 s).</li>
+    <li><strong>Réserve inchangée.</strong> Les 10 s de réserve du DVR restent actives pour absorber les coupures du serveur pendant la première minute.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.312</h2>
+  <ul>
+    <li><strong>Tampon de départ court.</strong> Le réglage « Tampon de départ » propose 0, 6 (défaut), 10, 15, 20 ou 30 s. Le départ réel du direct est tampon + 10 s de réserve anti-coupure du DVR (ex. : 6 s → première image vers 16 s). Les anciennes valeurs de 40 à 90 s sont ramenées à 30 s au plus.</li>
+    <li><strong>Réserve anti-coupure distincte dans le DVR.</strong> Le tampon local garde 10 s de plus derrière le bord du direct, en plus du tampon de départ. Cette réserve absorbe les coupures du serveur pendant la première minute.</li>
+    <li><strong>Protection disque plein.</strong> Quand le disque manque de place, l'application libère les caches jetables et réessaie avant d'abandonner le tampon local.</li>
+    <li><strong>Accueil plus léger.</strong> L'accueil ne charge plus que les chaînes françaises en direct et les chaînes de sport, au lieu de parcourir toute la playlist à chaque lancement.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.311</h2>
+  <ul>
+    <li><strong>Mélanger donne d'autres films.</strong> Le bouton « Mélanger » tire maintenant un nouvel échantillon à chaque clic, en piochant dans tout le catalogue du genre choisi (pool complet du portail), et non plus seulement dans les 20 films déjà affichés. Un film déjà vu peut être tiré à nouveau.</li>
+    <li><strong>Pool complet pour « Toutes ».</strong> L'onglet « Toutes » charge tout le catalogue du portail (au lieu du seul cache) pour avoir de la variété à chaque mélange.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.310</h2>
+  <ul>
+    <li><strong>Mélange des films sur toutes les catégories.</strong> Le bloc « 20 Films Aléatoires » réunit maintenant toutes les catégories du portail qui correspondent à l'onglet choisi (par exemple « Films Action », « Action & Aventure », « Action 2024 »…), et plus seulement la première. Avec « Toutes », il pioche dans toutes les catégories de films.</li>
+    <li><strong>Répartition équitable.</strong> Le tirage prend un film par catégorie à tour de rôle, puis recommence. Chaque catégorie a donc ses films dans le mélange, même celles qui en ont peu. L'ordre des catégories et l'ordre final changent à chaque tirage.</li>
+    <li><strong>Tout le catalogue mélangé.</strong> Le tirage ne se limite plus aux 80 premiers films de la liste : il porte sur la totalité des films disponibles, ce qui fait sortir des titres de toutes les catégories.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.309</h2>
+  <ul>
+    <li><strong>Top films de l'année en cours.</strong> La rangée « Top films du moment » ne garde que les films sortis cette année (2026). Le classement suit la popularité TMDB des sorties 2026 via le serveur, puis les films 2026 du catalogue les mieux notés. Le sous-titre indique « Sorties de l'année 2026 ».</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.308</h2>
+  <ul>
+    <li><strong>Top films du moment repensé.</strong> Le classement ne dépend plus de l'année du film dans le catalogue. Il suit la popularité TMDB (tendances de la semaine, puis sorties récentes populaires via le serveur), rapproche les titres du catalogue et garde l'ordre du classement. Si le réseau manque, les films récents les mieux notés prennent le relais. La rangée s'ajoute toujours, même si elle était absente au premier affichage.</li>
+    <li><strong>Affichage numéroté.</strong> Chaque affiche du Top films et du Top séries porte un badge « TOP 1 », « TOP 2 »…</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.307</h2>
+  <ul>
+    <li><strong>Logo NovaTV sur l'accueil.</strong> Le menu de l'accueil affiche l'icône NovaTV dans son carré dégradé et le nom « NovaTV », comme sur la page TV. Le logo n'est masqué que si le menu est replié en icônes seules.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.306</h2>
+  <ul>
+    <li><strong>Menu de l'accueil identique aux autres pages.</strong> Même rail que la page TV : logo NovaTV, largeur 104 dp (118 dp sur Android TV), icônes et libellés aux mêmes tailles, même fond de focus et même barre de sélection. Le menu reste toujours déployé sur l'accueil.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.305</h2>
+  <ul>
+    <li><strong>Menu de l'accueil identique aux autres pages.</strong> Même menu latéral (mêmes rubriques, mêmes icônes, même style, même largeur 220 dp) que la page TV. Il reste toujours déployé sur l'accueil et ne se rétracte plus quand le focus passe sur le contenu ; la télécommande permet de sélectionner directement les rubriques.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.282</h2>
+  <ul>
+    <li><strong>Classement films populaires fiabilisé.</strong> Appariement TMDB/IPTV resserré (année, homonymes/remakes rejetés, seuils fuzzy réduits), déduplication des sources, filtre de disponibilité réelle dans le portail IPTV (page Découverte), worker TMDB dédupliqué par id et trié par popularité.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.281</h2>
+  <ul>
+    <li><strong>Retour au menu principal.</strong> L'accueil retrouve uniquement la barre de navigation principale (menu principal), identique à celle de la page TV, sans la colonne des bouquets.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.280</h2>
+  <ul>
+    <li><strong>Menu de l'accueil = menu de la TV.</strong> L'accueil affiche maintenant la même chose que la TV : barre de navigation (220 dp) + colonne des bouquets/catégories (220 dp), même logo (« tv »), mêmes entrées, même taille, largeur et couleur, et mêmes catégories (bouquets de l'IPTV active).</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.279</h2>
+  <ul>
+    <li><strong>Retour au menu principal.</strong> L'accueil retrouve sa barre de navigation principale (menu principal), identique à celle de la page TV : même composant, mêmes entrées, même largeur, même fond, mêmes icônes et même logo (« tv »).</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.282</h2>
+  <ul>
+    <li><strong>Classement films populaires fiabilisé.</strong> Appariement TMDB/IPTV resserré (année, homonymes/remakes rejetés, seuils fuzzy réduits), déduplication des sources, filtre de disponibilité réelle dans le portail IPTV (page Découverte), worker TMDB dédupliqué par id et trié par popularité.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.281</h2>
+  <ul>
+    <li><strong>Retour au menu principal.</strong> L'accueil retrouve uniquement la barre de navigation principale (menu principal), identique à celle de la page TV, sans la colonne des bouquets.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.280</h2>
+  <ul>
+    <li><strong>Menu de l'accueil = menu de la TV.</strong> L'accueil affiche maintenant la même chose que la TV : barre de navigation (220 dp) + colonne des bouquets/catégories (220 dp), même logo (« tv »), mêmes entrées, même taille, largeur et couleur, et mêmes catégories (bouquets de l'IPTV active).</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.279</h2>
+  <ul>
+    <li><strong>Retour au menu principal.</strong> L'accueil retrouve sa barre de navigation principale (menu principal), identique à celle de la page TV : même composant, mêmes entrées, même largeur, même fond, mêmes icônes et même logo (« tv »).</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.278</h2>
+  <ul>
+    <li><strong>Menu de l'accueil remplacé.</strong> Le menu de l'accueil est maintenant celui qui s'affiche quand on clique sur une catégorie des pages TV / Films / Séries : rail d'icônes replié (70 dp) + colonne des bouquets/catégories (220 dp), chargée depuis les bouquets de l'IPTV active.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.277</h2>
+  <ul>
+    <li><strong>Menu de l'accueil reconstruit.</strong> Reconstruction propre (build propre) pour écarter tout cache : le menu de l'accueil est le même composant que celui de la TV, même largeur, même fond, mêmes icônes, même logo (« tv »), mêmes libellés et même surbrillance. Chaque entrée ouvre la même destination que sur la TV.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.276</h2>
+  <ul>
+    <li><strong>Menu de l'accueil aligné sur celui de la TV.</strong> Le texte du logo en haut du menu de l'accueil passe à « tv », identique aux pages TV, Films et Séries. Largeur, fond et icônes sont ceux du même composant.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.275</h2>
+  <ul>
+    <li><strong>Même menu sur l'accueil que dans les catégories.</strong> Le menu de gauche de la page Accueil est maintenant le même composant que celui de la page TV : même largeur, mêmes icônes et libellés (Accueil, TV, Films, Séries, Favoris, Ma liste, Bouquet, Mosaïque, Soirée TV, Maintenant, Guide, Historique, Recherche, Comptes, Sources IPTV, Téléchargements, Enregistrements, Paramètres, Aide, Ambiance), même surbrillance et même cadre au focus. Chaque entrée ouvre la même destination que dans les autres pages.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.274</h2>
+  <ul>
+    <li><strong>Décompte avant le prochain tirage.</strong> Le sous-titre des blocs « 20 Films Aléatoires » et « 20 Séries Aléatoires » et celui de chaque rangée de genre (Action, Comédie, Drame, Romance…) affiche le temps restant, par exemple « prochain tirage dans 12 min ». Le texte se met à jour à chaque minute et tout de suite au retour dans l'application.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.273</h2>
+  <ul>
+    <li><strong>Nouveaux films toutes les 15 min.</strong> Le renouvellement automatique est calé sur l'horloge : à 10:00, 10:15, 10:30… les rangées de genre (Action, Comédie, Drame, Romance…) et les listes aléatoires de films et de séries affichent un nouveau tirage. Avant, la minuterie partait de l'ouverture de l'écran et pouvait ne jamais arriver si l'application était fermée puis rouverte.</li>
+    <li><strong>Retour après une veille.</strong> Android gèle les minuteurs en arrière-plan. Au retour dans l'application, un quart d'heure passé en veille est détecté et les rangées changent tout de suite.</li>
+    <li><strong>Journal.</strong> Chaque renouvellement automatique écrit <code>accueil: renouvellement 15 min · quart d'heure=…</code> suivi du mélange des rangées.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.272</h2>
+  <ul>
+    <li><strong>Bouton « Mélanger 20 films » des rangées de genre (Action, Comédie, Drame, Romance…).</strong> Le tirage est maintenant instantané : les films candidats de chaque genre sont triés et dédupliqués une seule fois au chargement de l'accueil. Un clic sur « Mélanger » ne recalcule plus tout le catalogue ; il tire 20 films dans la liste déjà prête et l'écran change dans la même image que le clic.</li>
+    <li><strong>Correction du gel.</strong> En 2.13.271, le nouveau tirage des genres relisait tous les titres du catalogue (jusqu'à 20 000 films) à chaque clic, avec une expression régulière par titre et par genre : le calcul durait trop longtemps et rien ne changeait à l'écran. Ce calcul n'existe plus au clic.</li>
+    <li><strong>Autres rangées intactes.</strong> « Mélanger » ne reconstruit plus le bandeau, le top et les nouveautés : seules les rangées de genre et les listes aléatoires changent.</li>
+    <li><strong>Journal.</strong> Chaque clic écrit <code>accueil: rangées de genre mélangées · essai=… · genres=… · N ms</code> avec les deux premiers films de chaque rangée.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.271</h2>
+  <ul>
+    <li><strong>Bouton « Mélanger 20 films » des rangées de genre (Drame, Romance, Action…).</strong> Un clic refait le tirage de la rangée et choisit d'autres films : l'application réessaie tant que les deux premiers films restent les mêmes, et la rangée repart du début (la première affiche change). Avant, le clic gardait les mêmes vignettes à l'écran.</li>
+    <li><strong>Renouvellement toutes les 15 min.</strong> Les rangées de genre et les rangées aléatoires changent aussi automatiquement toutes les 15 min.</li>
+    <li><strong>Journal.</strong> Chaque mélange et chaque rangée dessinée sont inscrits dans le journal (rangées de genre mélangées, rangée dessinée).</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.270</h2>
+  <ul>
+    <li><strong>Onglets de catégorie corrigés.</strong> Cliquer sur Action, Comédie, Animation… tire tout de suite 20 nouveaux films de la catégorie. Avant, le tirage immédiat était annulé pendant le chargement de la catégorie du portail (jusqu'à 25 s) : le titre affichait « 20 Films Animation » mais la liste restait celle d'Action.</li>
+    <li><strong>Mélanger et 15 min.</strong> Le bouton « Mélanger 20 films » et le renouvellement automatique toutes les 15 min restent actifs, pour les films comme pour les séries.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.269</h2>
+  <ul>
+    <li><strong>Mélange et onglets corrigés.</strong> Le bloc des films et séries aléatoires lit maintenant l'état de l'écran au moment de se dessiner : chaque clic sur « Mélanger » ou sur un onglet change les films affichés. Avant, l'écran recevait le nouveau tirage mais le bloc gardait la première liste.</li>
+    <li><strong>Direct et sport confirmés.</strong> Le direct n'affiche que des chaînes françaises et Infosport est en tête du rail sport.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.268</h2>
+  <ul>
+    <li><strong>Films et séries aléatoires.</strong> La rangée est reconstruite à chaque tirage, avec un numéro visible (« Tirage n°… ») : cliquer sur « Mélanger » ou sur un onglet (Action, Comédie…) affiche un nouveau tirage à l'écran.</li>
+    <li><strong>Direct : chaînes françaises uniquement.</strong> Les groupes UK, USA, Canada et les noms étrangers (Nicktoons, CBS, etc.) sont écartés. Les doublons FHD/HDR/SD d'une même chaîne n'apparaissent qu'une fois.</li>
+    <li><strong>Sport.</strong> Infosport reste en tête, les doublons FHD/SD/H265 sont retirés et les lignes décoratives (bandeaux de groupe) ne sont plus affichées.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.267</h2>
+  <ul>
+    <li><strong>Mélanger 20 films et 20 séries.</strong> Le nouveau tirage est maintenant affiché tout de suite à l'écran : avant, il était calculé mais la rangée gardait l'ancienne liste.</li>
+    <li><strong>Direct : chaînes françaises uniquement.</strong> Les groupes en PL (Pologne, Polsat, TVP…), en ISL et les noms étrangers sont écartés du rail « En ce moment à la TV ».</li>
+    <li><strong>Sport : Infosport en premier.</strong> Infosport est placé en tête du rail sport dès qu'il existe dans le bouquet, avant Canal+ Foot, RMC Sport et beIN.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.266</h2>
+  <ul>
+    <li><strong>Bouton « Mélanger » corrigé.</strong> Un clic sur « Mélanger 20 films » ou « Mélanger 20 séries » remplace tout de suite la liste par un nouveau tirage. Avant, le tirage restait bloqué sur la même liste.</li>
+    <li><strong>Direct : chaînes françaises uniquement.</strong> Les chaînes islamiques, arabes ou étrangères qui passaient dans le rail « En ce moment à la TV » sont écartées.</li>
+    <li><strong>Sport : Infosport.</strong> Infosport est reconnu même si le nom du portail est écrit avec un espace ou un signe (« Info Sport », « INFOSPORT+ »), et même si seule une version HEVC est proposée.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.265</h2>
+  <ul>
+    <li><strong>Télécommande web.</strong> L'application trouve l'adresse locale de la box même quand le réseau n'annonce pas d'adresse privée (192.168.x.x, 10.x.x.x). Avant, elle retombait sur 127.0.0.1, une adresse que le téléphone ne peut pas joindre.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.264</h2>
+  <ul>
+    <li><strong>Onglets mélange corrigés.</strong> Les onglets de catégories des films et séries aléatoires se remplissent avec le catalogue de l'application si le portail ne donne rien.</li>
+    <li><strong>Chaînes françaises.</strong> Le direct et « Ce soir » ne gardent que les chaînes françaises ; les noms en arabe sont écartés.</li>
+    <li><strong>Top film et Top séries.</strong> Le classement TMDB passe en premier, puis IMDb, puis AlloCiné.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.263</h2>
+  <ul>
+    <li><strong>Top film.</strong> Le rail montre les films des deux dernières années.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.262</h2>
+  <ul>
+    <li><strong>Chaînes françaises au direct.</strong> Le rail « En ce moment à la TV » ne garde que les chaînes françaises (groupes FR, TNT, France…), avec repli sur les noms connus.</li>
+    <li><strong>Ce soir.</strong> Le rail « Ce soir à la TV (21h) » suit la même sélection française.</li>
+    <li><strong>Sport.</strong> beIN 1, 2 et 3 en français, Infosport, Canal+ Foot, RMC et beIN en arabe uniquement.</li>
+    <li><strong>Lignes de genre.</strong> Bouton « Mélanger 20 films » sur chaque ligne de genre.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.261</h2>
+  <ul>
+    <li><strong>Accueil simplifié.</strong> Code mort retiré et chargement du portail factorisé. Comportement inchangé.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.260</h2>
   <ul>
@@ -1337,7 +1547,7 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : 4025ab43d0faa09db21c08e1075929f33ec5124dd7b9f75baa0d8d1a7a18889c<br>
+    APK — SHA-256 : ec742716429ba7b34e6000ddee6af3f4d5b835a046fced1c1289417648e74eb6<br>
     Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
     Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.

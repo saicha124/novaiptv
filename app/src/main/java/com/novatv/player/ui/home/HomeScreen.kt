@@ -1,6 +1,7 @@
 package com.novatv.player.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -31,9 +33,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+import com.novatv.player.util.TimingLog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,8 +59,10 @@ import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import com.novatv.player.ui.home.HomeRailBuilder.GENRES
+import androidx.compose.ui.res.dimensionResource
+import com.novatv.player.R
 import com.novatv.player.ui.home.HomeViewModel
-import com.novatv.player.ui.tv.SIDEBAR_ITEMS
+import com.novatv.player.ui.tv.SidebarColumn
 
 /** Sections proposées dans « Personnaliser les lignes » (technique du guide). */
 val ALL_WALL_SECTIONS: List<Pair<String, String>> =
@@ -81,9 +96,21 @@ fun HomeScreen(
     onRandomMovieGenreSelect: (com.novatv.player.ui.home.HomeViewModel.Companion.GenreSection) -> Unit = {},
     onRandomMovieRefresh: () -> Unit = {},
     onRandomSeriesGenreSelect: (com.novatv.player.ui.home.HomeViewModel.Companion.GenreSection) -> Unit = {},
-    onRandomSeriesRefresh: () -> Unit = {}
+    onRandomSeriesRefresh: () -> Unit = {},
+    /** Lecture de l'état au moment où le bloc se dessine : le tirage suit toujours. */
+    stateProvider: () -> HomeUiState = { state },
+    movieGenreKeyProvider: () -> String = { selectedRandomMovieGenreKey },
+    seriesGenreKeyProvider: () -> String = { selectedRandomSeriesGenreKey }
 ) {
-    BackHandler { onBack() }
+    val nextDraw = rememberNextDrawText()
+    LaunchedEffect(state.movieRotation, state.seriesRotation) {
+        if (state.movieRotation > 0 || state.seriesRotation > 0) {
+            TimingLog.log(
+                "accueil: écran maj · films=${state.movieRotation} (${state.rotatingMovies.take(2).joinToString(" | ") { it.name }}) · " +
+                    "séries=${state.seriesRotation} (${state.rotatingSeries.take(2).joinToString(" | ") { it.name }})"
+            )
+        }
+    }
     val choices = ALL_WALL_SECTIONS
     var showPicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showPicker.value) {
@@ -130,40 +157,101 @@ fun HomeScreen(
         )
     }
 
+    // Menu rétractable comme sur la page TV : plein quand le focus est sur le
+    // menu, compact quand on navigue dans le contenu. Revenir en arrière
+    // redéploie le menu au lieu de quitter tout de suite.
+    var activeFocusArea by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("CATEGORIES") }
+    val fullRailWidth = dimensionResource(R.dimen.rail_width)
+    val sidebarWidth = if (activeFocusArea == "CATEGORIES") fullRailWidth else 72.dp
+    BackHandler {
+        if (activeFocusArea != "CATEGORIES") activeFocusArea = "CATEGORIES" else onBack()
+    }
     Row(modifier = Modifier.fillMaxSize().background(HomeColors.Bg)) {
-        HomeSidebar(onNavigate = onNavigate)
+        SidebarColumn(
+            width = sidebarWidth,
+            activeFocusArea = activeFocusArea,
+            onFocusAreaChange = { activeFocusArea = it },
+            onHomeClick = {},
+            onNavigate = { key ->
+                activeFocusArea = "GROUPS"
+                onNavigate(key)
+            },
+            selectedKey = "home",
+            brand = "tv",
+            navigateAll = true
+        )
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             val displayRails = (if (state.extendedReady) state.visibleRails
             else state.visibleRails.filter { it.id in setOf("live", "sport", "resume", "primetime") })
                 .filter { it.id != "random_movies" && it.id != "random_series" }
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusable()
+                    .onFocusChanged { if (it.isFocused) activeFocusArea = "GROUPS" }
+            ) {
                 item {
+                    val isPeak = remember {
+                        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 18..23
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 10.dp),
+                            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "Accueil",
-                                    color = HomeColors.White,
+                                    "NovaTV",
+                                    color = HomeColors.Accent,
                                     fontSize = 27.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Accueil",
+                                    color = HomeColors.White,
+                                    fontSize = 27.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (isPeak) {
+                                    Spacer(Modifier.width(12.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(HomeColors.Green.copy(alpha = 0.18f))
+                                            .border(1.dp, HomeColors.Green.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            "🛡 Bouclier 18h-00h",
+                                            color = HomeColors.Green,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(3.dp))
                             Text(
-                                "TV en direct, reprises, nouveautés et Top du moment",
+                                "Direct, reprises, films et séries · Anti-coupure actif",
                                 color = HomeColors.White.copy(alpha = 0.62f),
                                 fontSize = 13.sp
                             )
                         }
+                        var pickerFocused by remember { mutableStateOf(false) }
                         Surface(
                             onClick = { showPicker.value = true },
                             shape = RoundedCornerShape(10.dp),
-                            color = HomeColors.Accent.copy(alpha = 0.15f)
+                            color = if (pickerFocused) HomeColors.Accent.copy(alpha = 0.30f) else HomeColors.Surface,
+                            modifier = Modifier
+                                .border(
+                                    width = if (pickerFocused) 2.dp else 1.dp,
+                                    color = if (pickerFocused) HomeColors.Accent else HomeColors.Border,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .onFocusChanged { pickerFocused = it.isFocused }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -171,10 +259,13 @@ fun HomeScreen(
                             ) {
                                 Icon(Icons.Default.Tune, contentDescription = null, tint = HomeColors.Accent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Personnaliser les lignes", color = HomeColors.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Personnaliser", color = HomeColors.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
+                }
+                item {
+                    QuickAccessBar(onNavigate = onNavigate)
                 }
                 item {
                     FeaturedBanner(state = state, onClick = onFeaturedClick)
@@ -190,83 +281,44 @@ fun HomeScreen(
                     }
                 }
                 items(displayRails, key = { it.id }) { rail ->
-                    RailRow(rail = rail, onCardClick = onCardClick, onAction = onMix)
+                    val shown = if (rail.id.startsWith("genre_")) {
+                        rail.copy(subtitle = "${rail.subtitle} · $nextDraw")
+                    } else rail
+                    RailRow(rail = shown, onCardClick = onCardClick, onAction = onMix)
                 }
-                if (state.extendedReady && !state.hidden.contains("random_movies")) {
-                    item(key = "rail_rotating_movies") {
-                        RotatingMoviesBlock(
-                            items = rotatingMovies,
-                            selectedKey = selectedRandomMovieGenreKey,
-                            onGenreSelect = onRandomMovieGenreSelect,
-                            onRefresh = onRandomMovieRefresh,
-                            onCardClick = onCardClick
-                        )
+                item(key = "rail_rotating_movies") {
+                    val live = stateProvider()
+                    if (live.extendedReady && !live.hidden.contains("random_movies")) {
+                        key(live.movieRotation) {
+                            RotatingMoviesBlock(
+                                items = live.rotatingMovies,
+                                rotation = live.movieRotation,
+                                selectedKey = movieGenreKeyProvider(),
+                                onGenreSelect = onRandomMovieGenreSelect,
+                                onRefresh = onRandomMovieRefresh,
+                                onCardClick = onCardClick,
+                                countdown = nextDraw
+                            )
+                        }
                     }
                 }
-                if (state.extendedReady && !state.hidden.contains("random_series")) {
-                    item(key = "rail_rotating_series") {
-                        RotatingSeriesBlock(
-                            items = rotatingSeries,
-                            selectedKey = selectedRandomSeriesGenreKey,
-                            onGenreSelect = onRandomSeriesGenreSelect,
-                            onRefresh = onRandomSeriesRefresh,
-                            onCardClick = onCardClick
-                        )
+                item(key = "rail_rotating_series") {
+                    val live = stateProvider()
+                    if (live.extendedReady && !live.hidden.contains("random_series")) {
+                        key(live.seriesRotation) {
+                            RotatingSeriesBlock(
+                                items = live.rotatingSeries,
+                                rotation = live.seriesRotation,
+                                selectedKey = seriesGenreKeyProvider(),
+                                onGenreSelect = onRandomSeriesGenreSelect,
+                                onRefresh = onRandomSeriesRefresh,
+                                onCardClick = onCardClick,
+                                countdown = nextDraw
+                            )
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(24.dp)) }
-            }
-        }
-    }
-}
-
-/** Menu principal : mêmes entrées que le reste de l'application. */
-@Composable
-private fun HomeSidebar(onNavigate: (String) -> Unit) {
-    Column(
-        modifier = Modifier
-            .width(104.dp)
-            .fillMaxHeight()
-            .background(Color(0xFF0D1220))
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "N",
-            color = HomeColors.Accent,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(bottom = 10.dp)
-        )
-        SIDEBAR_ITEMS.forEach { item ->
-            val selected = item.key == "home"
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (selected) HomeColors.Accent.copy(alpha = 0.16f) else Color.Transparent
-                    )
-                    .clickable { onNavigate(item.key) }
-                    .padding(vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = item.label,
-                    tint = if (selected) HomeColors.Accent else HomeColors.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    item.label,
-                    color = if (selected) HomeColors.Accent else HomeColors.White.copy(alpha = 0.7f),
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
@@ -276,14 +328,17 @@ private fun HomeSidebar(onNavigate: (String) -> Unit) {
 @Composable
 private fun FeaturedBanner(state: HomeUiState, onClick: () -> Unit) {
     val featured = state.featured
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
             .height(300.dp)
             .clip(RoundedCornerShape(16.dp))
+            .border(if (focused) 3.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(16.dp))
             .background(Color(0xFF1A2333))
             .clickable { onClick() }
+            .onFocusChanged { focused = it.isFocused }
     ) {
         val image = featured?.backdrop ?: featured?.poster
         if (!image.isNullOrBlank()) {
@@ -432,12 +487,27 @@ private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: (
             }
         }
         Spacer(Modifier.height(10.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp)
-        ) {
-            items(rail.cards) { card ->
-                RailCardView(card = card, onClick = { onCardClick(card) })
+        // Clé de défilement : un nouveau tirage repart du premier film au lieu
+        // de garder l'ancienne vignette à gauche (liste ancrée par clé).
+        val laneKey = rail.cards.take(3).joinToString("|") { card ->
+            card.vodItem?.id ?: card.channel?.id ?: card.title
+        }
+        if (rail.actionLabel.isNotBlank()) {
+            LaunchedEffect(rail.id, laneKey) {
+                TimingLog.log(
+                    "accueil: rangée dessinée · ${rail.id} · " +
+                        rail.cards.take(2).joinToString(" | ") { card -> card.title }
+                )
+            }
+        }
+        key(laneKey) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp)
+            ) {
+                items(rail.cards, key = { it.vodItem?.id ?: it.channel?.id ?: it.title }) { card ->
+                    RailCardView(card = card, onClick = { onCardClick(card) })
+                }
             }
         }
     }
@@ -446,13 +516,16 @@ private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: (
 /** Vignette d'une rangée : affiche, étiquette de qualité, titre, note et année. */
 @Composable
 private fun RailCardView(card: RailCard, onClick: () -> Unit) {
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Box(
         modifier = Modifier
             .width(150.dp)
             .height(220.dp)
             .clip(RoundedCornerShape(10.dp))
+            .border(if (focused) 3.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(10.dp))
             .background(HomeColors.CardBg)
             .clickable { onClick() }
+            .onFocusChanged { focused = it.isFocused }
     ) {
         card.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
             AsyncImage(
@@ -471,10 +544,27 @@ private fun RailCardView(card: RailCard, onClick: () -> Unit) {
                     )
                 )
         )
-        if (card.badge.isNotBlank()) {
+        if (card.rank > 0) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFFFFB300))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    "TOP ${card.rank}",
+                    color = Color(0xFF1A1A1A),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+        if (card.badge.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(if (card.rank > 0) Alignment.TopEnd else Alignment.TopStart)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(
@@ -541,13 +631,21 @@ private fun RailCardView(card: RailCard, onClick: () -> Unit) {
 @Composable
 private fun RotatingMoviesBlock(
     items: List<com.novatv.player.model.VodItem>,
+    rotation: Long,
     selectedKey: String,
     onGenreSelect: (HomeViewModel.Companion.GenreSection) -> Unit,
     onRefresh: () -> Unit,
-    onCardClick: (RailCard) -> Unit
+    onCardClick: (RailCard) -> Unit,
+    countdown: String
 ) {
     val selected = HomeViewModel.RANDOM_MOVIE_CATEGORIES.firstOrNull { it.key == selectedKey }
         ?: HomeViewModel.RANDOM_MOVIE_CATEGORIES.first()
+    LaunchedEffect(rotation, items.firstOrNull()?.id) {
+        TimingLog.log(
+            "accueil: bloc films dessiné · tirage=$rotation · ${selected.displayName} · " +
+                items.take(2).joinToString(" | ") { it.name }
+        )
+    }
     Column(modifier = Modifier.padding(vertical = 12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -561,7 +659,7 @@ private fun RotatingMoviesBlock(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "Renouvellement automatique toutes les 15 min ou en changeant de catégorie",
+                    "Tirage n°$rotation · $countdown · Nouveau tirage en changeant de catégorie",
                     color = HomeColors.White.copy(alpha = 0.55f),
                     fontSize = 12.sp
                 )
@@ -569,12 +667,12 @@ private fun RotatingMoviesBlock(
             DynamicRefreshPill(label = "Mélanger 20 films", onClick = onRefresh)
         }
         Spacer(Modifier.height(10.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(HomeViewModel.RANDOM_MOVIE_CATEGORIES.size) { idx ->
-                val genre = HomeViewModel.RANDOM_MOVIE_CATEGORIES[idx]
+            HomeViewModel.RANDOM_MOVIE_CATEGORIES.forEach { genre ->
                 DynamicCategoryChip(
                     label = genre.displayName,
                     selected = genre.key == selectedKey,
@@ -587,8 +685,7 @@ private fun RotatingMoviesBlock(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = 24.dp)
         ) {
-            items(items.size) { idx ->
-                val vod = items[idx]
+            items(items, key = { it.id }) { vod ->
                 VodPosterCard(vod = vod, onClick = { onCardClick(RailCard(title = vod.name, vodItem = vod)) })
             }
         }
@@ -599,13 +696,21 @@ private fun RotatingMoviesBlock(
 @Composable
 private fun RotatingSeriesBlock(
     items: List<com.novatv.player.model.VodItem>,
+    rotation: Long,
     selectedKey: String,
     onGenreSelect: (HomeViewModel.Companion.GenreSection) -> Unit,
     onRefresh: () -> Unit,
-    onCardClick: (RailCard) -> Unit
+    onCardClick: (RailCard) -> Unit,
+    countdown: String
 ) {
     val selected = HomeViewModel.RANDOM_SERIES_CATEGORIES.firstOrNull { it.key == selectedKey }
         ?: HomeViewModel.RANDOM_SERIES_CATEGORIES.first()
+    LaunchedEffect(rotation, items.firstOrNull()?.id) {
+        TimingLog.log(
+            "accueil: bloc séries dessiné · tirage=$rotation · ${selected.displayName} · " +
+                items.take(2).joinToString(" | ") { it.name }
+        )
+    }
     Column(modifier = Modifier.padding(vertical = 12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -619,7 +724,7 @@ private fun RotatingSeriesBlock(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "Renouvellement automatique toutes les 15 min ou en changeant de catégorie",
+                    "Tirage n°$rotation · $countdown · Nouveau tirage en changeant de catégorie",
                     color = HomeColors.White.copy(alpha = 0.55f),
                     fontSize = 12.sp
                 )
@@ -627,12 +732,12 @@ private fun RotatingSeriesBlock(
             DynamicRefreshPill(label = "Mélanger 20 séries", onClick = onRefresh)
         }
         Spacer(Modifier.height(10.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(HomeViewModel.RANDOM_SERIES_CATEGORIES.size) { idx ->
-                val genre = HomeViewModel.RANDOM_SERIES_CATEGORIES[idx]
+            HomeViewModel.RANDOM_SERIES_CATEGORIES.forEach { genre ->
                 DynamicCategoryChip(
                     label = genre.displayName,
                     selected = genre.key == selectedKey,
@@ -645,8 +750,7 @@ private fun RotatingSeriesBlock(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = 24.dp)
         ) {
-            items(items.size) { idx ->
-                val vod = items[idx]
+            items(items, key = { it.id }) { vod ->
                 VodPosterCard(vod = vod, onClick = { onCardClick(RailCard(title = vod.name, vodItem = vod)) })
             }
         }
@@ -654,11 +758,64 @@ private fun RotatingSeriesBlock(
 }
 
 @Composable
+private fun QuickAccessBar(onNavigate: (String) -> Unit) {
+    val entries = remember {
+        listOf(
+            Triple("tv", "📺", "TV en direct"),
+            Triple("movies", "🎬", "Films"),
+            Triple("series", "🍿", "Séries"),
+            Triple("guide", "🗓", "Guide EPG"),
+            Triple("downloads", "⬇", "Hors-ligne"),
+            Triple("search", "🔍", "Recherche")
+        )
+    }
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp)
+    ) {
+        items(entries, key = { it.first }) { (key, icon, label) ->
+            var focused by remember { mutableStateOf(false) }
+            Surface(
+                onClick = { onNavigate(key) },
+                shape = RoundedCornerShape(10.dp),
+                color = if (focused) HomeColors.Accent.copy(alpha = 0.25f) else HomeColors.Surface,
+                modifier = Modifier
+                    .border(
+                        width = if (focused) 2.dp else 1.dp,
+                        color = if (focused) HomeColors.Accent else HomeColors.Border,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .onFocusChanged { focused = it.isFocused }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(icon, fontSize = 14.sp)
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        label,
+                        color = HomeColors.White,
+                        fontSize = 13.sp,
+                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DynamicRefreshPill(label: String, onClick: () -> Unit) {
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = HomeColors.Accent.copy(alpha = 0.15f)
+        color = if (focused) HomeColors.Accent.copy(alpha = 0.35f) else HomeColors.Accent.copy(alpha = 0.15f),
+        modifier = Modifier
+            .border(if (focused) 2.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(20.dp))
+            .onFocusChanged { focused = it.isFocused }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -669,12 +826,50 @@ private fun DynamicRefreshPill(label: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Temps restant avant le prochain tirage automatique (quart d'heure suivant).
+ * La valeur est recalculée au changement de minute : « prochain tirage dans 12 min ».
+ */
+@Composable
+private fun rememberNextDrawText(): String {
+    val holder = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(nextDrawText())
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val nextMinute = ((now / 60_000L) + 1) * 60_000L
+            kotlinx.coroutines.delay((nextMinute - now).coerceAtLeast(1_000L))
+            holder.value = nextDrawText()
+        }
+    }
+    // Au retour dans l'application, le texte est recalculé tout de suite
+    // (les minuteurs peuvent être gelés pendant la veille).
+    androidx.lifecycle.compose.LifecycleResumeEffect(holder) {
+        holder.value = nextDrawText()
+        onPauseOrDispose { }
+    }
+    return holder.value
+}
+
+/** « prochain tirage dans 12 min » : le tirage change à chaque quart d'heure. */
+internal fun nextDrawText(now: Long = System.currentTimeMillis()): String {
+    val slotMs = 15 * 60 * 1000L
+    val remain = slotMs - (now % slotMs)
+    val minutes = ((remain + 59_999L) / 60_000L).coerceAtLeast(1L)
+    return "prochain tirage dans $minutes min"
+}
+
 @Composable
 private fun DynamicCategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) HomeColors.Accent else HomeColors.CardBg
+        color = if (selected) HomeColors.Accent else if (focused) HomeColors.CardBg.copy(alpha = 0.85f) else HomeColors.CardBg,
+        modifier = Modifier
+            .border(if (focused) 2.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(16.dp))
+            .onFocusChanged { focused = it.isFocused }
     ) {
         Text(
             label,
@@ -688,13 +883,16 @@ private fun DynamicCategoryChip(label: String, selected: Boolean, onClick: () ->
 
 @Composable
 private fun VodPosterCard(vod: com.novatv.player.model.VodItem, onClick: () -> Unit) {
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Box(
         modifier = Modifier
             .width(150.dp)
             .height(220.dp)
             .clip(RoundedCornerShape(10.dp))
+            .border(if (focused) 3.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(10.dp))
             .background(HomeColors.CardBg)
             .clickable { onClick() }
+            .onFocusChanged { focused = it.isFocused }
     ) {
         vod.poster?.takeIf { it.isNotBlank() }?.let { url ->
             AsyncImage(

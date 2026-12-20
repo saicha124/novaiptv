@@ -17,6 +17,8 @@ data class RailCard(
     val year: String = "",
     /** Étiquette de qualité lue dans le titre (« 4K », « HDR10+ »). */
     val badge: String = "",
+    /** Rang dans un classement (« Top du moment ») : 1 = tête de liste, 0 = aucun. */
+    val rank: Int = 0,
     val vodItem: VodItem? = null,
     val channel: Channel? = null
 )
@@ -56,7 +58,13 @@ data class HomeUiState(
     val extendedReady: Boolean = false,
     val featured: HomeFeatured? = null,
     val rails: List<HomeRail> = emptyList(),
-    val hidden: Set<String> = emptySet()
+    val hidden: Set<String> = emptySet(),
+    /** Films et séries du tirage aléatoire affiché à l'écran. */
+    val rotatingMovies: List<VodItem> = emptyList(),
+    val rotatingSeries: List<VodItem> = emptyList(),
+    /** Compteur incrémenté à chaque nouveau tirage : recrée la rangée à l'écran. */
+    val movieRotation: Long = 0L,
+    val seriesRotation: Long = 0L
 ) {
     /** Rangées réellement affichées. */
     val visibleRails: List<HomeRail>

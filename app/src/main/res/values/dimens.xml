@@ -2,6 +2,7 @@
 <!-- Dimensions par défaut : téléphone tenu en paysage (Galaxy S23 Ultra, 414 x 900 dp). -->
 <resources>
     <dimen name="rail_width">104dp</dimen>
+    <bool name="rail_vertical">false</bool>
     <dimen name="rail_pad_h">6dp</dimen>
     <dimen name="rail_pad_top">4dp</dimen>
     <dimen name="rail_pad_bottom">4dp</dimen>

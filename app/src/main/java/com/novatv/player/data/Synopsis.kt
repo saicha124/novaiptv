@@ -209,22 +209,84 @@ object Synopsis {
      * Renvoie la liste des titres dans l'ordre du classement, ou vide si le
      * worker ne répond pas ou n'a pas de clé.
      */
-    fun fetchTrending(client: OkHttpClient, kind: String): List<String> {
+    fun fetchTrending(client: OkHttpClient, kind: String): List<Charts.ChartEntry> {
         val type = if (kind == com.novatv.player.model.VodItem.KIND_SERIES) "tv" else "movie"
         val url = "$WORKER_BASE/trending?type=$type"
         val body = runCatching { get(quick(client), url) }.getOrNull() ?: return emptyList()
         return runCatching {
             val o = org.json.JSONObject(body)
             val arr = o.optJSONArray("results") ?: return emptyList()
-            val out = LinkedHashSet<String>()
+            val out = ArrayList<Charts.ChartEntry>()
+            val seen = HashSet<String>()
             for (i in 0 until arr.length()) {
                 val it = arr.getJSONObject(i)
                 val t = it.optString("title", "").trim()
+                if (t.isBlank()) continue
                 val orig = it.optString("original_title", "").trim()
-                if (t.isNotBlank()) out.add(t)
-                if (orig.isNotBlank() && !orig.equals(t, ignoreCase = true)) out.add(orig)
+                val year = it.optInt("year", 0)
+                val popularity = it.optDouble("popularity", 0.0)
+                val voteAverage = it.optDouble("vote_average", 0.0)
+                val voteCount = it.optInt("vote_count", 0)
+                val tmdbId = it.optInt("tmdbId", it.optInt("id", 0))
+                val key = t.lowercase()
+                if (key in seen) continue
+                seen.add(key)
+                out.add(
+                    Charts.ChartEntry(
+                        title = t,
+                        originalTitle = orig,
+                        year = year,
+                        popularity = popularity,
+                        voteAverage = voteAverage,
+                        voteCount = voteCount,
+                        tmdbId = tmdbId
+                    )
+                )
             }
-            out.toList()
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Films ou séries récents et populaires (worker /discover, TMDB), triés
+     * par popularité : sorties des 24 derniers mois, note et votes minimum.
+     */
+    fun fetchDiscover(
+        client: OkHttpClient,
+        kind: String,
+        pages: Int = 3,
+        year: Int = 0
+    ): List<Charts.ChartEntry> {
+        val type = if (kind == com.novatv.player.model.VodItem.KIND_SERIES) "tv" else "movie"
+        val yearParam = if (type == "movie" && year > 0) "&year=$year" else ""
+        val url = "$WORKER_BASE/discover?type=$type&pages=$pages$yearParam"
+        val body = runCatching { get(quick(client), url) }.getOrNull() ?: return emptyList()
+        return runCatching {
+            val o = org.json.JSONObject(body)
+            val arr = o.optJSONArray("results") ?: return emptyList()
+            val out = ArrayList<Charts.ChartEntry>()
+            val seen = HashSet<String>()
+            for (i in 0 until arr.length()) {
+                val it = arr.getJSONObject(i)
+                val t = it.optString("title", "").trim()
+                if (t.isBlank()) continue
+                val orig = it.optString("originalTitle", "").trim()
+                val key = t.lowercase()
+                if (!seen.add(key)) continue
+                val year = it.optString("releaseDate", "").take(4).toIntOrNull() ?: 0
+                out.add(
+                    Charts.ChartEntry(
+                        title = t,
+                        originalTitle = orig,
+                        year = year,
+                        popularity = it.optDouble("popularity", 0.0),
+                        voteAverage = it.optDouble("voteAverage", 0.0),
+                        voteCount = it.optInt("voteCount", 0),
+                        tmdbId = it.optInt("tmdbId", 0)
+                    )
+                )
+            }
+            out
         }.getOrDefault(emptyList())
     }
 

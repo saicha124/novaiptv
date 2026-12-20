@@ -78,7 +78,14 @@ object RemoteServer {
         socket.reuseAddress = true
         socket.bind(InetSocketAddress(address, PORT))
         server = socket
-        url = "http://${address?.hostAddress ?: "127.0.0.1"}:$PORT/?k=$code"
+        val host = address?.hostAddress
+            ?: NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull()?.hostAddress
+            ?: "127.0.0.1"
+        url = "http://$host:$PORT/?k=$code"
         pool.execute { acceptLoop(socket) }
         return url
     }
@@ -93,13 +100,16 @@ object RemoteServer {
         blockedUntil = 0L
     }
 
-    /** Adresse IPv4 locale, pour éviter d'écouter sur toutes les interfaces. */
+    /** Adresse IPv4 locale, pour éviter d'écouter sur toutes les interfaces.
+     *  Repli sur toute adresse IPv4 non boucle si aucune adresse site-local
+     *  (192.168.x.x, 10.x.x.x, 172.16-31.x.x) n'est trouvée. */
     fun lanAddress(): Inet4Address? = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList()
+        val candidates = NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }
             .flatMap { it.inetAddresses.toList() }
             .filterIsInstance<Inet4Address>()
-            .firstOrNull { it.isSiteLocalAddress }
+        candidates.firstOrNull { it.isSiteLocalAddress }
+            ?: candidates.firstOrNull()
     }.getOrNull()
 
     private fun acceptLoop(socket: ServerSocket) {

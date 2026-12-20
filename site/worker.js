@@ -61,8 +61,16 @@ async function handleDiscover(url, env) {
     Math.max(parseInt(url.searchParams.get("pages") || "5", 10) || 5, 1),
     10
   );
-  const start = monthsAgoDate(24);
-  const end = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const yearParam = parseInt(url.searchParams.get("year") || "", 10) || 0;
+  // Année demandée (films de l'année en cours) : du 1er janvier à aujourd'hui.
+  const start = yearParam >= 2000 ? `${yearParam}-01-01` : monthsAgoDate(24);
+  const end = yearParam >= 2000
+    ? (yearParam === now.getFullYear() ? today : `${yearParam}-12-31`)
+    : today;
+  const minVotes = yearParam >= 2000 ? 10 : 100;
+  const minAverage = yearParam >= 2000 ? 5.5 : 6;
   const endpoint = type === "tv" ? "tv" : "movie";
   const dateParamGte = type === "tv" ? "first_air_date.gte" : "primary_release_date.gte";
   const dateParamLte = type === "tv" ? "first_air_date.lte" : "primary_release_date.lte";
@@ -71,7 +79,7 @@ async function handleDiscover(url, env) {
   for (let p = 1; p <= pages; p++) {
     let tmdbUrl = `https://api.themoviedb.org/3/discover/${endpoint}?api_key=${encodeURIComponent(
       key
-    )}&language=fr-FR&include_adult=false&include_video=false&sort_by=popularity.desc&vote_average.gte=6&vote_count.gte=100&${dateParamGte}=${start}&${dateParamLte}=${end}&page=${p}`;
+    )}&language=fr-FR&include_adult=false&include_video=false&sort_by=popularity.desc&vote_average.gte=${minAverage}&vote_count.gte=${minVotes}&${dateParamGte}=${start}&${dateParamLte}=${end}&page=${p}`;
     if (type === "movie") tmdbUrl += `&with_release_type=2|3`;
     let res;
     try {
@@ -131,15 +139,30 @@ async function handleTrending(url, env) {
   const results = Array.isArray(data.results) ? data.results : [];
   const out = [];
   const seen = new Set();
-  for (const r of results) {
+  // Tri par popularité TMDB décroissante (le classement /trending est déjà
+  // ordonné, mais on re-trie pour être sûr et on déduplique par id TMDB).
+  const sorted = results.slice().sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+  for (const r of sorted) {
     const title = (type === "tv" ? r.name : r.title) || "";
     const original = (type === "tv" ? r.original_name : r.original_title) || "";
     const dateStr = (type === "tv" ? r.first_air_date : r.release_date) || "";
     const year = parseInt(dateStr.slice(0, 4), 10) || 0;
-    if (title && !seen.has(title.toLowerCase())) {
-      seen.add(title.toLowerCase());
-      out.push({ title: title.trim(), original_title: original.trim(), year });
-    }
+    const tmdbId = r.id || 0;
+    if (!title) continue;
+    if (tmdbId && seen.has("id:" + tmdbId)) continue;
+    if (seen.has(title.toLowerCase())) continue;
+    if (tmdbId) seen.add("id:" + tmdbId);
+    seen.add(title.toLowerCase());
+    out.push({
+      tmdbId,
+      title: title.trim(),
+      original_title: original.trim(),
+      year,
+      popularity: typeof r.popularity === "number" ? r.popularity : 0,
+      vote_average: typeof r.vote_average === "number" ? r.vote_average : 0,
+      vote_count: typeof r.vote_count === "number" ? r.vote_count : 0,
+      release_date: String(dateStr).trim(),
+    });
     if (out.length >= 40) break;
   }
   return json({ results: out });

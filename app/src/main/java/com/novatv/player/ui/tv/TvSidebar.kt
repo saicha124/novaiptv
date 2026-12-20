@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,8 +36,9 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Settings
@@ -57,8 +60,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.booleanResource
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import com.novatv.player.R
+import com.novatv.player.util.Screen
 import com.novatv.player.model.VodItem
+import com.novatv.player.ui.DiscoveryActivity
 import com.novatv.player.ui.GuideActivity
+import com.novatv.player.ui.ReplayActivity
 import com.novatv.player.ui.MainActivity
 import com.novatv.player.ui.MultiScreenActivity
 import com.novatv.player.ui.PlaylistsActivity
@@ -70,27 +86,24 @@ import com.novatv.player.ui.VodActivity
 
 data class SidebarItem(val label: String, val icon: ImageVector, val key: String)
 
-val SIDEBAR_ITEMS = listOf(
+val SIDEBAR_PRIMARY_ITEMS = listOf(
     SidebarItem("Accueil", Icons.Default.Home, "home"),
     SidebarItem("TV", Icons.Default.Tv, "tv"),
+    SidebarItem("Guide", Icons.Default.DateRange, "guide"),
     SidebarItem("Films", Icons.Default.Movie, "movies"),
     SidebarItem("Séries", Icons.Default.LocalMovies, "series"),
-    SidebarItem("Favoris", Icons.Default.Star, "favorites"),
     SidebarItem("Ma liste", Icons.Default.BookmarkBorder, "mylist"),
-    SidebarItem("Bouquet", Icons.Default.ViewList, "bouquet"),
-    SidebarItem("Mosaïque", Icons.Default.Dashboard, "mosaic"),
-    SidebarItem("Soirée TV", Icons.Default.Nightlife, "evening"),
-    SidebarItem("Maintenant", Icons.Default.AccessTime, "now"),
-    SidebarItem("Guide", Icons.Default.DateRange, "guide"),
-    SidebarItem("Historique", Icons.Default.History, "history"),
+    SidebarItem("Replay", Icons.Default.History, "replay"),
+    SidebarItem("Multi", Icons.Default.Dashboard, "mosaic"),
+    SidebarItem("Enreg.", Icons.Default.FiberManualRecord, "recordings"),
+    SidebarItem("Téléch.", Icons.Default.Download, "downloads"),
+    SidebarItem("Sources", Icons.AutoMirrored.Filled.PlaylistAdd, "sources")
+)
+
+val SIDEBAR_SECONDARY_ITEMS = listOf(
     SidebarItem("Recherche", Icons.Default.Search, "search"),
-    SidebarItem("Comptes", Icons.Default.AccountCircle, "accounts"),
-    SidebarItem("Sources IPTV", Icons.Default.PlaylistAdd, "sources"),
-    SidebarItem("Téléchargements", Icons.Default.Download, "downloads"),
-    SidebarItem("Enregistrements", Icons.Default.FiberManualRecord, "recordings"),
-    SidebarItem("Paramètres", Icons.Default.Settings, "settings"),
-    SidebarItem("Aide", Icons.Default.HelpOutline, "help"),
-    SidebarItem("Ambiance", Icons.Default.Spa, "ambiance")
+    SidebarItem("Découvertes", Icons.Default.Explore, "discover"),
+    SidebarItem("Réglages", Icons.Default.Settings, "settings")
 )
 
 /**
@@ -121,6 +134,8 @@ fun openSidebarDestination(activity: Activity, key: String): Boolean {
             .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
             .putExtra(VodActivity.EXTRA_CATEGORY, VodActivity.CATEGORY_DOWNLOADS)
         "mosaic" -> Intent(activity, MultiScreenActivity::class.java)
+        "replay" -> Intent(activity, ReplayActivity::class.java)
+        "discover" -> Intent(activity, DiscoveryActivity::class.java)
         "guide" -> Intent(activity, GuideActivity::class.java)
         "search" -> Intent(activity, SearchActivity::class.java)
         "accounts" -> Intent(activity, ProfileActivity::class.java)
@@ -139,39 +154,120 @@ fun SidebarColumn(
     onFocusAreaChange: (String) -> Unit,
     onHomeClick: () -> Unit,
     onNavigate: (String) -> Unit = {},
-    onBouquetClick: () -> Unit = {}
+    onBouquetClick: () -> Unit = {},
+    /** Entrée surlignée (« tv » sur l'écran TV, « home » sur l'accueil). */
+    selectedKey: String = "tv",
+    /** Texte du logo en haut du menu. */
+    brand: String = "tv",
+    /** true : chaque entrée appelle onNavigate (accueil) au lieu de changer de zone (TV). */
+    navigateAll: Boolean = false
 ) {
-    val compact = width.value <= 70f
+    // Même rail que l'écran TV XML (activity_main) : mêmes dimensions, mêmes
+    // couleurs, mêmes icônes et même logo NovaTV.
+    val compact = width.value <= 80f
+    val vertical = booleanResource(R.bool.rail_vertical)
+    // Logo et nom NovaTV : toujours affichés quand le rail est déployé
+    // (accueil compris, TV ou téléphone), comme sur l'image de référence.
+    val showBrand = !compact
+    val railPadH = dimensionResource(R.dimen.rail_pad_h)
+    val railPadTop = dimensionResource(R.dimen.rail_pad_top)
+    val railPadBottom = dimensionResource(R.dimen.rail_pad_bottom)
+    val brandSize = dimensionResource(R.dimen.rail_brand)
+    val brandPad = dimensionResource(R.dimen.rail_brand_pad)
+    val dividerTop = dimensionResource(R.dimen.rail_divider_top)
+    val dividerBottom = dimensionResource(R.dimen.rail_divider_bottom)
+    val accent = colorResource(R.color.accent)
+    val accent2 = colorResource(R.color.accent2)
     Column(
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
-            .background(TvColors.SidebarBg)
-            .padding(vertical = 12.dp)
+            .background(
+                Brush.verticalGradient(listOf(Color(0xFF161823), Color(0xFF0A0A0F)))
+            )
+            .padding(top = railPadTop, bottom = railPadBottom)
             .verticalScroll(rememberScrollState())
     ) {
-        Text(
-            text = "tv",
-            color = TvColors.Accent,
-            fontSize = if (width.value > 100f) 28.sp else 20.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-1).sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-        )
-        SIDEBAR_ITEMS.forEach { item ->
+        if (showBrand) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(brandSize)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(Brush.linearGradient(listOf(accent, accent2)))
+                        .padding(brandPad),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_launcher),
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.app_name),
+                    color = colorResource(R.color.text),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.78.sp,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 18.dp)
+                )
+            }
+        }
+        SIDEBAR_PRIMARY_ITEMS.forEach { item ->
             SidebarItemRow(
                 item = item,
                 compact = compact,
-                selected = item.key == "tv",
+                vertical = vertical,
+                selected = item.key == selectedKey,
                 onFocus = { onFocusAreaChange("CATEGORIES") },
                 onClick = {
-                    when (item.key) {
+                    if (navigateAll) {
+                        if (item.key == "home") onHomeClick() else onNavigate(item.key)
+                    } else when (item.key) {
                         "home" -> onHomeClick()
                         "movies" -> onNavigate("movies")
                         "series" -> onNavigate("series")
                         "downloads" -> onNavigate("downloads")
                         "settings" -> onNavigate("settings")
-                        "bouquet" -> onBouquetClick()
+                        "replay" -> onNavigate("replay")
+                        "mosaic" -> onNavigate("mosaic")
+                        "recordings" -> onNavigate("recordings")
+                        "sources" -> onNavigate("sources")
+                        "guide" -> onNavigate("guide")
+                        "mylist" -> onNavigate("mylist")
+                        else -> onFocusAreaChange("GROUPS")
+                    }
+                }
+            )
+        }
+        if (!compact) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = railPadH, vertical = 0.dp)
+                    .padding(top = dividerTop, bottom = dividerBottom)
+                    .height(1.dp)
+                    .background(colorResource(R.color.stroke))
+            )
+        }
+        SIDEBAR_SECONDARY_ITEMS.forEach { item ->
+            SidebarItemRow(
+                item = item,
+                compact = compact,
+                vertical = vertical,
+                selected = item.key == selectedKey,
+                onFocus = { onFocusAreaChange("CATEGORIES") },
+                onClick = {
+                    if (navigateAll) {
+                        if (item.key == "home") onHomeClick() else onNavigate(item.key)
+                    } else when (item.key) {
+                        "search" -> onNavigate("search")
+                        "discover" -> onNavigate("discover")
+                        "settings" -> onNavigate("settings")
                         else -> onFocusAreaChange("GROUPS")
                     }
                 }
@@ -184,60 +280,94 @@ fun SidebarColumn(
 fun SidebarItemRow(
     item: SidebarItem,
     compact: Boolean,
+    vertical: Boolean = false,
     selected: Boolean,
     onFocus: () -> Unit,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1.0f,
-        animationSpec = tween(160),
-        label = "scale"
-    )
-    val bg = when {
-        focused && selected -> TvColors.Accent.copy(alpha = 0.40f)
-        focused -> Color.White.copy(alpha = 0.22f)
-        selected -> TvColors.Accent.copy(alpha = 0.18f)
+    val accent = colorResource(R.color.accent)
+    val accent2 = colorResource(R.color.accent2)
+    val accentSoft = colorResource(R.color.accentSoft)
+    val textDim = colorResource(R.color.textDim)
+    val textColor = if (focused || selected) Color.White else textDim
+    val shape = RoundedCornerShape(15.dp)
+    val bgBrush = if (focused) Brush.linearGradient(listOf(accent, accent2)) else null
+    val bgColor = when {
+        selected -> accentSoft
         else -> Color.Transparent
     }
-    val border = when {
-        focused -> 2.dp
-        selected -> 1.dp
-        else -> 0.dp
-    }
-    val borderColor = when {
-        focused -> TvColors.Accent
-        selected -> TvColors.Accent.copy(alpha = 0.5f)
-        else -> Color.Transparent
-    }
+    val itemHeight = dimensionResource(R.dimen.rail_item_height)
+    val itemGap = dimensionResource(R.dimen.rail_item_gap)
+    val iconSize = dimensionResource(R.dimen.rail_icon)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-            .scale(scale)
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(border, borderColor, RoundedCornerShape(8.dp))
+            .padding(horizontal = dimensionResource(R.dimen.rail_pad_h))
+            .padding(top = itemGap)
+            .height(itemHeight)
+            .then(
+                if (bgBrush != null) Modifier.background(bgBrush, shape)
+                else Modifier.background(bgColor, shape)
+            )
             .clickable { onClick() }
             .focusable()
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
-            .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = 10.dp)
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() },
+        contentAlignment = if (vertical) Alignment.Center else Alignment.CenterStart
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = item.icon,
-                contentDescription = item.label,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
+        if (selected && !focused) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .height((itemHeight.value * 0.45f).coerceAtLeast(12f).dp)
+                    .background(accent, RoundedCornerShape(3.dp))
             )
-            if (!compact) {
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = item.label,
-                    color = if (focused || selected) Color.White else Color.White.copy(alpha = 0.72f),
-                    fontSize = 13.sp,
-                    fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1
+        }
+        if (vertical) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = item.label,
+                    tint = textColor,
+                    modifier = Modifier.size(iconSize)
                 )
+                if (!compact) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = item.label,
+                        color = textColor,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.2.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(
+                    start = if (compact) 0.dp else dimensionResource(R.dimen.rail_pad_h),
+                    end = 4.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = item.label,
+                    tint = textColor,
+                    modifier = Modifier.size(iconSize)
+                )
+                if (!compact) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = item.label,
+                        color = textColor,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.11.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

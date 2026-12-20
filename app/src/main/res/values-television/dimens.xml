@@ -2,6 +2,7 @@
 <!-- Dimensions Android TV : identiques à la présentation d'origine (960 x 540 dp). -->
 <resources>
     <dimen name="rail_width">118dp</dimen>
+    <bool name="rail_vertical">true</bool>
     <dimen name="rail_pad_h">12dp</dimen>
     <dimen name="rail_pad_top">22dp</dimen>
     <dimen name="rail_pad_bottom">14dp</dimen>
