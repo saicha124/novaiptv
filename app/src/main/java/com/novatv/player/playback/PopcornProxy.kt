@@ -51,11 +51,13 @@ object PopcornProxy {
     /** Tampon de lecture réseau (256 Ko). */
     private const val READ_BUFFER = 256 * 1024
     /** Débit minimal de référence si la vidéo n'a pas encore de bitrate (Mbit/s). */
-    private const val REQUIRED_MBPS = 3.0
-    /** Secondes consécutives sous le seuil critique avant réouverture. */
-    private const val RESET_TICKS = 10
-    /** Délai minimal entre deux réouvertures de connexion. */
-    private const val RESET_COOLDOWN_MS = 60_000L
+    private const val REQUIRED_MBPS = 3.5
+    /** Secondes consécutives sous 85 % du débit requis avant Smart Burst Reset (vionix_native). */
+    private const val RESET_TICKS = 2
+    /** Cooldown après 2 resets sans gain (vionix_native : 25 s, relais par Parallel Boost). */
+    private const val RESET_COOLDOWN_MS = 25_000L
+    /** Watchdog VOD (vionix_native) : coupe une socket figée après 6,5 s sans octet. */
+    private const val VOD_WATCHDOG_SILENCE_MS = 6_500L
     /** Distance au-delà de laquelle un seek repositionne le téléchargement amont. */
     private const val SEEK_REPOSITION_THRESHOLD = 4L * 1024L * 1024L
     /** Une sonde de fin de fichier ne doit pas toucher la position de lecture. */
@@ -71,7 +73,7 @@ object PopcornProxy {
     /** Attente maximale dans streamFromCache avant de fermer la socket locale (ms). */
     private const val STREAM_WAIT_TIMEOUT_MS = 45_000L
     /** Délai de lecture amont : détecte un serveur muet sans couper un flux lent. */
-    private const val UPSTREAM_READ_TIMEOUT_S = 25L
+    private const val UPSTREAM_READ_TIMEOUT_S = 15L
 
     /** Une session de lecture : adresse locale, taille du fichier si connue. */
     data class Session(val sourceUrl: String, val localUrl: String, val totalBytes: Long)
@@ -599,10 +601,32 @@ object PopcornProxy {
                 .build()
             var speedCheckAt = System.currentTimeMillis()
             var checkStart = offset
-            var connStartBytes = offset
+            val connStartBytes = offset
+            var lastVodByteAt = speedCheckAt
+            var intentionalReset = false
             var lowTicks = 0
+            var activeCall: okhttp3.Call? = null
             runCatching {
-                http.newCall(request).execute().use { response ->
+                val call = http.newCall(request)
+                activeCall = call
+                val watchdog = (scope ?: return).launch {
+                    while (!stopped && downloadGen.get() == myGen) {
+                        delay(500L)
+                        if (bufferFullPaused) {
+                            lastVodByteAt = System.currentTimeMillis()
+                            continue
+                        }
+                        val silence = System.currentTimeMillis() - lastVodByteAt
+                        if (silence >= VOD_WATCHDOG_SILENCE_MS) {
+                            Log.w(TAG, "[VOD_WATCHDOG] Silence ${silence}ms -> reconnexion 0ms à $downOffset")
+                            intentionalReset = true
+                            runCatching { call.cancel() }
+                            break
+                        }
+                    }
+                }
+                try {
+                    call.execute().use { response ->
                     if (stopped || downloadGen.get() != myGen) return@use
                     lastHttpStatus = response.code
                     val contentType = response.body?.contentType()?.toString().orEmpty()
@@ -658,10 +682,27 @@ object PopcornProxy {
                         val curAnchor = maxOf(viewerOffset, 0L)
                         if (offset - curAnchor >= maxAhead) {
                             bufferFullPaused = true
-                            delay(250L)
+                            lastVodByteAt = System.currentTimeMillis()
+                            delay(200L)
                             continue
                         }
                         bufferFullPaused = false
+                        // Saut de bloc complet déjà téléchargé par le worker parallèle (vionix_native).
+                        if (rangeSupported && (offset % BLOCK) == 0L && blockCache.isBlockComplete(offset / BLOCK)) {
+                            var skipIdx = offset / BLOCK
+                            while (blockCache.isBlockComplete(skipIdx) && (totalBytes <= 0L || skipIdx * BLOCK < totalBytes)) {
+                                skipIdx++
+                            }
+                            val nextOffset = if (totalBytes > 0L) minOf(skipIdx * BLOCK, totalBytes) else skipIdx * BLOCK
+                            if (nextOffset > offset) {
+                                Log.i(TAG, "[VOD_BOOST] Saut blocs complets $offset -> $nextOffset")
+                                offset = nextOffset
+                                downOffset = offset
+                                intentionalReset = true
+                                runCatching { call.cancel() }
+                                break
+                            }
+                        }
                         val read = stream.read(chunk)
                         if (read <= 0) {
                             if (totalBytes > 0L && offset < totalBytes) {
@@ -673,50 +714,70 @@ object PopcornProxy {
                         blockCache.writeBytes(offset, chunk, 0, read)
                         offset += read
                         downOffset = offset
-                        lastUpstreamAt = System.currentTimeMillis()
-                        buffer.recordBytesDownloaded(read.toLong())
-                        val now = System.currentTimeMillis()
-                        if (now - speedCheckAt >= 1000L) {
-                            val secs = (now - speedCheckAt) / 1000.0
+                        val nowByte = System.currentTimeMillis()
+                        lastUpstreamAt = nowByte
+                        lastVodByteAt = nowByte
+                        buffer.recordBytesDownloaded(read.toLong(), nowByte)
+                        if (nowByte - speedCheckAt >= 1000L) {
+                            val secs = (nowByte - speedCheckAt) / 1000.0
                             val mbps = (offset - checkStart) * 8.0 / secs / 1_000_000.0
-                            speedCheckAt = now
+                            speedCheckAt = nowByte
                             checkStart = offset
-                            if (resetCheckPending && now - lastResetAt >= 10_000L) {
+                            if (resetCheckPending && nowByte - lastResetAt >= 2_000L) {
                                 resetCheckPending = false
-                                if (buffer.downloadMbps() < preResetMbps * 1.20) {
-                                    uselessResets++
-                                    Log.i(TAG, "burst reset inutile ($uselessResets/2)")
-                                } else {
+                                if (mbps >= preResetMbps * 1.25 || mbps >= 8.0) {
                                     uselessResets = 0
+                                } else {
+                                    uselessResets++
+                                    Log.i(TAG, "[VOD_BURST_RESET] inutile ($uselessResets/2)")
                                 }
                             }
-                            if (shouldBurstReset(mbps, offset - connStartBytes, now)) {
+                            if (shouldBurstReset(mbps, offset - connStartBytes, nowByte)) {
                                 lowTicks++
+                                // Active le 2e worker parallèle dès 1s de déficit confirmé.
+                                maybeStartBoost(url, myGen)
                                 if (lowTicks >= RESET_TICKS) {
                                     lowTicks = 0
-                                    lastResetAt = now
-                                    preResetMbps = buffer.downloadMbps()
+                                    lastResetAt = nowByte
+                                    preResetMbps = mbps
                                     resetCheckPending = true
-                                    throw IOException("burst reset")
+                                    intentionalReset = true
+                                    Log.i(TAG, "[VOD_BURST_RESET] Débit bridé (${"%.2f".format(mbps)} Mbit/s) -> reconnexion 0ms")
+                                    runCatching { call.cancel() }
+                                    break
                                 }
                             } else {
                                 lowTicks = 0
                             }
-                            maybeStartBoost(url, myGen)
                         }
                     }
+                    }
+                } finally {
+                    watchdog.cancel()
+                    activeCall = null
                 }
             }.onFailure { error ->
                 if (stopped || downloadGen.get() != myGen) return
                 headersReady = true
+                if (intentionalReset) {
+                    // Reconnexion fantôme 0 ms (vionix_native) : pas de pénalité ni de délai.
+                    failures = 0
+                    intentionalReset = false
+                    return@onFailure
+                }
                 failures++
                 downloadFailures++
                 lastUpstreamError = error.message ?: error.javaClass.simpleName
                 Log.w(TAG, "téléchargement: $lastUpstreamError (essai $failures)")
-                val waitMs = if (error.message == "burst reset") 150L
-                else (500L * (1L shl failures.coerceAtMost(4)) + (50L..350L).random())
-                    .coerceAtMost(12_000L)
-                delay(waitMs)
+                val waitMs = if (failures <= 1) 0L
+                else (400L * (1L shl (failures - 1).coerceAtMost(4)) + (50L..250L).random())
+                    .coerceAtMost(8_000L)
+                if (waitMs > 0L) delay(waitMs)
+            }
+            if (intentionalReset && !stopped && downloadGen.get() == myGen) {
+                intentionalReset = false
+                failures = 0
+                activeCall?.cancel()
             }
         }
     }
@@ -742,17 +803,20 @@ object PopcornProxy {
     }
 
     /**
-     * Réouverture prudente uniquement en cas d'effondrement sévère persistant :
-     * évite de casser le slow-start TCP et de déclencher les limites IPTV.
+     * Smart Burst Reset V4 (vionix_native) : si un serveur Nginx `limit_rate_after`
+     * bride la socket après 4 Mo à moins de 85 % du débit requis, on rouvre à
+     * l'offset exact (0 ms) pour récupérer un nouveau burst. Après 2 resets sans
+     * gain, cooldown de 25 s et relais par Parallel Boost.
      */
     private fun shouldBurstReset(mbps: Double, connectionBytes: Long, now: Long): Boolean {
-        if (!rangeSupported || parallelBoostDisabled) return false
-        if (uselessResets >= 2) return false
-        if (connectionBytes < 8L * 1024L * 1024L) return false
-        if (now - lastResetAt < RESET_COOLDOWN_MS) return false
-        if (cachedAheadSeconds() >= 20) return false
+        if (!rangeSupported) return false
+        if (connectionBytes < 4L * 1024L * 1024L) return false
+        if (now - lastResetAt < 4_000L) return false
+        if (uselessResets >= 2 && now < lastResetAt + RESET_COOLDOWN_MS) return false
+        val cushionBytes = (downOffset - viewerOffset).coerceAtLeast(0L)
+        if (cushionBytes < 2L * 1024L * 1024L) return false
         val required = maxOf(REQUIRED_MBPS, buffer.videoMbps())
-        return mbps < required * 0.40
+        return mbps < required * 0.85
     }
 
     /**

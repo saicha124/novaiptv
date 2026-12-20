@@ -73,6 +73,10 @@ class HomeActivity : ComponentActivity() {
                         onMix = { vm.mix() },
                         onRailHidden = { id, hidden -> vm.setRailHidden(id, hidden) },
                         onBack = { showExit.value = true },
+                        onRetry = { vm.load() },
+                        onAddSource = {
+                            activity.startActivity(Intent(activity, SettingsActivity::class.java))
+                        },
                         rotatingMovies = state.rotatingMovies,
                         rotatingSeries = state.rotatingSeries,
                         selectedRandomMovieGenreKey = selectedMovieGenre.key,

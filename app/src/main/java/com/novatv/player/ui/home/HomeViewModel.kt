@@ -141,7 +141,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // sous-ensemble déjà préparé), pour garder de la variété à chaque
         // « Mélanger ».
         val base = if (pool.isNotEmpty()) pool
-        else frenchPrefer(keywordFilter(repo.cachedVod(VodItem.KIND_MOVIE), genre))
+        else {
+            val cached = repo.cachedVod(VodItem.KIND_MOVIE)
+            val fallback = if (cached.isNotEmpty()) cached else _preparedFlow.value?.allFilms.orEmpty()
+            frenchPrefer(keywordFilter(fallback, genre))
+        }
         val items = mixByCategory(base, seed xor tick, 20)
         _state.update { it.copy(rotatingMovies = items, movieRotation = it.movieRotation + 1) }
         TimingLog.log(
@@ -156,7 +160,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val pool = _randomSeriesPool.value
         val tick = System.currentTimeMillis() / (15 * 60 * 1000L)
         val base = if (pool.isNotEmpty()) pool
-        else frenchPrefer(keywordFilter(repo.cachedVod(VodItem.KIND_SERIES), genre))
+        else {
+            val cached = repo.cachedVod(VodItem.KIND_SERIES)
+            val fallback = if (cached.isNotEmpty()) cached else _preparedFlow.value?.series.orEmpty()
+            frenchPrefer(keywordFilter(fallback, genre))
+        }
         val deduped = dedupByTitle(base).take(80)
         val items = if (deduped.isEmpty()) emptyList()
         else deduped.shuffled(java.util.Random((seed xor tick) xor 0x5DEECE66DL)).take(20)
@@ -184,25 +192,44 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val tAll = System.currentTimeMillis()
-            val hidden = withContext(Dispatchers.IO) { repo.store.homeHiddenRails.toSet() }
-            // Les chaînes et le catalogue appartiennent à l'IPTV active : on les
-            // lit depuis le cache avant d'afficher quoi que ce soit, et on
-            // rafraîchit si la source n'est pas encore chargée (premier lancement
-            // après le choix du profil).
-            withContext(Dispatchers.IO) {
-                // L'accueil ne charge que la sélection légère de chaînes (françaises
-                // en direct + sport), pas la liste complète de la playlist.
-                if (repo.homeChannels().isEmpty() && repo.store.hasSource) {
-                    runCatching { repo.refresh(includeEpg = true) { } }
+            val (hidden, hasSource) = withContext(Dispatchers.IO) {
+                repo.store.homeHiddenRails.toSet() to repo.store.hasSource
+            }
+            // Publication immédiate : l'écran affiche tout de suite un état de
+            // chargement clair (ou l'invite d'ajout si aucune IPTV n'est configurée).
+            _state.value = HomeUiState(
+                loading = hasSource,
+                hasSource = hasSource,
+                statusMessage = if (hasSource) "Chargement des chaînes…" else "",
+                hidden = hidden
+            )
+            if (!hasSource) return@launch
+
+            var syncError = ""
+            // Les chaînes et le catalogue appartiennent à l'IPTV active : si le
+            // cache est vide, on synchronise uniquement les chaînes (sans bloquer
+            // sur l'EPG) pour que l'accueil s'affiche vite même sur 7 000+ chaînes.
+            val cachedChannels = withContext(Dispatchers.IO) { repo.homeChannels() }
+            if (cachedChannels.isEmpty()) {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        repo.refresh(includeEpg = false) { msg ->
+                            _state.update { it.copy(statusMessage = msg) }
+                        }
+                    }
+                }
+                res.exceptionOrNull()?.let { err ->
+                    syncError = err.message ?: "Impossible de joindre le portail IPTV."
+                } ?: res.getOrNull()?.exceptionOrNull()?.let { err ->
+                    syncError = err.message ?: "Impossible de joindre le portail IPTV."
+                }
+                if (syncError.isNotBlank()) {
+                    TimingLog.log("accueil: erreur sync · $syncError")
                 }
             }
             val tDirect = System.currentTimeMillis()
-            _state.value = HomeUiState(loading = true, hidden = hidden)
 
-            // 1. Direct : chaînes et reprises, sans lire le catalogue. L'accueil
-            //    n'a besoin que des chaînes françaises en direct et des chaînes
-            //    sport : on ne conserve que celles-là, au lieu des 7068 chaînes
-            //    de la playlist.
+            // 1. Direct : chaînes et reprises, sans lire le catalogue.
             val liveInput = withContext(Dispatchers.IO) {
                 HomeInputs(
                     channels = repo.homeChannels(),
@@ -215,7 +242,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 HomeRailBuilder.liveRails(liveInput)
             }
             liveCache = liveRails
-            _state.value = HomeUiState(loading = true, extendedReady = false, hidden = hidden, rails = liveRails)
+            _state.value = HomeUiState(
+                loading = true,
+                extendedReady = false,
+                hasSource = true,
+                statusMessage = "Chargement du catalogue films & séries…",
+                errorMessage = if (liveRails.isEmpty()) syncError else "",
+                hidden = hidden,
+                rails = liveRails
+            )
             TimingLog.log(
                 "accueil: direct en ${System.currentTimeMillis() - tDirect} ms · " +
                     "${liveInput.channels.size} chaînes · ${liveRails.size} rangées"
@@ -223,26 +258,37 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
             // Chargement échelonné : les rangées VOD n'arrivent qu'après un
             // court délai, pour que le direct s'affiche tout de suite.
-            delay(350)
+            delay(200)
 
-            // 2. Catalogue : mémoire quand il est déjà chargé, sinon disque.
+            // 2. Catalogue : mémoire quand il est déjà chargé, sinon aperçu rapide.
             val tCatalog = System.currentTimeMillis()
-            val catalog = withContext(Dispatchers.IO) { readCatalog() }
+            val catalog = withContext(Dispatchers.IO) {
+                runCatching { readCatalog() }.getOrElse { err ->
+                    if (syncError.isBlank()) {
+                        syncError = err.message ?: "Erreur lors du chargement du catalogue."
+                    }
+                    Catalog(emptyList(), emptyList(), fromMemory = false)
+                }
+            }
             TimingLog.log(
                 "accueil: catalogue en ${System.currentTimeMillis() - tCatalog} ms · " +
                     "${catalog.movies.size} films · ${catalog.series.size} séries · " +
-                    if (catalog.fromMemory) "depuis la mémoire" else "lu sur le disque"
+                    if (catalog.fromMemory) "depuis la mémoire" else "aperçu / disque"
             )
 
             val tIndex = System.currentTimeMillis()
             val prepared = withContext(Dispatchers.Default) { buildPrepared(liveInput, catalog) }
             preparedCache = prepared
             _preparedFlow.value = prepared
-            // Le pool est toujours chargé, y compris pour « Toutes » : on
-            // récupère alors tout le catalogue du portail pour avoir de la
-            // variété à chaque « Mélanger ».
-            loadRandomMovieCategory(selectedRandomMovieGenre.value)
-            loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
+            // On ne lance un appel de catégorie que si l'utilisateur a choisi
+            // un genre précis ou si un cache existe déjà : sur Stalker (78k films),
+            // ne jamais télécharger tout le catalogue au démarrage.
+            if (selectedRandomMovieGenre.value.key != "all") {
+                loadRandomMovieCategory(selectedRandomMovieGenre.value)
+            }
+            if (selectedRandomSeriesGenre.value.key != "all") {
+                loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
+            }
             TimingLog.log(
                 "accueil: index en ${System.currentTimeMillis() - tIndex} ms · " +
                     "${prepared.films.size} films · ${prepared.series.size} séries"
@@ -258,7 +304,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val ordered = orderRails(liveRails + core.rails)
             _state.value = HomeUiState(
                 loading = false,
-                extendedReady = true,
+                extendedReady = prepared.films.isNotEmpty() || prepared.series.isNotEmpty(),
+                hasSource = true,
+                statusMessage = "",
+                errorMessage = if (ordered.isEmpty()) syncError else "",
                 featured = core.featured,
                 rails = ordered,
                 hidden = hidden
@@ -281,25 +330,28 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
             // 2b. Classement de popularité (TMDB) et description du bandeau :
             //     publiés dès qu'ils arrivent, sans bloquer l'écran.
-            launch { updatePopularity(prepared, hidden) }
-            launch { loadFeaturedPlot(liveInput, prepared) }
+            if (prepared.films.isNotEmpty() || prepared.series.isNotEmpty()) {
+                launch { updatePopularity(prepared, hidden) }
+                launch { loadFeaturedPlot(liveInput, prepared) }
+            }
 
             // 3. Genres : derniers, sur le même index (aucune lecture disque).
             val tGenres = System.currentTimeMillis()
             val genres = withContext(Dispatchers.Default) {
                 HomeRailBuilder.genres(prepared, currentSeed())
             }
-            _state.value = _state.value.copy(
-                rails = orderRails((_state.value.rails + genres).distinctBy { it.id })
-            )
+            if (genres.isNotEmpty()) {
+                _state.value = _state.value.copy(
+                    rails = orderRails((_state.value.rails + genres).distinctBy { it.id })
+                )
+            }
             TimingLog.log(
                 "accueil: genres en ${System.currentTimeMillis() - tGenres} ms · ${genres.size} rangées"
             )
             TimingLog.log("accueil: total en ${System.currentTimeMillis() - tAll} ms")
 
             // Si le catalogue en cache ne suffit pas (aucun film ou aucune rangée
-            // de genre), on charge le catalogue complet du portail en arrière-plan
-            // puis on republie l'accueil. Cela ramène les films des catégories.
+            // de genre), on complète par catégorie en arrière-plan (borné).
             val hasAllGenreRails = HomeRailBuilder.GENRES.all { g ->
                 _state.value.rails.any { it.id == g.id }
             }
@@ -316,26 +368,27 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         hidden: Set<String>
     ) {
         // Chargement ciblé : une catégorie du portail par genre, pour remplir
-        // les rangées de genre sans télécharger tout le portail.
+        // les rangées de genre sans télécharger tout le portail (borné pour Mi Box S).
         val movies = withContext(Dispatchers.IO) {
-            val categories = runCatching { repo.vodCategories(VodItem.KIND_MOVIE) }
-                .getOrDefault(emptyList())
-            val used = mutableSetOf<String>()
             val collected = LinkedHashMap<String, VodItem>()
-            for (genre in HomeRailBuilder.GENRES) {
-                val match = categories.firstOrNull { cat ->
-                    !used.contains(cat.id) &&
-                        genre.words.any { word ->
-                            HomeRailBuilder.fold(cat.name)
-                                .contains(HomeRailBuilder.fold(word))
-                        }
+            runCatching {
+                val categories = repo.vodCategories(VodItem.KIND_MOVIE)
+                val used = mutableSetOf<String>()
+                for (genre in HomeRailBuilder.GENRES) {
+                    val match = categories.firstOrNull { cat ->
+                        !used.contains(cat.id) &&
+                            genre.words.any { word ->
+                                HomeRailBuilder.fold(cat.name)
+                                    .contains(HomeRailBuilder.fold(word))
+                            }
+                    } ?: continue
+                    used.add(match.id)
+                    val items = runCatching {
+                        repo.loadVodCategory(VodItem.KIND_MOVIE, match.id, match.name)
+                    }.getOrDefault(emptyList())
+                    items.take(40).forEach { collected[it.id] = it }
+                    if (collected.size >= 240) break
                 }
-                if (match == null) continue
-                used.add(match.id)
-                val items = runCatching {
-                    repo.loadVodCategory(VodItem.KIND_MOVIE, match.id, match.name)
-                }.getOrDefault(emptyList())
-                items.forEach { collected[it.id] = it }
             }
             if (collected.isEmpty()) {
                 runCatching { repo.vodPreview(VodItem.KIND_MOVIE, 80) }
@@ -375,10 +428,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         _randomMoviePool.value = emptyList()
         _randomSeriesPool.value = emptyList()
         _preparedFlow.value = newPrepared
-        // Recharger les pools sur le nouveau catalogue pour retrouver la
-        // variété à chaque « Mélanger ».
-        loadRandomMovieCategory(selectedRandomMovieGenre.value)
-        loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
+        // On recharge le pool seulement si un genre précis est sélectionné,
+        // afin d'éviter un téléchargement complet de 78k films au démarrage.
+        if (selectedRandomMovieGenre.value.key != "all") {
+            loadRandomMovieCategory(selectedRandomMovieGenre.value)
+        }
+        if (selectedRandomSeriesGenre.value.key != "all") {
+            loadRandomSeriesCategory(selectedRandomSeriesGenre.value)
+        }
         refreshRotatingMovies()
         refreshRotatingSeries()
         val seed = currentSeed()
@@ -393,6 +450,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             HomeRailBuilder.genres(newPrepared, seed)
         }
         _state.value = _state.value.copy(
+            loading = false,
+            extendedReady = newPrepared.films.isNotEmpty() || newPrepared.series.isNotEmpty(),
             featured = core.featured ?: _state.value.featured,
             rails = orderRails(liveCache + core.rails + genres).distinctBy { it.id }
         )
@@ -656,8 +715,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchRandomCategory(kind: String, genre: GenreSection): List<VodItem> {
-        // 1. Si une catégorie Stalker correspond au genre, on la charge (toutes
-        //    les catégories qui portent le genre, réunies).
+        // 1. Si une catégorie Stalker correspond au genre, on charge au plus 2
+        //    catégories (évite de saturer un portail de 78k+ films sur Mi Box S).
         val categories = if (genre.searchKeyword.isBlank()) emptyList()
         else withContext(Dispatchers.IO) {
             runCatching { repo.vodCategories(kind) }.getOrDefault(emptyList())
@@ -667,7 +726,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             n.contains(HomeRailBuilder.fold(genre.searchKeyword)) ||
                 (genre.altKeyword.isNotBlank() &&
                     n.contains(HomeRailBuilder.fold(genre.altKeyword)))
-        }
+        }.take(2)
         if (matches.isNotEmpty()) {
             val combined = LinkedHashMap<String, VodItem>()
             for (cat in matches) {
@@ -675,19 +734,20 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { repo.loadVodCategory(kind, cat.id, cat.name) }
                         .getOrDefault(emptyList())
                 }
-                items.forEach { item -> combined[item.id] = item }
+                items.take(80).forEach { item -> combined[item.id] = item }
             }
             if (combined.isNotEmpty()) {
                 return frenchPrefer(combined.values.toList())
             }
         }
-        // 2. Repli : tout le catalogue du portail (cache puis réseau), filtré
-        //    par le genre puis préférant le français. Couvre « Toutes » et les
-        //    genres absents du portail.
-        val all = withContext(Dispatchers.IO) {
-            runCatching { repo.loadVod(kind) }.getOrDefault(emptyList())
+        // 2. Repli sûr : cache local d'abord, sinon aperçu rapide (80 titres).
+        //    On ne lance JAMAIS loadVod() complet depuis l'accueil (78k films Stalker).
+        val cached = withContext(Dispatchers.IO) { repo.cachedVod(kind) }
+        val pool = if (cached.isNotEmpty()) cached
+        else withContext(Dispatchers.IO) {
+            runCatching { repo.vodPreview(kind, 80) }.getOrDefault(emptyList())
         }
-        return frenchPrefer(keywordFilter(all, genre))
+        return frenchPrefer(keywordFilter(pool, genre))
     }
 
     fun triggerRandomMoviesRefresh() {
@@ -769,12 +829,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val seriesInMemory = repo.hasVodInMemory(VodItem.KIND_SERIES)
         var movies = repo.cachedVod(VodItem.KIND_MOVIE)
         var series = repo.cachedVod(VodItem.KIND_SERIES)
-        if (movies.isEmpty() && series.isEmpty()) {
-            movies = repo.vodPreview(VodItem.KIND_MOVIE, 40)
-            series = repo.vodPreview(VodItem.KIND_SERIES, 40)
-            return Catalog(movies, series, fromMemory = false)
+        var fromMemory = moviesInMemory && seriesInMemory
+        if (movies.isEmpty()) {
+            movies = runCatching { repo.vodPreview(VodItem.KIND_MOVIE, 40) }.getOrDefault(emptyList())
+            fromMemory = false
         }
-        return Catalog(movies, series, fromMemory = moviesInMemory && seriesInMemory)
+        if (series.isEmpty()) {
+            series = runCatching { repo.vodPreview(VodItem.KIND_SERIES, 40) }.getOrDefault(emptyList())
+            fromMemory = false
+        }
+        return Catalog(movies, series, fromMemory = fromMemory)
     }
 
     private fun buildPrepared(input: HomeInputs, catalog: Catalog): Prepared {

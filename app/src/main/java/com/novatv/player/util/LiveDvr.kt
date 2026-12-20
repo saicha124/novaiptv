@@ -49,8 +49,11 @@ object LiveDvr {
     private const val MARGIN_SEC = 90L
     private const val CHUNK = 64 * 1024
     private const val FIRST_FRAME_WAIT_MS = 60_000L
-    /** Sans octet reçu pendant ce délai, l'amont est considéré muet. */
-    private const val UPSTREAM_READ_TIMEOUT_S = 20L
+    /** Sans octet reçu pendant ce délai, l'amont est considéré muet (vionix_native : 10 s). */
+    private const val UPSTREAM_READ_TIMEOUT_S = 10L
+    /** Watchdog Live : coupe une socket bloquée après 7 s sans données (10 s au 1er octet). */
+    private const val LIVE_WATCHDOG_SILENCE_MS = 7_000L
+    private const val LIVE_WATCHDOG_INITIAL_MS = 10_000L
     private const val MAX_HEADER_LINES = 256
     private const val MAX_REQUEST_LINE = 8192
     private const val POLL_MS = 250L
@@ -540,12 +543,17 @@ object LiveDvr {
     private fun definitive(code: Int): Boolean =
         code in 400..499 && code != 408 && code != 429
 
+    /**
+     * Reconnexion fantôme immédiate (0 ms au 1er drop, inspiré de vionix_native)
+     * pour rattraper le flux avant que la réserve disque ne baisse.
+     */
     private fun backoffMs(attempt: Int): Long {
         val ms = when (attempt) {
-            1 -> 1_000L
-            2 -> 2_000L
-            3 -> 4_000L
-            4 -> 8_000L
+            1 -> 0L
+            2 -> 500L
+            3 -> 1_200L
+            4 -> 2_500L
+            5 -> 5_000L
             else -> MAX_RECONNECT_DELAY_MS
         }
         return ms.coerceAtMost(MAX_RECONNECT_DELAY_MS)
@@ -604,41 +612,67 @@ object LiveDvr {
                     session.sourceContentLength = cl
                     val input = response.body?.byteStream() ?: throw IOException("corps vide")
                     val chunk = ByteArray(CHUNK)
-                    while (session.active) {
-                        val n = input.read(chunk)
-                        if (n < 0) throw IOException("flux terminé")
-                        if (n == 0) continue
-                        val now = System.currentTimeMillis()
-                        if (session.downloadError != null) {
-                            session.downloadError = null
-                            TimingLog.log(
-                                "dvr: amont rétabli · session=${session.config.id}"
-                            )
-                        }
-                        ringWrite(session, chunk, 0, n)
-                        session.lastWriteAt = now
-                        gotBytes = true
-                        everBytes = true
-                        rateSample(session, n, now)
-                        if (now - session.lastAnchorAt >= ANCHOR_STEP_MS) {
-                            addAnchor(session, session.writePos, now)
-                        }
-                        // Le lecteur attend ces octets : on le réveille tout de suite.
-                        fireSignal(session)
-                        // Backpressure : on n'écrit jamais au-delà de la capacité
-                        // devant le lecteur, sinon l'anneau écrase les octets non
-                        // encore lus et provoque un saut en avant (catch-up).
-                        // On attend qu'un lecteur se branche et consomme.
-                        if (session.writePos - session.consumerPos >= session.capacity - CHUNK) {
-                            var waited = 0L
-                            while (session.active && session.writerGeneration == myGen &&
-                                session.writePos - session.consumerPos >= session.capacity - CHUNK
-                            ) {
-                                if (session.consumerPos == 0L && waited >= 30_000L) break
-                                Thread.sleep(50L)
-                                waited += 50L
+                    // Watchdog actif (vionix_native) : coupe une socket muette au bout de 7 s
+                    // (10 s avant le tout premier octet) pour déclencher une reconnexion 0 ms.
+                    val streamStartedAt = System.currentTimeMillis()
+                    val watchdog = thread(name = "LiveDvr-wd-${session.config.id}", isDaemon = true) {
+                        while (session.active && session.writerGeneration == myGen && session.currentCall === call) {
+                            try {
+                                Thread.sleep(1_000L)
+                            } catch (_: InterruptedException) {
+                                break
+                            }
+                            val last = session.lastWriteAt
+                            val ref = if (last > streamStartedAt) last else streamStartedAt
+                            val silence = System.currentTimeMillis() - ref
+                            val limit = if (last > streamStartedAt) LIVE_WATCHDOG_SILENCE_MS else LIVE_WATCHDOG_INITIAL_MS
+                            if (silence >= limit) {
+                                TimingLog.log("dvr: watchdog silence ${silence}ms · reconnexion immédiate")
+                                runCatching { call.cancel() }
+                                break
                             }
                         }
+                    }
+                    try {
+                        while (session.active) {
+                            val n = input.read(chunk)
+                            if (n < 0) throw IOException("flux terminé")
+                            if (n == 0) continue
+                            val now = System.currentTimeMillis()
+                            if (session.downloadError != null) {
+                                session.downloadError = null
+                                TimingLog.log(
+                                    "dvr: amont rétabli · session=${session.config.id}"
+                                )
+                            }
+                            ringWrite(session, chunk, 0, n)
+                            session.lastWriteAt = now
+                            gotBytes = true
+                            everBytes = true
+                            rateSample(session, n, now)
+                            if (now - session.lastAnchorAt >= ANCHOR_STEP_MS) {
+                                addAnchor(session, session.writePos, now)
+                            }
+                            // Le lecteur attend ces octets : on le réveille tout de suite.
+                            fireSignal(session)
+                            // Backpressure : on n'écrit jamais au-delà de la capacité
+                            // devant le lecteur, sinon l'anneau écrase les octets non
+                            // encore lus et provoque un saut en avant (catch-up).
+                            // On attend qu'un lecteur se branche et consomme.
+                            if (session.writePos - session.consumerPos >= session.capacity - CHUNK) {
+                                var waited = 0L
+                                while (session.active && session.writerGeneration == myGen &&
+                                    session.writePos - session.consumerPos >= session.capacity - CHUNK
+                                ) {
+                                    if (session.consumerPos == 0L && waited >= 30_000L) break
+                                    session.lastWriteAt = System.currentTimeMillis()
+                                    Thread.sleep(50L)
+                                    waited += 50L
+                                }
+                            }
+                        }
+                    } finally {
+                        watchdog.interrupt()
                     }
                 }
             } catch (e: Exception) {

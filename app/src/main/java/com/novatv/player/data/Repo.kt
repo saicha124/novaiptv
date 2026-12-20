@@ -1573,6 +1573,9 @@ class Repo(context: Context) {
         }
         val filtered = (HomeRailBuilder.frenchLiveChannels(channels).take(25) +
             HomeRailBuilder.sportChannels(channels)).distinctBy { it.id }
+            .ifEmpty {
+                channels.filter { HomeRailBuilder.isDisplayableChannel(it) }.take(30)
+            }
         if (filtered.isNotEmpty()) {
             runCatching { store.saveHomeChannels(filtered, playlistId) }
             homeChannels = filtered

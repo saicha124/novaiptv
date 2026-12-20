@@ -89,6 +89,8 @@ fun HomeScreen(
     onMix: () -> Unit = {},
     onRailHidden: (String, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit = {},
+    onRetry: () -> Unit = {},
+    onAddSource: () -> Unit = {},
     rotatingMovies: List<com.novatv.player.model.VodItem> = emptyList(),
     rotatingSeries: List<com.novatv.player.model.VodItem> = emptyList(),
     selectedRandomMovieGenreKey: String = "all",
@@ -197,14 +199,23 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        HomeColors.Accent.copy(alpha = 0.14f),
+                                        HomeColors.Violet.copy(alpha = 0.06f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "NovaTV",
-                                    color = HomeColors.Accent,
+                                    color = HomeColors.Cyan,
                                     fontSize = 27.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -215,28 +226,27 @@ fun HomeScreen(
                                     fontSize = 27.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                if (isPeak) {
-                                    Spacer(Modifier.width(12.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(HomeColors.Green.copy(alpha = 0.18f))
-                                            .border(1.dp, HomeColors.Green.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            "🛡 Bouclier 18h-00h",
-                                            color = HomeColors.Green,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                Spacer(Modifier.width(12.dp))
+                                val badgeColor = if (isPeak) HomeColors.Green else HomeColors.Cyan
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(badgeColor.copy(alpha = 0.16f))
+                                        .border(1.dp, badgeColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        if (isPeak) "🛡 Bouclier 18h-00h actif" else "⚡ Anti-coupure actif",
+                                        color = badgeColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "Direct, reprises, films et séries · Anti-coupure actif",
-                                color = HomeColors.White.copy(alpha = 0.62f),
+                                "Direct, reprises, films et séries · Moteur Nexora Watchdog & Boost",
+                                color = HomeColors.Muted,
                                 fontSize = 13.sp
                             )
                         }
@@ -244,11 +254,11 @@ fun HomeScreen(
                         Surface(
                             onClick = { showPicker.value = true },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (pickerFocused) HomeColors.Accent.copy(alpha = 0.30f) else HomeColors.Surface,
+                            color = if (pickerFocused) HomeColors.Accent.copy(alpha = 0.28f) else HomeColors.Surface,
                             modifier = Modifier
                                 .border(
                                     width = if (pickerFocused) 2.dp else 1.dp,
-                                    color = if (pickerFocused) HomeColors.Accent else HomeColors.Border,
+                                    color = if (pickerFocused) HomeColors.Cyan else HomeColors.Border,
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .onFocusChanged { pickerFocused = it.isFocused }
@@ -257,7 +267,7 @@ fun HomeScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Tune, contentDescription = null, tint = HomeColors.Accent, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Tune, contentDescription = null, tint = HomeColors.Cyan, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Personnaliser", color = HomeColors.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -267,16 +277,50 @@ fun HomeScreen(
                 item {
                     QuickAccessBar(onNavigate = onNavigate)
                 }
-                item {
-                    FeaturedBanner(state = state, onClick = onFeaturedClick)
-                }
-                if (state.loading && state.rails.isEmpty()) {
+                if (state.featured != null || (!state.loading && state.visibleRails.isNotEmpty())) {
                     item {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(220.dp),
-                            contentAlignment = Alignment.Center
+                        FeaturedBanner(
+                            state = state,
+                            onClick = {
+                                if (state.featured != null) onFeaturedClick() else onNavigate("tv")
+                            }
+                        )
+                    }
+                }
+                if (state.loading && state.visibleRails.isEmpty()) {
+                    item {
+                        HomeLoadingCard(
+                            message = state.statusMessage.ifBlank { "Synchronisation de votre IPTV…" }
+                        )
+                    }
+                } else if (!state.loading && state.visibleRails.isEmpty() && state.featured == null) {
+                    item {
+                        HomeEmptyStateCard(
+                            hasSource = state.hasSource,
+                            errorMessage = state.errorMessage,
+                            onAddSource = onAddSource,
+                            onRetry = onRetry
+                        )
+                    }
+                } else if (state.loading && state.statusMessage.isNotBlank()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CircularProgressIndicator(color = HomeColors.Accent)
+                            CircularProgressIndicator(
+                                color = HomeColors.Cyan,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                state.statusMessage,
+                                color = HomeColors.Muted,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }
@@ -332,11 +376,19 @@ private fun FeaturedBanner(state: HomeUiState, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .height(300.dp)
+            .padding(horizontal = 24.dp, vertical = 6.dp)
+            .height(285.dp)
             .clip(RoundedCornerShape(16.dp))
-            .border(if (focused) 3.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(16.dp))
-            .background(Color(0xFF1A2333))
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) HomeColors.Cyan else HomeColors.Border,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .background(
+                Brush.linearGradient(
+                    listOf(HomeColors.CardElevated, HomeColors.Surface)
+                )
+            )
             .clickable { onClick() }
             .onFocusChanged { focused = it.isFocused }
     ) {
@@ -354,14 +406,23 @@ private fun FeaturedBanner(state: HomeUiState, onClick: () -> Unit) {
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        listOf(Color(0xE6000000), Color(0x99000000), Color(0x22000000))
+                        listOf(Color(0xF00A0A0F), Color(0xCC0A0A0F), Color(0x330A0A0F))
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0xCC0A0A0F))
                     )
                 )
         )
         if (state.loading && featured == null) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
-                color = HomeColors.Accent
+                color = HomeColors.Cyan
             )
         }
         Column(
@@ -374,63 +435,196 @@ private fun FeaturedBanner(state: HomeUiState, onClick: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFFE53935))
+                        .background(
+                            Brush.horizontalGradient(listOf(HomeColors.Accent, HomeColors.Violet))
+                        )
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        "🔥 ${featured?.badge ?: "À L'AFFICHE"}",
-                        color = HomeColors.White,
-                        fontSize = 12.sp,
+                        if (featured != null) "🔥 ${featured.badge}" else "📺 EN DIRECT",
+                        color = Color.White,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
                 if (!featured?.year.isNullOrBlank()) {
                     Spacer(Modifier.width(10.dp))
-                    Text(
-                        featured?.year.orEmpty(),
-                        color = HomeColors.White.copy(alpha = 0.75f),
-                        fontSize = 13.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0x33FFFFFF))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            featured?.year.orEmpty(),
+                            color = HomeColors.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                val rating = featured?.rating.orEmpty()
+                if (rating.isNotBlank() && rating != "0,0") {
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(HomeColors.Green.copy(alpha = 0.20f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "★ $rating",
+                            color = HomeColors.Green,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = featured?.title ?: "Film à l'affiche",
+                text = featured?.title ?: "Vos chaînes TV en direct sont prêtes",
                 color = HomeColors.White,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = featured?.plot ?: "Description en cours de chargement…",
-                color = HomeColors.White.copy(alpha = 0.8f),
-                fontSize = 14.sp,
+                text = featured?.plot ?: "Regardez vos chaînes en continu avec le Bouclier 18h-00h et le retard réglable jusqu'à 1 min 30.",
+                color = HomeColors.White.copy(alpha = 0.80f),
+                fontSize = 13.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onClick,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (focused) HomeColors.Cyan else HomeColors.Accent
+                )
+            ) {
+                Text(
+                    if (featured != null) "▶  Découvrir & Regarder" else "▶  Ouvrir la TV en direct",
+                    color = if (focused) Color(0xFF0A0A0F) else Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeLoadingCard(message: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 18.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(HomeColors.Surface)
+            .border(1.dp, HomeColors.Border, RoundedCornerShape(16.dp))
+            .padding(horizontal = 28.dp, vertical = 34.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = HomeColors.Cyan, strokeWidth = 3.dp)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Préparation de l'accueil NovaTV…",
+                color = HomeColors.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                message,
+                color = HomeColors.Muted,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeEmptyStateCard(
+    hasSource: Boolean,
+    errorMessage: String,
+    onAddSource: () -> Unit,
+    onRetry: () -> Unit
+) {
+    var addFocused by remember { mutableStateOf(false) }
+    var retryFocused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 18.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(HomeColors.Surface, HomeColors.CardElevated)
+                )
+            )
+            .border(1.dp, HomeColors.Border, RoundedCornerShape(16.dp))
+            .padding(28.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                if (!hasSource) "Aucune IPTV configurée"
+                else if (errorMessage.isNotBlank()) "Connexion au portail impossible"
+                else "Aucun contenu disponible pour l'instant",
+                color = HomeColors.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                when {
+                    !hasSource -> "Ajoutez votre portail Stalker (URL + MAC), Xtream Codes ou playlist M3U pour charger la TV en direct, les films et les séries."
+                    errorMessage.isNotBlank() -> errorMessage
+                    else -> "Votre source est enregistrée mais aucune chaîne ni film n'a encore été chargé. Relancez une synchronisation ou vérifiez vos identifiants."
+                },
+                color = HomeColors.Muted,
+                fontSize = 14.sp
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
-                    onClick = onClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3A3F4B))
+                    onClick = onAddSource,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (addFocused) HomeColors.Cyan else HomeColors.Accent
+                    ),
+                    modifier = Modifier
+                        .border(
+                            if (addFocused) 2.dp else 0.dp,
+                            Color.White,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .onFocusChanged { addFocused = it.isFocused }
                 ) {
                     Text(
-                        "▶  Découvrir & Regarder",
-                        color = HomeColors.White,
+                        if (!hasSource) "＋  Ajouter une IPTV" else "⚙  Gérer l'IPTV",
+                        color = if (addFocused) Color(0xFF0A0A0F) else Color.White,
                         fontWeight = FontWeight.Bold
                     )
                 }
-                val rating = featured?.rating.orEmpty()
-                if (rating.isNotBlank() && rating != "0,0") {
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        "★ $rating",
-                        color = HomeColors.Green,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                if (hasSource) {
+                    OutlinedButton(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeColors.Cyan),
+                        modifier = Modifier
+                            .border(
+                                if (retryFocused) 2.dp else 1.dp,
+                                if (retryFocused) HomeColors.Cyan else HomeColors.Border,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .onFocusChanged { retryFocused = it.isFocused }
+                    ) {
+                        Text("↻  Actualiser", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -517,23 +711,39 @@ private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: (
 @Composable
 private fun RailCardView(card: RailCard, onClick: () -> Unit) {
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val hasImage = !card.imageUrl.isNullOrBlank()
     Box(
         modifier = Modifier
             .width(150.dp)
             .height(220.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .border(if (focused) 3.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(10.dp))
-            .background(HomeColors.CardBg)
+            .clip(RoundedCornerShape(12.dp))
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) HomeColors.Cyan else HomeColors.Border,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .background(if (focused) HomeColors.CardElevated else HomeColors.CardBg)
             .clickable { onClick() }
             .onFocusChanged { focused = it.isFocused }
     ) {
-        card.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
+        if (hasImage) {
             AsyncImage(
-                model = url,
+                model = card.imageUrl,
                 contentDescription = card.title,
                 contentScale = if (card.channel != null) ContentScale.Fit else ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().padding(if (card.channel != null) 14.dp else 0.dp)
             )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (card.channel != null) "📺" else "🎬",
+                    fontSize = 36.sp,
+                    color = HomeColors.Muted.copy(alpha = 0.5f)
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -783,7 +993,7 @@ private fun QuickAccessBar(onNavigate: (String) -> Unit) {
                 modifier = Modifier
                     .border(
                         width = if (focused) 2.dp else 1.dp,
-                        color = if (focused) HomeColors.Accent else HomeColors.Border,
+                        color = if (focused) HomeColors.Cyan else HomeColors.Border,
                         shape = RoundedCornerShape(10.dp)
                     )
                     .onFocusChanged { focused = it.isFocused }
@@ -884,23 +1094,32 @@ private fun DynamicCategoryChip(label: String, selected: Boolean, onClick: () ->
 @Composable
 private fun VodPosterCard(vod: com.novatv.player.model.VodItem, onClick: () -> Unit) {
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val hasPoster = !vod.poster.isNullOrBlank()
     Box(
         modifier = Modifier
             .width(150.dp)
             .height(220.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .border(if (focused) 3.dp else 0.dp, HomeColors.Accent, RoundedCornerShape(10.dp))
-            .background(HomeColors.CardBg)
+            .clip(RoundedCornerShape(12.dp))
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) HomeColors.Cyan else HomeColors.Border,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .background(if (focused) HomeColors.CardElevated else HomeColors.CardBg)
             .clickable { onClick() }
             .onFocusChanged { focused = it.isFocused }
     ) {
-        vod.poster?.takeIf { it.isNotBlank() }?.let { url ->
+        if (hasPoster) {
             AsyncImage(
-                model = url,
+                model = vod.poster,
                 contentDescription = vod.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("🎬", fontSize = 36.sp, color = HomeColors.Muted.copy(alpha = 0.5f))
+            }
         }
         Box(
             modifier = Modifier

@@ -140,19 +140,31 @@ object HomeRailBuilder {
         return out
     }
 
+    /** Écarte les lignes séparatrices/bannières présentes dans certains portails Stalker. */
+    fun isDisplayableChannel(ch: Channel): Boolean {
+        val name = ch.name.trim()
+        if (name.isBlank()) return false
+        if (name.contains("▬") || name.contains("══") || name.contains("───") || name.contains("•••")) return false
+        if (name.startsWith("===") || name.startsWith("###") || name.startsWith("***")) return false
+        if (name.contains("|") && name.contains("generalistes", ignoreCase = true) && name.trim().endsWith("|BE", ignoreCase = true)) return false
+        return true
+    }
+
     /** Rangées du direct : disponibles sans lire le catalogue. */
     fun liveRails(input: HomeInputs): List<HomeRail> {
         val out = ArrayList<HomeRail>(3)
         val base = input.imageBase
-        val channels = input.channels
+        val channels = input.channels.filter { isDisplayableChannel(it) }
         val french = frenchLiveChannels(channels).take(25)
-        if (french.isNotEmpty()) {
+        val liveList = french.ifEmpty { channels.take(25) }
+        if (liveList.isNotEmpty()) {
+            val isFrenchList = french.isNotEmpty()
             out.add(
                 HomeRail(
                     id = "live",
                     title = "📺 En ce moment à la TV (Direct)",
-                    subtitle = "Chaînes françaises en qualité HD",
-                    cards = french.map {
+                    subtitle = if (isFrenchList) "Chaînes françaises en qualité HD" else "Chaînes en direct de votre IPTV",
+                    cards = liveList.map {
                         RailCard(
                             it.name,
                             subtitle = it.group,
@@ -166,24 +178,26 @@ object HomeRailBuilder {
             )
             // Rail « Ce soir à la TV (21h) » : s'affiche même sans EPG, grâce
             // au programme éditorial de repli par chaîne.
-            out.add(
-                HomeRail(
-                    id = "primetime",
-                    title = "🌙 Ce soir à la TV (21h)",
-                    subtitle = "Les programmes de soirée des chaînes françaises",
-                    cards = french.map { ch ->
-                        val (primeTitle, primeTime) = primeTimeProgram(ch)
-                        RailCard(
-                            title = primeTitle,
-                            subtitle = "${ch.name} · $primeTime",
-                            imageUrl = ImageUrls.absolute(ch.logo, base)
-                                .takeIf { u -> u.isNotBlank() },
-                            badge = "21:00",
-                            channel = ch
-                        )
-                    }
+            if (isFrenchList) {
+                out.add(
+                    HomeRail(
+                        id = "primetime",
+                        title = "🌙 Ce soir à la TV (21h)",
+                        subtitle = "Les programmes de soirée des chaînes françaises",
+                        cards = french.map { ch ->
+                            val (primeTitle, primeTime) = primeTimeProgram(ch)
+                            RailCard(
+                                title = primeTitle,
+                                subtitle = "${ch.name} · $primeTime",
+                                imageUrl = ImageUrls.absolute(ch.logo, base)
+                                    .takeIf { u -> u.isNotBlank() },
+                                badge = "21:00",
+                                channel = ch
+                            )
+                        }
+                    )
                 )
-            )
+            }
         }
         val sport = sportChannels(channels)
         if (sport.isNotEmpty()) {

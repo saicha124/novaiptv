@@ -56,6 +56,9 @@ data class HomeFeatured(
 data class HomeUiState(
     val loading: Boolean = true,
     val extendedReady: Boolean = false,
+    val hasSource: Boolean = true,
+    val statusMessage: String = "",
+    val errorMessage: String = "",
     val featured: HomeFeatured? = null,
     val rails: List<HomeRail> = emptyList(),
     val hidden: Set<String> = emptySet(),
