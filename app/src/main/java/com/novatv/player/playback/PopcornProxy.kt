@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.novatv.player.App
+import com.novatv.player.util.TimingLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,7 +66,7 @@ object PopcornProxy {
     /** Distance au-delà de laquelle un seek repositionne le téléchargement amont. */
     private const val SEEK_REPOSITION_THRESHOLD = 4L * 1024L * 1024L
     /** Une sonde de fin de fichier ne doit pas toucher la position de lecture. */
-    private const val TAIL_PROBE_MAX = 50L * 1024L * 1024L
+    private const val TAIL_PROBE_MAX = 80L * 1024L * 1024L
     /** Attente max avant d'envoyer les en-têtes HTTP initiaux (pour connaître Content-Length). */
     private const val HEADER_WAIT_MS = 6_000L
     /** Silence du serveur avant de considérer un repli nécessaire (ms). */
@@ -127,6 +128,7 @@ object PopcornProxy {
     @Volatile var lastHttpStatus = 0
         private set
     @Volatile private var lastUpstreamError: String = ""
+    @Volatile private var upstreamContentType: String = ""
 
     /** Durée de la session de lecture (s), pour estimer le débit du flux. */
     @Volatile var durationSec = 0.0
@@ -228,6 +230,7 @@ object PopcornProxy {
         if (titleHint.isNotBlank()) buffer.updateBitrateHint(titleHint)
         lastHttpStatus = 0
         lastUpstreamError = ""
+        upstreamContentType = ""
         rangeIgnored = false
         bufferFullPaused = false
         headersReady = false
@@ -342,11 +345,14 @@ object PopcornProxy {
             val remote = session?.sourceUrl ?: return@runCatching
             val start = if (rangeStart >= 0L) rangeStart else 0L
 
-            // Sonde de fin de fichier (MKV Cues / MP4 moov) : passe-plat direct.
-            val tailProbe = totalBytes > TAIL_PROBE_MAX &&
-                start > 20L * 1024L * 1024L &&
-                (totalBytes - start) < TAIL_PROBE_MAX
+            // Sonde de fin de fichier (MKV Cues / MP4 moov) : passe-plat direct,
+            // sans annuler le téléchargement séquentiel démarré à l'octet 0.
+            val tailProbe = totalBytes > 0L &&
+                start > 4L * 1024L * 1024L &&
+                (totalBytes - start) < TAIL_PROBE_MAX &&
+                start > servedOffset + 4L * 1024L * 1024L
             if (tailProbe && method != "HEAD") {
+                TimingLog.log("popcorn: sonde fin $start/$totalBytes (cache préservé)")
                 serveTail(out, start, rangeEnd, hasRange)
                 return@runCatching
             }
@@ -422,7 +428,9 @@ object PopcornProxy {
         contentRange: String?
     ) {
         val local = session?.localUrl.orEmpty().lowercase()
+        val realCt = upstreamContentType.substringBefore(';').trim()
         val mime = when {
+            realCt.startsWith("video/") -> realCt
             local.endsWith(".mkv") -> "video/x-matroska"
             local.endsWith(".mp4") -> "video/mp4"
             local.endsWith(".ts") -> "video/mp2t"
@@ -488,11 +496,13 @@ object PopcornProxy {
             out.flush()
             cursor += read
             servedOffset = cursor
-            // On ne fait pas avancer viewerOffset au-delà de ce que le lecteur
-            // consomme déjà, mais on initialise tant que le ratio n'a pas encore parlé.
-            if (viewerOffset == 0L || cursor > viewerOffset && durationSec <= 0.0) {
-                viewerOffset = cursor
-                cache?.setPlayPosition(cursor)
+            // Ne jamais faire croire que l'avance disque vaut 0 simplement parce
+            // qu'ExoPlayer lit les premiers Mo en RAM avant de connaître durationSec.
+            if (durationSec <= 0.0) {
+                if (cursor > 80L * 1024L * 1024L) {
+                    viewerOffset = cursor - 80L * 1024L * 1024L
+                    cache?.setPlayPosition(viewerOffset)
+                }
             }
         }
     }
@@ -666,6 +676,15 @@ object PopcornProxy {
                     if (stopped || downloadGen.get() != myGen) return@use
                     lastHttpStatus = response.code
                     val contentType = response.body?.contentType()?.toString().orEmpty()
+                    if (contentType.startsWith("video/", ignoreCase = true) && upstreamContentType.isBlank()) {
+                        upstreamContentType = contentType
+                    }
+                    if (connStartBytes == initialOffset) {
+                        TimingLog.log(
+                            "popcorn: HTTP ${response.code} · ct=${contentType.substringBefore(';')} " +
+                                "· offset=$offset · burst=$useMicroBurst · total=$totalBytes"
+                        )
+                    }
                     if (!response.isSuccessful && response.code != 206) {
                         val code = response.code
                         lastUpstreamError = "HTTP $code"
@@ -798,7 +817,9 @@ object PopcornProxy {
                                     if (rangeSupported && nowByte >= burstCooldownUntilMs) {
                                         burstModeActive = true
                                     }
-                                    Log.i(TAG, "[VOD_BURST_RESET] Débit bridé (${"%.2f".format(mbps)} Mbit/s) -> reconnexion socket fraîche 0ms")
+                                    val msg = "popcorn: burst reset (${"%.2f".format(mbps)}/${"%.1f".format(maxOf(REQUIRED_MBPS, buffer.videoMbps()))} Mbit/s) · offset=$offset"
+                                    Log.i(TAG, msg)
+                                    TimingLog.log(msg)
                                     runCatching { call.cancel() }
                                     break
                                 }
@@ -825,6 +846,7 @@ object PopcornProxy {
                 downloadFailures++
                 lastUpstreamError = error.message ?: error.javaClass.simpleName
                 Log.w(TAG, "téléchargement: $lastUpstreamError (essai $failures)")
+                TimingLog.log("popcorn: erreur $lastUpstreamError (http=$lastHttpStatus, essai $failures, offset=$offset)")
                 val waitMs = if (failures <= 1) 0L
                 else (400L * (1L shl (failures - 1).coerceAtMost(4)) + (50L..250L).random())
                     .coerceAtMost(8_000L)

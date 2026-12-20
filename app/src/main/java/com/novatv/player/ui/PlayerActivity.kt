@@ -2422,6 +2422,11 @@ class PlayerActivity : AppCompatActivity() {
         // Cache Popcorn : un proxy local sert le film depuis les blocs du
         // disque, et ExoPlayer ne joint plus le serveur directement. En cas
         // d'échec du proxy, la lecture garde l'adresse d'origine.
+        streamLabel = if (directMode) {
+            binding.channelName.text?.toString().orEmpty()
+        } else {
+            current?.name ?: binding.channelName.text?.toString().orEmpty()
+        }
         val hlsSource = LiveDvr.isHls(url) || LiveDvr.isHls(playbackUrl)
         if (directMode && downloaded == null && dvrLocalUrl.isBlank() &&
             repo.store.vodCache && !hlsSource

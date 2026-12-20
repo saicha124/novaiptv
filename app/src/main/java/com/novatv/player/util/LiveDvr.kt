@@ -615,6 +615,8 @@ object LiveDvr {
                     // Watchdog actif (vionix_native) : coupe une socket muette au bout de 7 s
                     // (10 s avant le tout premier octet) pour déclencher une reconnexion 0 ms.
                     val streamStartedAt = System.currentTimeMillis()
+                    var lowRateSince = 0L
+                    var lastLowResetAt = 0L
                     val watchdog = thread(name = "LiveDvr-wd-${session.config.id}", isDaemon = true) {
                         while (session.active && session.writerGeneration == myGen && session.currentCall === call) {
                             try {
@@ -622,14 +624,31 @@ object LiveDvr {
                             } catch (_: InterruptedException) {
                                 break
                             }
+                            val now = System.currentTimeMillis()
                             val last = session.lastWriteAt
                             val ref = if (last > streamStartedAt) last else streamStartedAt
-                            val silence = System.currentTimeMillis() - ref
+                            val silence = now - ref
                             val limit = if (last > streamStartedAt) LIVE_WATCHDOG_SILENCE_MS else LIVE_WATCHDOG_INITIAL_MS
                             if (silence >= limit) {
                                 TimingLog.log("dvr: watchdog silence ${silence}ms · reconnexion immédiate")
                                 runCatching { call.cancel() }
                                 break
+                            }
+                            // Détecte un flux Live étranglé (« goutte-à-goutte » < 0,8 Mbit/s
+                            // pendant 8 s, comme zp.1.az11111.com mesuré à 0,32 Mbit/s).
+                            val mbps = session.rateBytesPerSec * 8.0 / 1_000_000.0
+                            val backpressured = session.writePos - session.consumerPos >= session.capacity - CHUNK
+                            if (!backpressured && last > streamStartedAt && mbps in 0.01..0.80) {
+                                if (lowRateSince == 0L) lowRateSince = now
+                                if (now - lowRateSince >= 8_000L && now - lastLowResetAt >= 20_000L) {
+                                    lastLowResetAt = now
+                                    lowRateSince = 0L
+                                    TimingLog.log("dvr: débit étranglé (${"%.2f".format(mbps)} Mbit/s) · reconnexion 0 ms")
+                                    runCatching { call.cancel() }
+                                    break
+                                }
+                            } else {
+                                lowRateSince = 0L
                             }
                         }
                     }
@@ -1030,9 +1049,11 @@ object LiveDvr {
 
             val rate = if (session.rateBytesPerSec > 0L) session.rateBytesPerSec else BYTES_PER_SEC
             val measuredDelay = ((session.writePos - start).coerceAtLeast(0L)) / rate
+            val mbps = session.rateBytesPerSec * 8.0 / 1_000_000.0
             TimingLog.log(
                 "dvr: lecteur connecté · départ=${start / (1024 * 1024)} Mo" +
                     " · retard mesuré=${measuredDelay}s · tas=${session.writePos / (1024 * 1024)} Mo" +
+                    " · débit=${"%.2f".format(mbps)} Mbit/s" +
                     (if (firstRequest) "" else " (reprise)")
             )
 

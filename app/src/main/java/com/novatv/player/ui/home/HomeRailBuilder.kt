@@ -145,7 +145,8 @@ object HomeRailBuilder {
         val name = ch.name.trim()
         if (name.isBlank()) return false
         if (name.contains("▬") || name.contains("══") || name.contains("───") || name.contains("•••")) return false
-        if (name.startsWith("===") || name.startsWith("###") || name.startsWith("***")) return false
+        if (name.contains("•●") || name.contains("●•") || name.contains("★★") || name.contains("--★★")) return false
+        if (name.startsWith("===") || name.startsWith("###") || name.startsWith("***") || name.startsWith("---")) return false
         if (name.contains("|") && name.contains("generalistes", ignoreCase = true) && name.trim().endsWith("|BE", ignoreCase = true)) return false
         return true
     }
@@ -495,6 +496,7 @@ object HomeRailBuilder {
     fun sportChannels(channels: List<Channel>): List<Channel> {
         if (channels.isEmpty()) return channels
         val hd = channels.filter { ch ->
+            if (!isDisplayableChannel(ch)) return@filter false
             val n = "${ch.group} ${ch.name}".lowercase(Locale.ROOT)
             !n.contains("4k") && !n.contains("uhd")
         }
