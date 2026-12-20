@@ -93,6 +93,8 @@ object PopcornProxy {
     @Volatile private var scope: CoroutineScope? = null
     @Volatile private var downloadJob: Job? = null
     @Volatile private var boostJob: Job? = null
+    @Volatile private var activeDownloadCall: okhttp3.Call? = null
+    @Volatile private var authFailed: Boolean = false
     private val downloadGen = AtomicInteger(0)
 
     @Volatile private var stopped = true
@@ -231,6 +233,7 @@ object PopcornProxy {
         lastHttpStatus = 0
         lastUpstreamError = ""
         upstreamContentType = ""
+        authFailed = false
         rangeIgnored = false
         bufferFullPaused = false
         headersReady = false
@@ -306,8 +309,11 @@ object PopcornProxy {
         server = null
         downloadJob?.cancel()
         boostJob?.cancel()
+        runCatching { activeDownloadCall?.cancel() }
+        activeDownloadCall = null
         downloadJob = null
         boostJob = null
+        authFailed = false
         scope = null
         session = null
     }
@@ -354,6 +360,14 @@ object PopcornProxy {
             if (tailProbe && method != "HEAD") {
                 TimingLog.log("popcorn: sonde fin $start/$totalBytes (cache préservé)")
                 serveTail(out, start, rangeEnd, hasRange)
+                return@runCatching
+            }
+
+            // Erreur 401/403 définitive : ne jamais relancer de boucles sur le
+            // même lien mort ; répondre tout de suite pour que le lecteur
+            // renouvelle le lien en < 1 s.
+            if (authFailed) {
+                writeError(out, if (lastHttpStatus in 400..599) lastHttpStatus else 401)
                 return@runCatching
             }
 
@@ -586,10 +600,13 @@ object PopcornProxy {
 
     /** Démarre ou repositionne le téléchargement séquentiel à [startOffset]. */
     private fun startDownloaderFrom(url: String, startOffset: Long) {
+        if (authFailed) return
         val current = scope ?: return
         val gen = downloadGen.incrementAndGet()
         downloadJob?.cancel()
         boostJob?.cancel()
+        runCatching { activeDownloadCall?.cancel() }
+        activeDownloadCall = null
         boostJob = null
         downOffset = startOffset
         finished = false
@@ -655,6 +672,7 @@ object PopcornProxy {
             runCatching {
                 val call = http.newCall(request)
                 activeCall = call
+                activeDownloadCall = call
                 val watchdog = (scope ?: return).launch {
                     while (!stopped && downloadGen.get() == myGen) {
                         delay(500L)
@@ -708,7 +726,9 @@ object PopcornProxy {
                                 return
                             }
                             if (code == 401 || code == 403) {
-                                // Laisser le lecteur renouveler le lien rapidement.
+                                // Court-circuite les retries sur cette URL morte :
+                                // le lecteur renouvellera le lien immédiatement.
+                                authFailed = true
                                 downloadFailures = maxOf(downloadFailures, FALLBACK_FAILURES)
                                 finished = true
                                 return
@@ -831,6 +851,7 @@ object PopcornProxy {
                     }
                 } finally {
                     watchdog.cancel()
+                    if (activeDownloadCall === activeCall) activeDownloadCall = null
                     activeCall = null
                 }
             }.onFailure { error ->
@@ -896,12 +917,15 @@ object PopcornProxy {
      */
     private fun shouldBurstReset(mbps: Double, connectionBytes: Long, now: Long): Boolean {
         if (!rangeSupported) return false
-        if (connectionBytes < 4L * 1024L * 1024L) return false
+        val required = maxOf(REQUIRED_MBPS, buffer.videoMbps())
+        val severelyThrottled = mbps in 0.05..(required * 0.45) && connectionBytes >= 1L * 1024L * 1024L
+        if (!severelyThrottled && connectionBytes < 4L * 1024L * 1024L) return false
         if (now - lastResetAt < 4_000L) return false
         if (uselessResets >= 2 && now < lastResetAt + RESET_COOLDOWN_MS) return false
-        val cushionBytes = (downOffset - viewerOffset).coerceAtLeast(0L)
-        if (cushionBytes < 2L * 1024L * 1024L) return false
-        val required = maxOf(REQUIRED_MBPS, buffer.videoMbps())
+        if (!severelyThrottled) {
+            val cushionBytes = (downOffset - viewerOffset).coerceAtLeast(0L)
+            if (cushionBytes < 2L * 1024L * 1024L) return false
+        }
         return mbps < required * 0.85
     }
 

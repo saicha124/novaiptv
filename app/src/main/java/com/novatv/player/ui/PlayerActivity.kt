@@ -398,18 +398,28 @@ class PlayerActivity : AppCompatActivity() {
                 // Avec le tampon local, l'amont se reconnecte tout seul : on lui
                 // laisse beaucoup plus de temps, sinon une relance jette le
                 // tampon et relance la chaîne en boucle (retard impossible).
+                val popcornFlowing = directMode && PopcornProxy.isRunning() &&
+                    !PopcornProxy.buffer.isStalled(6_000L)
                 val stuck = firstFrameLogged && nowBuf - stallLastMove >=
-                    (if (dvrActive) 60_000L else STALL_MS)
+                    when {
+                        dvrActive -> 60_000L
+                        popcornFlowing -> 40_000L
+                        else -> STALL_MS
+                    }
                 val bufferingTooLong = nowBuf - bufferingStart >=
-                    (if (dvrActive) 90_000L else 30_000L)
+                    when {
+                        dvrActive -> 90_000L
+                        popcornFlowing -> 45_000L
+                        else -> 30_000L
+                    }
                 if (!dvrFilling && !preloadHold && !stallHold &&
                     (bufferingTooLong || stuck)
                 ) {
                     stallHold = true
                     bufferingStart = 0L
-                    // Réseau faible persistant : on bascule en 480p pour
-                    // réduire le débit nécessaire, une seule fois.
-                    if (!qualityFallbackDone) {
+                    // Réseau faible persistant sur le direct multi-pistes : bascule 480p.
+                    // Inutile sur un fichier MKV/MP4 VOD monopiste (évite le faux repli).
+                    if (!directMode && !qualityFallbackDone) {
                         qualityFallbackDone = true
                         runCatching {
                             trackSelector?.setParameters(
@@ -2503,11 +2513,20 @@ class PlayerActivity : AppCompatActivity() {
             // préchargement : le film repart directement à cette position.
             // Au début comme à la reprise, l'avance choisie est chargée avant
             // la première image. Une relance après erreur ne la refait pas.
+            // En reprise (pendingSeek > 0), on saute directement à la position
+            // sauvegardée au lieu d'attendre 10-20 s à pos=0 puis de subir un 401
+            // sur le saut Range tardif.
+            val resumeTargetMs = if (directMode && pendingSeek > 0L) pendingSeek else 0L
             startLeadHold = startRetard && directMode && !startLeadDone &&
+                resumeTargetMs == 0L &&
                 downloaded == null && liveResumeDelayMs == 0L && dvrLocalUrl.isBlank()
             TimingLog.log(
                 "lecture: retard de ${startRetardMs() / 1000}s au départ " +
-                    (if (startRetard) "actif" else "coupé par le réglage") +
+                    (when {
+                        resumeTargetMs > 0L -> "ignoré (reprise directe à ${resumeTargetMs / 1000}s)"
+                        startRetard -> "actif"
+                        else -> "coupé par le réglage"
+                    }) +
                     " · «$streamLabel»"
             )
             startLeadSince = if (startLeadHold) System.currentTimeMillis() else 0L
@@ -2529,7 +2548,12 @@ class PlayerActivity : AppCompatActivity() {
             if (cacheLead) {
                 holdForRealPreload(exo, item, url)
             } else {
-                exo.setMediaItem(item)
+                if (resumeTargetMs > 0L) {
+                    pendingSeek = 0L
+                    exo.setMediaItem(item, resumeTargetMs)
+                } else {
+                    exo.setMediaItem(item)
+                }
                 exo.prepare()
                 exo.playWhenReady = !startLeadHold
                 if (startLeadHold) {
@@ -3292,6 +3316,14 @@ class PlayerActivity : AppCompatActivity() {
                     popcornSourceUrl = fresh
                     popcornFallbackDone = false
                     popcornAuthRetries++
+                    // Réinitialise l'horloge anti-gel pour laisser le temps au
+                    // flux HTTP 206 de reprendre à la position sauvegardée.
+                    val nowRenew = System.currentTimeMillis()
+                    bufferingStart = nowRenew
+                    stallLastMove = nowRenew
+                    stallHold = false
+                    startLeadHold = false
+                    startLeadDone = true
                     runCatching {
                         exo.setMediaItem(MediaItem.Builder().setUri(session.localUrl).build(), position)
                         exo.prepare()
