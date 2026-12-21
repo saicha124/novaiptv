@@ -753,7 +753,7 @@ private fun RailCardView(card: RailCard, onClick: () -> Unit) {
                 color = if (focused) HomeColors.Cyan else HomeColors.Border,
                 shape = RoundedCornerShape(12.dp)
             )
-            .background(if (focused) HomeColors.CardElevated else HomeColors.CardBg)
+            .background(if (focused) Color(0xFF193552) else HomeColors.CardBg)
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
     ) {
@@ -1136,7 +1136,7 @@ private fun VodPosterCard(vod: com.novatv.player.model.VodItem, onClick: () -> U
                 color = if (focused) HomeColors.Cyan else HomeColors.Border,
                 shape = RoundedCornerShape(12.dp)
             )
-            .background(if (focused) HomeColors.CardElevated else HomeColors.CardBg)
+            .background(if (focused) Color(0xFF193552) else HomeColors.CardBg)
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
     ) {
