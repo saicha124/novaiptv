@@ -49,8 +49,8 @@ object PopcornProxy {
     private const val TAG = "PopcornProxy"
     /** Taille d'un bloc du cache. */
     private const val BLOCK = VodBlockCache.BLOCK_SIZE
-    /** Tampon de lecture réseau (256 Ko). */
-    private const val READ_BUFFER = 256 * 1024
+    /** Tampon de lecture réseau (512 Ko : moins d'appels disque sur Mi Box S). */
+    private const val READ_BUFFER = 512 * 1024
     /** Débit minimal de référence si la vidéo n'a pas encore de bitrate (Mbit/s). */
     private const val REQUIRED_MBPS = 5.0
     /** Secondes consécutives sous 85 % du débit requis avant Smart Burst Reset (vionix_native). */
@@ -314,6 +314,7 @@ object PopcornProxy {
         boostJob?.cancel()
         runCatching { activeDownloadCall?.cancel() }
         activeDownloadCall = null
+        cache?.close()
         downloadJob = null
         boostJob = null
         authFailed = false

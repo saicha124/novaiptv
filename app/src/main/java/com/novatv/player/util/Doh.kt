@@ -33,7 +33,7 @@ object Doh {
         Endpoint("https://9.9.9.9/dns-query", "application/dns-json")
     )
 
-    private const val TTL_MS = 10 * 60 * 1000L
+    private const val TTL_MS = 60 * 60 * 1000L
 
     private val bootstrapDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> = when (hostname.lowercase()) {
@@ -121,16 +121,19 @@ object Doh {
 
     private fun lookupWith(host: String, targets: List<Endpoint>): List<InetAddress> {
         val now = System.currentTimeMillis()
-        cache[host]?.let { (stamp, addresses) ->
-            if (now - stamp < TTL_MS && addresses.isNotEmpty()) return addresses
+        val stale = cache[host]
+        if (stale != null && now - stale.first < TTL_MS && stale.second.isNotEmpty()) {
+            return stale.second
         }
         val n = targets.size
         val start = if (n > 0) lastWorkingIdx.coerceIn(0, n - 1) else 0
         for (offset in 0 until n) {
             val idx = (start + offset) % n
             val ep = targets[idx]
+            // Requête IPv4 (« A ») uniquement : supprime la latence IPv6 (« AAAA »)
+            // synchrone lors des reconnexions en soirée (18h-00h).
             val found = runCatching {
-                (query(ep, host, "A") + query(ep, host, "AAAA"))
+                query(ep, host, "A")
                     .distinct()
                     .filter { !isPoisoned(it, host) }
             }.getOrDefault(emptyList())
@@ -141,6 +144,9 @@ object Doh {
                 return sorted
             }
         }
+        // Stale-while-revalidate : si DoH échoue pendant un pic, réutiliser
+        // la dernière IP valide au lieu de bloquer la lecture.
+        if (stale != null && stale.second.isNotEmpty()) return stale.second
         throw UnknownHostException(host)
     }
 

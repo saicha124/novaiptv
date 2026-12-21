@@ -42,13 +42,28 @@ class VodBlockCache(
         /** Plancher du cache sur le disque (150 Mo). */
         const val MIN_CACHE_BYTES = 150L * 1024L * 1024L
 
-        /** Quota dynamique : adapté à la Mi Box S (plafonné à 350 Mo sur appareil à mémoire/flash limitée). */
-        fun quota(context: Context): Long {
-            val free = runCatching { StatFs(context.cacheDir.absolutePath).availableBytes }
+        /** Répertoire racine du cache VOD : clé USB externe si disponible (>= 1 Go libres), sinon cache interne. */
+        fun baseDir(context: Context): File {
+            val external = runCatching {
+                val dirs = context.applicationContext.getExternalFilesDirs(null)
+                dirs.getOrNull(1)?.takeIf { it.exists() && it.canWrite() && StatFs(it.absolutePath).availableBytes >= 1_000L * 1024L * 1024L }
+            }.getOrNull()
+            return File(external ?: context.cacheDir, "vionix_vod_blocks")
+        }
+
+        /** Quota dynamique : adapté à la Mi Box S (350 Mo en eMMC interne, jusqu'à 1,2 Go sur clé USB). */
+        fun quota(context: Context, targetDir: File = context.cacheDir): Long {
+            val path = if (targetDir.exists()) targetDir.absolutePath else context.cacheDir.absolutePath
+            val free = runCatching { StatFs(path).availableBytes }
                 .getOrDefault(0L)
+            val isUsb = !path.startsWith(context.cacheDir.absolutePath)
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
             val lowRam = am?.isLowRamDevice == true || (Runtime.getRuntime().maxMemory() / (1024L * 1024L)) in 1..256
-            val maxAllowed = if (lowRam) 350L * 1024L * 1024L else MAX_LEAD_BYTES
+            val maxAllowed = when {
+                isUsb -> 1200L * 1024L * 1024L
+                lowRam -> 350L * 1024L * 1024L
+                else -> MAX_LEAD_BYTES
+            }
             if (free <= 0L) return MIN_CACHE_BYTES
             return (free / 4).coerceIn(MIN_CACHE_BYTES, maxAllowed)
         }
@@ -64,21 +79,29 @@ class VodBlockCache(
 
         /** Cache d'une adresse, dans son propre répertoire de session. */
         fun forUrl(context: Context, url: String, totalBytes: Long = 0L): VodBlockCache {
-            val base = File(context.cacheDir, "vionix_vod_blocks")
+            val base = baseDir(context)
             val dir = File(base, sessionDirName(url))
             if (!dir.exists()) dir.mkdirs()
-            return VodBlockCache(dir, totalBytes, quota(context))
+            return VodBlockCache(dir, totalBytes, quota(context, base))
         }
 
         /** Supprime les sessions d'autres adresses restées sur le disque (en protégeant éventuellement un préchargement suivant). */
         fun pruneOtherSessions(context: Context, keepUrl: String, alsoKeepUrl: String? = null) {
-            val base = File(context.cacheDir, "vionix_vod_blocks")
             val keep = sessionDirName(keepUrl)
             val keep2 = alsoKeepUrl?.takeIf { it.isNotBlank() }?.let { sessionDirName(it) }
-            runCatching {
-                base.listFiles()?.forEach { file ->
-                    if (file.isDirectory && file.name != keep && file.name != keep2) {
-                        file.deleteRecursively()
+            val bases = listOfNotNull(
+                File(context.cacheDir, "vionix_vod_blocks"),
+                runCatching {
+                    context.applicationContext.getExternalFilesDirs(null).getOrNull(1)
+                        ?.let { File(it, "vionix_vod_blocks") }
+                }.getOrNull()
+            ).distinctBy { it.absolutePath }
+            bases.forEach { base ->
+                runCatching {
+                    base.listFiles()?.forEach { file ->
+                        if (file.isDirectory && file.name != keep && file.name != keep2) {
+                            file.deleteRecursively()
+                        }
                     }
                 }
             }
@@ -104,6 +127,19 @@ class VodBlockCache(
 
     private var lastEvictAt: Long = 0L
     private val ioLock = Any()
+    private var activeWriterIndex: Long = -1L
+    private var activeWriterRaf: RandomAccessFile? = null
+
+    private fun closeActiveWriterLocked() {
+        runCatching { activeWriterRaf?.close() }
+        activeWriterRaf = null
+        activeWriterIndex = -1L
+    }
+
+    /** Ferme proprement le descripteur de bloc ouvert (économie eMMC Mi Box S). */
+    fun close() {
+        synchronized(ioLock) { closeActiveWriterLocked() }
+    }
 
     init {
         // Une session déjà présente sur le disque est relue, pour que la
@@ -162,10 +198,19 @@ class VodBlockCache(
                     val file = blockFile(index)
                     if (!file.exists()) file.createNewFile()
                     val prevLen = writtenBlocks[index] ?: file.length()
-                    RandomAccessFile(file, "rw").use { raf ->
-                        raf.seek(at)
-                        raf.write(data, off, inBlock)
+                    // Garde le descripteur ouvert sur le bloc actif pour éviter
+                    // des milliers d'open()/close() sur la flash eMMC de la Mi Box S.
+                    val raf = if (activeWriterIndex == index && activeWriterRaf != null) {
+                        activeWriterRaf!!
+                    } else {
+                        closeActiveWriterLocked()
+                        RandomAccessFile(file, "rw").also {
+                            activeWriterRaf = it
+                            activeWriterIndex = index
+                        }
                     }
+                    raf.seek(at)
+                    raf.write(data, off, inBlock)
                     val size = maxOf(prevLen, at + inBlock)
                     if (size > prevLen) {
                         trackedSizeBytes.addAndGet(size - prevLen)
@@ -173,7 +218,10 @@ class VodBlockCache(
                     writtenBlocks[index] = size
                     if (size >= expectedBlockBytes(index)) {
                         completedBlocks[index] = size
+                        if (activeWriterIndex == index) closeActiveWriterLocked()
                     }
+                }.onFailure {
+                    closeActiveWriterLocked()
                 }
             }
             pos += inBlock
@@ -239,6 +287,7 @@ class VodBlockCache(
             var total = sizeBytes()
             for (index in candidates) {
                 if (total <= maxBytes) break
+                if (index == activeWriterIndex) closeActiveWriterLocked()
                 val file = blockFile(index)
                 val len = writtenBlocks[index] ?: 0L
                 if (!file.exists() || file.delete()) {
@@ -255,6 +304,7 @@ class VodBlockCache(
     /** Vide la session sur le disque. */
     fun clear() {
         synchronized(ioLock) {
+            closeActiveWriterLocked()
             completedBlocks.clear()
             writtenBlocks.clear()
             trackedSizeBytes.set(0L)

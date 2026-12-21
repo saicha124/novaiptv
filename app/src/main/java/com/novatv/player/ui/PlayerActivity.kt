@@ -863,8 +863,48 @@ class PlayerActivity : AppCompatActivity() {
         // ou un appui long (toutes les options).
     }
 
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var pauseBufferActive = false
+    private var bitrateAdviceShown = false
+    private var lowBitrateSinceMs = 0L
+
+    private fun acquireStreamLocks() {
+        runCatching {
+            if (wifiLock == null) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                @Suppress("DEPRECATION")
+                val mode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wm?.createWifiLock(mode, "NovaTV:StreamWifi")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wifiLock?.isHeld != true) wifiLock?.acquire()
+        }
+        runCatching {
+            if (wakeLock == null) {
+                val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                wakeLock = pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "NovaTV:StreamCpu")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wakeLock?.isHeld != true) wakeLock?.acquire(4L * 60L * 60L * 1000L)
+        }
+    }
+
+    private fun releaseStreamLocks() {
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+    }
+
     override fun onPause() {
         super.onPause()
+        releaseStreamLocks()
+        pauseBufferActive = false
         retardDialog?.dismiss()
         retardDialog = null
         bufferDialog?.dismiss()
@@ -880,6 +920,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        acquireStreamLocks()
         handler.post(ticker)
         handler.postDelayed(stallWatchdog, WATCH_MS)
         if (directMode) handler.postDelayed(savePositionRunnable, POSITION_SAVE_MS)
@@ -890,6 +931,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        releaseStreamLocks()
+        pauseBufferActive = false
         logSessionSummary()
         handler.removeCallbacksAndMessages(null)
         networkCallback?.let { callback ->
@@ -1026,12 +1069,11 @@ class PlayerActivity : AppCompatActivity() {
             .setTrackSelector(tracks)
             .setLoadControl(loadControl)
             .build()
-        val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
-        val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
-        // Bouclier du soir : VOD en mode amortisseur invisible (0,95 -> 0,90 -> 0,85),
-        // Live en mode réactif (0,94 -> 0,60). Désactivé en mode économie.
+        val evening = (repo.store.eveningMode || isEveningHours()) && !repo.store.ecoMode
+        // Bouclier du soir : actif même en mode appareil léger (Mi Box S) ;
+        // seule la RAM reste bornée. Désactivé uniquement en mode économie.
         val shieldSpeed = eveningShield.configure(
-            active = evening && !repo.store.ecoMode,
+            active = evening,
             rebufferCount = 0,
             vodMode = directMode
         )
@@ -1603,7 +1645,12 @@ class PlayerActivity : AppCompatActivity() {
         var bestScore = Int.MIN_VALUE
         var bestLabel = ""
         var bestKey = ""
-        val channelWeight = if (repo.store.selectSurround) 20 else 2
+        val preferStereoForBox = (repo.store.lowRamDevice || isEveningHours()) && !repo.store.audioPassthrough
+        val channelWeight = when {
+            repo.store.selectSurround && !preferStereoForBox -> 20
+            preferStereoForBox -> 0
+            else -> 2
+        }
         for (group in groups) {
             for (index in 0 until group.length) {
                 if (!group.isTrackSupported(index)) continue
@@ -1885,13 +1932,59 @@ class PlayerActivity : AppCompatActivity() {
      * 0 s, 10 s, 20 s, 30 s, 40 s, 1 min ou 1 min 30. L'utilisateur peut
      * l'appliquer uniquement à cette chaîne/ce titre (★) ou globalement.
      */
+    /**
+     * Pause-Buffer 1 clic : met la lecture en pause jusqu'à accumuler ~90 s
+     * d'avance réelle sur le disque (Mi Box S) puis relance automatiquement.
+     */
+    private fun startPauseBuffer90s() {
+        val exo = player ?: return
+        if (pauseBufferActive) {
+            pauseBufferActive = false
+            exo.playWhenReady = true
+            runCatching { exo.play() }
+            toastRetard("Pré-charge annulée · lecture reprise")
+            return
+        }
+        pauseBufferActive = true
+        exo.playWhenReady = false
+        runCatching { exo.pause() }
+        binding.buffering.visibility = View.VISIBLE
+        binding.preloadBar.visibility = View.VISIBLE
+        toastRetard("Remplissage du matelas 90 s…")
+        TimingLog.log("lecture: pause-buffer 90s démarré · «$streamLabel»")
+        lifecycleScope.launch {
+            val startAt = System.currentTimeMillis()
+            val targetSec = 90
+            while (pauseBufferActive && !isFinishing && !isDestroyed) {
+                val diskSec = when {
+                    PopcornProxy.isRunning() -> PopcornProxy.cachedAheadSeconds()
+                    dvrLocalUrl.isNotBlank() -> (LiveDvr.status()?.aheadSeconds ?: 0.0).toInt()
+                    else -> ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L).toInt()
+                }
+                val elapsed = (System.currentTimeMillis() - startAt) / 1000L
+                binding.preloadBar.progress = (diskSec * 100 / targetSec).coerceIn(0, 100)
+                binding.preloadText.text = "Matelas soirée : $diskSec / $targetSec s · OK pour lancer"
+                if (diskSec >= targetSec || elapsed >= 90L) break
+                kotlinx.coroutines.delay(500L)
+            }
+            if (!pauseBufferActive || isFinishing || isDestroyed) return@launch
+            pauseBufferActive = false
+            binding.buffering.visibility = View.GONE
+            binding.preloadBar.visibility = View.GONE
+            exo.playWhenReady = true
+            runCatching { exo.play() }
+            TimingLog.log("lecture: pause-buffer terminé · reprise · «$streamLabel»")
+            toastRetard("Matelas prêt · lecture lancée")
+        }
+    }
+
     private fun showRetardDialog() {
         val values = com.novatv.player.data.START_RETARD_CHOICES
         val reserve = LiveDvr.ANTI_CUT_RESERVE_SEC
         val key = currentRetardKey()
         val activeSec = effectiveRetardSec()
         val isCustom = repo.store.hasRetardOverride(key)
-        val labels = values.map { sec ->
+        val labels = (values.map { sec ->
             when (sec) {
                 0 -> "0 s (direct au bord)"
                 10 -> "10 s (+ $reserve s DVR) · rapide"
@@ -1902,7 +1995,7 @@ class PlayerActivity : AppCompatActivity() {
                 90 -> "1 min 30 (+ $reserve s DVR) · ultra anti-coupure"
                 else -> "$sec s (+ $reserve s DVR)"
             }
-        }.toTypedArray()
+        } + listOf("⏸ Remplir 90 s puis lire (matelas soirée)")).toTypedArray()
         val current = values.indexOf(activeSec).coerceAtLeast(0)
         val title = if (directMode) "Retard / Pré-tampon (ce film/série)"
         else "Retard sur cette chaîne${if (isCustom) " (personnalisé ★)" else ""}"
@@ -1912,6 +2005,10 @@ class PlayerActivity : AppCompatActivity() {
             .setSingleChoiceItems(labels, current) { dialog, which ->
                 dialog.dismiss()
                 retardDialog = null
+                if (which == values.size) {
+                    startPauseBuffer90s()
+                    return@setSingleChoiceItems
+                }
                 val chosen = values[which]
                 if (key.isNotBlank()) {
                     repo.store.setRetardFor(key, chosen)
@@ -2374,6 +2471,9 @@ class PlayerActivity : AppCompatActivity() {
                 dvrDelaySec = 0
         dvrRetryDone = false
         qualityFallbackDone = false
+        bitrateAdviceShown = false
+        lowBitrateSinceMs = 0L
+        pauseBufferActive = false
         freezeCount = 0
         binding.bufferingImage.visibility = View.GONE
         // Session de lecture pour le moteur (spec §3.A).
@@ -3047,7 +3147,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun reservePlan(): ReservePlan {
         val bufferSec = bufferSeconds()
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
-        val evening = (repo.store.eveningMode || isEveningHours()) && !lowEnd
+        // Conserve l'expansion de tampon du mode soirée même sur Mi Box S
+        // (seul le budget mémoire reste plafonné à 25 % du tas).
+        val evening = (repo.store.eveningMode || isEveningHours()) && !repo.store.ecoMode
         var wantedSec = if (evening) maxOf(bufferSec, 90) else bufferSec
         // Le retard accepté de 40 s demande au moins 40 s de réserve en direct.
         if (!directMode && repo.store.startRetardSec > 0) {
@@ -3206,6 +3308,26 @@ class PlayerActivity : AppCompatActivity() {
             )
         } else {
             binding.popTelemetry.visibility = View.GONE
+        }
+        // Conseil qualité intelligent : si un flux >= 1080p/4K reste sous 40 %
+        // du débit vidéo requis pendant 15 s, suggère une version plus légère.
+        val isHeavyVideo = (format?.width ?: 0) >= 1900 || streamLabel.contains("4K", ignoreCase = true)
+        if (!bitrateAdviceShown && isHeavyVideo && !PopcornProxy.bufferFullPaused &&
+            speedMbps > 0.05f && videoMbps > 1.5f && speedMbps < videoMbps * 0.40f
+        ) {
+            val nowMs = System.currentTimeMillis()
+            if (lowBitrateSinceMs == 0L) lowBitrateSinceMs = nowMs
+            else if (nowMs - lowBitrateSinceMs >= 15_000L) {
+                bitrateAdviceShown = true
+                Toast.makeText(
+                    this,
+                    "Débit faible (${"%.1f".format(speedMbps)}/${"%.1f".format(videoMbps)} Mbit/s) · préférez 720p/1080p",
+                    Toast.LENGTH_LONG
+                ).show()
+                TimingLog.log("conseil: débit insuffisant pour «$streamLabel» (${"%.1f".format(speedMbps)}/${"%.1f".format(videoMbps)} Mbit/s)")
+            }
+        } else {
+            lowBitrateSinceMs = 0L
         }
         // Bouclier du soir : la vitesse baisse seulement si la réserve baisse.
         if (eveningShield.active && directMode) {
@@ -4372,6 +4494,11 @@ class PlayerActivity : AppCompatActivity() {
             other.id !in liveFallbackTriedIds &&
                 baseKey(other.name) == myBase &&
                 qualityRank(other.name) < myRank
+        } ?: list.indices.firstOrNull { idx ->
+            val other = list[idx]
+            other.id !in liveFallbackTriedIds &&
+                baseKey(other.name) == myBase &&
+                qualityRank(other.name) <= myRank
         } ?: return false
         val target = list[candidateIdx]
         liveFallbackTriedIds.add(target.id)

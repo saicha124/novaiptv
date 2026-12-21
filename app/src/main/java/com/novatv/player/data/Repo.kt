@@ -68,6 +68,8 @@ class Repo(context: Context) {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        // HTTP/1.1 forcé pour les flux IPTV (évite les gels HTTP/2 sur certains proxys nginx).
+        .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
         .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .dns(Doh.resolver(store))
         .socketFactory(object : javax.net.SocketFactory() {
@@ -76,6 +78,7 @@ class Repo(context: Context) {
             private fun boost(s: java.net.Socket): java.net.Socket = s.apply {
                 runCatching { receiveBufferSize = rcvBytes }
                 runCatching { sendBufferSize = 512 * 1024 }
+                runCatching { keepAlive = true }
                 runCatching { tcpNoDelay = true }
                 runCatching { trafficClass = 0x10 }
             }

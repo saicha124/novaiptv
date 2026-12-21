@@ -99,4 +99,13 @@ class App : Application() {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
     }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+            TimingLog.log("mémoire: trimMemory($level) · cache images libéré")
+        }
+    }
 }

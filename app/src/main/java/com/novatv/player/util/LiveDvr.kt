@@ -379,7 +379,13 @@ object LiveDvr {
     // ---------- Disque ----------
 
     private fun cacheDir(context: Context): File? {
-        val base = runCatching { context.cacheDir }.getOrNull() ?: return null
+        // Clé USB externe prioritaire si branchée (>= 1 Go libres) : soulage la
+        // mémoire interne de 8 Go de la Mi Box S et permet une réserve étendue.
+        val usbRoot = runCatching {
+            val ext = context.applicationContext.getExternalFilesDirs(null).getOrNull(1)
+            ext?.takeIf { it.exists() && it.canWrite() && it.usableSpace >= 1_000L * 1024L * 1024L }
+        }.getOrNull()
+        val base = usbRoot ?: runCatching { context.cacheDir }.getOrNull() ?: return null
         val dir = File(base, "dvr")
         if (!dir.exists() && !dir.mkdirs()) return null
         // Nettoyage des tampons d'une session précédente tuée par le système.
