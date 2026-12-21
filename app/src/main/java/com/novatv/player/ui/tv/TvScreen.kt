@@ -51,7 +51,10 @@ fun TvScreen(
     onEnterPip: () -> Unit = {},
     onPlayingChannelChange: (Channel) -> Unit = {},
     onToggleFavorite: (String) -> Unit = {},
-    onToggleGroup: (String) -> Unit = {}
+    onToggleGroup: (String) -> Unit = {},
+    onPlaylistSelect: (String) -> Unit = {},
+    onPlaylistDelete: (String) -> Unit = {},
+    onManagePlaylists: () -> Unit = {}
 ) {
     var activeFocusArea by rememberSaveable { mutableStateOf("CATEGORIES") }
     val sidebarFocusRequester = remember { FocusRequester() }
@@ -61,6 +64,7 @@ fun TvScreen(
     }
     var showFavDialog by remember { mutableStateOf(false) }
     var showBouquetsDialog by remember { mutableStateOf(false) }
+    var showPlaylistDialog by remember { mutableStateOf(false) }
     var playingChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     var favTargetChannel by remember { mutableStateOf<Channel?>(null) }
 
@@ -135,7 +139,10 @@ fun TvScreen(
                     onFocusAreaChange = { activeFocusArea = it },
                     groups = state.groups,
                     selectedKey = state.selectedGroupKey,
-                    onGroupSelect = onGroupSelect
+                    onGroupSelect = onGroupSelect,
+                    playlistName = state.activePlaylistName,
+                    playlistMode = state.activePlaylistMode,
+                    onPlaylistClick = { showPlaylistDialog = true }
                 )
             }
             ContentColumn(
@@ -151,11 +158,29 @@ fun TvScreen(
                 programAt = programAt,
                 nextProgram = nextProgram,
                 onFavoriteClick = { ch -> favTargetChannel = ch; showFavDialog = true },
-                onEnterPip = onEnterPip
+                onEnterPip = onEnterPip,
+                status = state.status,
+                loading = state.loading
             )
         }
     }
 
+    if (showPlaylistDialog) {
+        PlaylistPickerDialog(
+            playlists = state.playlists,
+            activeId = state.activePlaylistId,
+            onSelect = { id ->
+                showPlaylistDialog = false
+                onPlaylistSelect(id)
+            },
+            onDelete = { id -> onPlaylistDelete(id) },
+            onManage = {
+                showPlaylistDialog = false
+                onManagePlaylists()
+            },
+            onDismiss = { showPlaylistDialog = false }
+        )
+    }
     if (showFavDialog) {
         AlertDialog(
             onDismissRequest = { showFavDialog = false },

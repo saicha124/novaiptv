@@ -27,13 +27,15 @@ import kotlinx.coroutines.launch
 
 class TvActivity : ComponentActivity() {
     private var isPip by mutableStateOf(false)
+    private var reloadTick by mutableStateOf(0)
+    private var resumedOnce = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             val vm: TvViewModel = viewModel()
             val state by vm.state.collectAsState()
-            androidx.compose.runtime.LaunchedEffect(Unit) { vm.load() }
+            androidx.compose.runtime.LaunchedEffect(reloadTick) { vm.load() }
             val scope = rememberCoroutineScope()
             MaterialTheme {
                 Surface(color = TvColors.Bg) {
@@ -58,11 +60,21 @@ class TvActivity : ComponentActivity() {
                         onEnterPip = { enterPip() },
                         onPlayingChannelChange = { ch -> scope.launch { } },
                         onToggleFavorite = { id -> vm.toggleFavorite(id) },
-                        onToggleGroup = { name -> vm.toggleGroupHidden(name) }
+                        onToggleGroup = { name -> vm.toggleGroupHidden(name) },
+                        onPlaylistSelect = { id -> vm.selectPlaylist(id) },
+                        onPlaylistDelete = { id -> vm.deletePlaylist(id) },
+                        onManagePlaylists = { openSidebarDestination(this, "sources") }
                     )
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Retour des écrans Playlists / Réglages : on relit les playlists et
+        // les chaînes pour afficher tout de suite une IPTV ajoutée ou changée.
+        if (resumedOnce) reloadTick++ else resumedOnce = true
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

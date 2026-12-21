@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.novatv.player.App
+import com.novatv.player.data.PlaylistConfig
 import com.novatv.player.data.Repo
 import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
@@ -17,13 +18,18 @@ import kotlinx.coroutines.withContext
 
 data class TvUiState(
     val loading: Boolean = true,
+    val status: String = "",
     val channels: List<Channel> = emptyList(),
     val groups: List<GroupItem> = emptyList(),
     val selectedGroupKey: String = "all",
     val selectedChannels: List<Channel> = emptyList(),
     val favoriteIds: Set<String> = emptySet(),
     val hiddenGroups: Set<String> = emptySet(),
-    val rawGroups: List<String> = emptyList()
+    val rawGroups: List<String> = emptyList(),
+    val playlists: List<PlaylistConfig> = emptyList(),
+    val activePlaylistId: String = "",
+    val activePlaylistName: String = "",
+    val activePlaylistMode: String = ""
 )
 
 class TvViewModel(app: Application) : AndroidViewModel(app) {
@@ -33,31 +39,135 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
 
     fun load() {
         viewModelScope.launch {
-            _state.value = TvUiState(loading = true)
-            withContext(Dispatchers.IO) { repo.loadFromCache() }
-            var channels = deduplicateChannels(repo.visibleChannels())
-            // Cache vide alors qu'une IPTV est configurée : on télécharge les
-            // chaînes depuis la source active, puis on relit la liste.
-            if (channels.isEmpty() && repo.store.hasSource) {
-                val refreshed = runCatching {
-                    withContext(Dispatchers.IO) { repo.refresh(includeEpg = true) }
-                }.getOrNull()
-                if (refreshed?.isSuccess == true) {
-                    channels = deduplicateChannels(repo.visibleChannels())
+            _state.value = _state.value.copy(
+                loading = true,
+                status = "Chargement des chaînes…",
+                playlists = repo.store.playlists,
+                activePlaylistId = repo.store.activePlaylistId
+            )
+            withContext(Dispatchers.IO) {
+                // Des IPTV existent mais aucune n'est active (configuration
+                // héritée) : on active la première avant de lire le cache.
+                if (repo.store.playlists.isNotEmpty() && repo.store.activePlaylistId.isBlank()) {
+                    repo.store.playlists.firstOrNull()?.let { repo.store.activatePlaylist(it.id) }
+                    repo.resetMemory()
+                }
+                repo.loadFromCache()
+            }
+            loadAll()
+        }
+    }
+
+    /** Bascule sur une autre IPTV depuis le sélecteur de l'écran TV. */
+    fun selectPlaylist(id: String) {
+        if (id == repo.store.activePlaylistId) return
+        viewModelScope.launch {
+            _state.value = TvUiState(
+                loading = true,
+                status = "Chargement de la playlist…",
+                favoriteIds = repo.store.favorites,
+                hiddenGroups = repo.store.hiddenGroups
+            )
+            withContext(Dispatchers.IO) {
+                repo.store.activatePlaylist(id)
+                repo.resetMemory()
+                repo.loadFromCache()
+            }
+            loadAll()
+        }
+    }
+
+    /** Supprime une IPTV et recharge la playlist restante. */
+    fun deletePlaylist(id: String) {
+        viewModelScope.launch {
+            val wasActive = id == repo.store.activePlaylistId
+            _state.value = _state.value.copy(
+                loading = true,
+                status = if (wasActive) "Chargement de la playlist…" else _state.value.status,
+                playlists = repo.store.playlists,
+                activePlaylistId = repo.store.activePlaylistId
+            )
+            withContext(Dispatchers.IO) {
+                repo.store.deletePlaylist(id)
+                repo.resetMemory()
+                repo.loadFromCache()
+            }
+            if (wasActive) {
+                _state.value = TvUiState(
+                    loading = true,
+                    status = "Chargement de la playlist…",
+                    favoriteIds = repo.store.favorites,
+                    hiddenGroups = repo.store.hiddenGroups,
+                    playlists = repo.store.playlists,
+                    activePlaylistId = repo.store.activePlaylistId,
+                    activePlaylistName = repo.store.activePlaylist?.displayName().orEmpty(),
+                    activePlaylistMode = repo.store.activePlaylist?.mode.orEmpty()
+                )
+                loadAll()
+            } else {
+                val channels = deduplicateChannels(repo.visibleChannels())
+                publish(channels)
+            }
+        }
+    }
+
+    /**
+     * Lit les chaînes du cache. Si le cache de l'IPTV active est vide, on
+     * télécharge la playlist tout de suite, sans attendre le guide EPG (sinon
+     * l'écran reste vide pendant toute la durée du téléchargement du guide).
+     */
+    private suspend fun loadAll() {
+        var channels = deduplicateChannels(repo.visibleChannels())
+        val hasSource = repo.store.playlists.isNotEmpty() || repo.store.hasSource
+        var status = ""
+        if (channels.isEmpty() && hasSource) {
+            _state.value = _state.value.copy(loading = true, status = "Téléchargement de la playlist…")
+            val res = runCatching {
+                repo.refresh(includeEpg = false) { msg ->
+                    _state.value = _state.value.copy(status = msg)
                 }
             }
-            val groups = repo.groups(channels)
-            _state.value = TvUiState(
-                loading = false,
-                channels = channels,
-                groups = groups,
-                selectedGroupKey = groups.firstOrNull()?.key ?: "all",
-                selectedChannels = channels,
-                favoriteIds = repo.store.favorites,
-                hiddenGroups = repo.store.hiddenGroups,
-                rawGroups = channels.map { it.group }.distinct()
-            )
+            val error = res.exceptionOrNull() ?: res.getOrNull()?.exceptionOrNull()
+            if (error != null) {
+                status = "Erreur : ${error.message ?: "chargement impossible"}"
+            }
+            channels = deduplicateChannels(repo.visibleChannels())
+        } else if (channels.isEmpty() && !hasSource) {
+            status = "Aucune IPTV configurée"
         }
+        publish(channels, status)
+    }
+
+    private fun publish(channels: List<Channel>, status: String = "") {
+        val s = _state.value
+        val groups = repo.groups(channels)
+        // Garde la catégorie choisie si elle existe encore, sinon « Toutes ».
+        val key = if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
+        else groups.firstOrNull()?.key ?: "all"
+        _state.value = s.copy(
+            loading = false,
+            status = status,
+            channels = channels,
+            groups = groups,
+            selectedGroupKey = key,
+            selectedChannels = filterChannels(channels, key),
+            favoriteIds = repo.store.favorites,
+            hiddenGroups = repo.store.hiddenGroups,
+            rawGroups = channels.map { it.group }.distinct(),
+            playlists = repo.store.playlists,
+            activePlaylistId = repo.store.activePlaylistId,
+            activePlaylistName = repo.store.activePlaylist?.displayName().orEmpty(),
+            activePlaylistMode = repo.store.activePlaylist?.mode.orEmpty()
+        )
+    }
+
+    private fun filterChannels(channels: List<Channel>, key: String): List<Channel> = when {
+        key == "all" -> channels
+        key.startsWith("g:") -> channels.filter { it.group == key.removePrefix("g:") }
+        key == "fav" -> channels.filter { repo.store.favorites.contains(it.id) }
+        key == "recents" -> channels.filter { repo.store.recents.contains(it.id) }
+        key == "mylist" -> channels.filter { repo.store.myList.contains(it.id) }
+        else -> channels
     }
 
     /** Déduplication intelligente des chaînes par nom normalisé (spec TV). */
@@ -106,14 +216,10 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectGroup(key: String) {
         val s = _state.value
-        val filtered = when {
-            key == "all" -> s.channels
-            key.startsWith("g:") -> s.channels.filter { it.group == key.removePrefix("g:") }
-            key == "fav" -> s.channels.filter { repo.store.favorites.contains(it.id) }
-            key == "recents" -> s.channels.filter { repo.store.recents.contains(it.id) }
-            else -> s.channels
-        }
-        _state.value = s.copy(selectedGroupKey = key, selectedChannels = filtered)
+        _state.value = s.copy(
+            selectedGroupKey = key,
+            selectedChannels = filterChannels(s.channels, key)
+        )
     }
 
     fun programsFor(channel: Channel): List<Program> = repo.programsFor(channel)
@@ -136,10 +242,14 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         if (hidden.contains(name)) hidden.remove(name) else hidden.add(name)
         repo.store.hiddenGroups = hidden
         val s = _state.value
+        val groups = repo.groups(s.channels)
+        val key = if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
+        else groups.firstOrNull()?.key ?: "all"
         _state.value = s.copy(
             hiddenGroups = hidden,
-            groups = repo.groups(s.channels)
+            groups = groups,
+            selectedGroupKey = key,
+            selectedChannels = filterChannels(s.channels, key)
         )
     }
-
 }

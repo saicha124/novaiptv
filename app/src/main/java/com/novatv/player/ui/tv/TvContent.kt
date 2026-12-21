@@ -65,7 +65,9 @@ fun ContentColumn(
     programAt: (Channel) -> Program? = { null },
     nextProgram: (Channel) -> Program? = { null },
     onFavoriteClick: (Channel?) -> Unit = {},
-    onEnterPip: () -> Unit = {}
+    onEnterPip: () -> Unit = {},
+    status: String = "",
+    loading: Boolean = false
 ) {
     val rows = remember(channels) {
         channels.mapIndexed { index, ch ->
@@ -98,7 +100,9 @@ fun ContentColumn(
             nextProgram = nextProg,
             onMiniPlayerClick = { playingChannel?.let(onChannelClick) },
             onFavoriteClick = { onFavoriteClick(playingChannel) },
-            onEnterPip = onEnterPip
+            onEnterPip = onEnterPip,
+            status = status,
+            loading = loading
         )
         TimelineHeader(channelCount = channels.size)
         LazyColumn(modifier = Modifier.weight(1f)) {
@@ -129,7 +133,9 @@ fun TopInfoSection(
     nextProgram: Program? = null,
     onMiniPlayerClick: () -> Unit = {},
     onFavoriteClick: () -> Unit = {},
-    onEnterPip: () -> Unit = {}
+    onEnterPip: () -> Unit = {},
+    status: String = "",
+    loading: Boolean = false
 ) {
     val name = playingChannel?.name ?: focusedChannel?.name
     val quality = playingChannel?.let { qualityOf(it.name) } ?: focusedChannel?.quality ?: "HD"
@@ -148,6 +154,8 @@ fun TopInfoSection(
                 channel = playingChannel,
                 name = name,
                 quality = quality,
+                status = status,
+                loading = loading,
                 onClick = onMiniPlayerClick
             )
             Spacer(Modifier.width(20.dp))
@@ -180,7 +188,8 @@ fun TopInfoSection(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = currentProgram?.title ?: name?.let { "Programme en cours" } ?: "Appuyez sur OK pour ouvrir cette chaîne",
+                    text = currentProgram?.title ?: name?.let { "Programme en cours" }
+                        ?: status.ifBlank { if (loading) "Chargement des chaînes…" else "Aucune chaîne" },
                     color = Color.White,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
@@ -250,13 +259,15 @@ private fun TvMiniPlayer(
     channel: Channel?,
     name: String?,
     quality: String,
+    status: String = "",
+    loading: Boolean = false,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val repo = remember { (context.applicationContext as App).repo }
     var miniFocused by remember { mutableStateOf(false) }
     val enabled = remember { repo.store.tvMiniPlayer && !repo.store.ecoMode }
-    var status by remember { mutableStateOf<String?>(null) }
+    var miniStatus by remember { mutableStateOf<String?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -285,13 +296,13 @@ private fun TvMiniPlayer(
                 addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
                         when (state) {
-                            Player.STATE_READY -> status = null
-                            Player.STATE_BUFFERING -> status = "Chargement de l'aperçu…"
+                            Player.STATE_READY -> miniStatus = null
+                            Player.STATE_BUFFERING -> miniStatus = "Chargement de l'aperçu…"
                         }
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        status = "Aperçu indisponible"
+                        miniStatus = "Aperçu indisponible"
                     }
                 })
             }
@@ -307,24 +318,24 @@ private fun TvMiniPlayer(
         val ch = channel
         val exo = player
         if (!enabled) {
-            status = "Aperçu vidéo désactivé"
+            miniStatus = "Aperçu vidéo désactivé"
             return@LaunchedEffect
         }
         if (!isResumed || exo == null) return@LaunchedEffect
         if (ch == null) {
-            status = "Aucune chaîne"
+            miniStatus = "Aucune chaîne"
             exo.stop()
             return@LaunchedEffect
         }
         if (repo.isLocked(ch)) {
-            status = "Chaîne verrouillée"
+            miniStatus = "Chaîne verrouillée"
             exo.stop()
             return@LaunchedEffect
         }
-        status = "Chargement de l'aperçu…"
+        miniStatus = "Chargement de l'aperçu…"
         val url = runCatching { repo.streamUrl(ch) }.getOrDefault("")
         if (url.isBlank()) {
-            status = "Aperçu indisponible"
+            miniStatus = "Aperçu indisponible"
             return@LaunchedEffect
         }
         exo.setMediaItem(MediaItem.fromUri(url))
@@ -361,7 +372,9 @@ private fun TvMiniPlayer(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        val overlay = status ?: if (name == null) "Aucune chaîne" else null
+        val overlay = miniStatus ?: if (name == null) {
+            status.ifBlank { if (loading) "Chargement des chaînes…" else "Aucune chaîne" }
+        } else null
         if (overlay != null) {
             Box(
                 modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)),
