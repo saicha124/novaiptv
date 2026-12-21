@@ -19,6 +19,7 @@ import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
 import com.novatv.player.ui.adapter.SeasonShelfAdapter
 import androidx.media3.exoplayer.offline.Download
+import com.novatv.player.playback.PopcornProxy
 import com.novatv.player.util.OfflineDownloads
 import com.novatv.player.util.SpeedProbe
 import com.novatv.player.util.VodCache
@@ -43,6 +44,7 @@ class VodDetailActivity : AppCompatActivity() {
     private var details: VodDetails? = null
     private var seasons: List<VodSeason> = emptyList()
     private var fromDownloads: Boolean = false
+    private var preparingEvening: Boolean = false
 
     private lateinit var shelfAdapter: SeasonShelfAdapter
 
@@ -124,6 +126,7 @@ class VodDetailActivity : AppCompatActivity() {
         binding.btnPlay.setOnClickListener { playMain() }
         binding.btnDownload.setOnClickListener { downloadTarget() }
         binding.btnDownloadSeason.setOnClickListener { chooseSeasonDownload() }
+        binding.btnPrepareEvening.setOnClickListener { prepareForEveningTarget() }
         binding.btnDownload.setOnLongClickListener {
             val current = item ?: return@setOnLongClickListener true
             val target = targetEpisode(details)
@@ -311,6 +314,19 @@ class VodDetailActivity : AppCompatActivity() {
     private fun updateDownloadButton() {
         binding.btnDownloadSeason.visibility =
             if (seasons.isEmpty()) View.GONE else View.VISIBLE
+        if (!preparingEvening) {
+            val current = item
+            val target = targetEpisode(details)
+            val keyId = target?.id ?: current?.id.orEmpty()
+            val preparedMb = if (keyId.isNotBlank()) {
+                PopcornProxy.preparedEveningBytes(this, "vod:$keyId") / (1024L * 1024L)
+            } else 0L
+            binding.btnPrepareEvening.text = if (preparedMb >= 100L) {
+                "✓ Prêt ce soir ($preparedMb Mo)"
+            } else {
+                "Préparer ce soir (300 Mo)"
+            }
+        }
         val target = targetEpisode(details)
         val download = if (target != null) {
             OfflineDownloads.getDownload(this, target.id)
@@ -334,6 +350,65 @@ class VodDetailActivity : AppCompatActivity() {
                 "Reprendre$bytes"
             }
             else -> "Télécharger"
+        }
+    }
+
+    /** Pré-télécharge 300 Mo dans le cache Popcorn (USB ou eMMC) pour une lecture soirée sans coupure. */
+    private fun prepareForEveningTarget() {
+        if (preparingEvening) {
+            PopcornProxy.cancelEveningPrep()
+            preparingEvening = false
+            updateDownloadButton()
+            Toast.makeText(this, "Préparation soirée annulée", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val current = item ?: return
+        val target = targetEpisode(details)
+        val keyId = target?.id ?: current.id
+        if (keyId.isBlank()) return
+        preparingEvening = true
+        binding.btnPrepareEvening.text = "Préparation… 0/300 Mo"
+        lifecycleScope.launch {
+            val url = if (target != null) {
+                repo.episodeUrl(target)
+            } else {
+                repo.vodUrl(current).ifBlank { details?.url.orEmpty() }
+            }
+            if (url.isBlank()) {
+                preparingEvening = false
+                updateDownloadButton()
+                Toast.makeText(this@VodDetailActivity, R.string.vod_no_play, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            var lastUiAt = 0L
+            val saved = withContext(Dispatchers.IO) {
+                PopcornProxy.prepareForEvening(
+                    context = this@VodDetailActivity,
+                    url = url,
+                    cacheKey = "vod:$keyId",
+                    targetBytes = 300L * 1024L * 1024L
+                ) { done, goal ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastUiAt >= 500L) {
+                        lastUiAt = now
+                        val dm = done / (1024L * 1024L)
+                        val gm = goal / (1024L * 1024L)
+                        runOnUiThread {
+                            if (preparingEvening) {
+                                binding.btnPrepareEvening.text = "Arrêter ($dm/$gm Mo)"
+                            }
+                        }
+                    }
+                }
+            }
+            preparingEvening = false
+            val mb = saved / (1024L * 1024L)
+            updateDownloadButton()
+            Toast.makeText(
+                this@VodDetailActivity,
+                if (mb > 0L) "Prêt pour ce soir : $mb Mo en cache" else "Préparation interrompue",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 

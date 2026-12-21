@@ -57,8 +57,8 @@ object PopcornProxy {
     private const val RESET_TICKS = 2
     /** Cooldown après 2 resets sans gain (vionix_native : 25 s, relais par Parallel Boost). */
     private const val RESET_COOLDOWN_MS = 25_000L
-    /** Taille d'un Micro-Burst Range en soirée (4 Mo, reste dans le burst nginx limit_rate_after). */
-    private const val MICRO_BURST_BYTES = 4L * 1024L * 1024L
+    /** Calibrateur adaptatif Micro-Burst Range (1 Mo / 2 Mo / 4 Mo / 8 Mo). */
+    private val burstCalibrator = BurstSizeCalibrator()
     /** Cooldown du mode Micro-Burst après un refus HTTP temporaire (429/509). */
     private const val MICRO_BURST_COOLDOWN_MS = 30_000L
     /** Watchdog VOD (vionix_native) : coupe une socket figée après 6,5 s sans octet. */
@@ -106,6 +106,8 @@ object PopcornProxy {
     @Volatile private var burstCooldownUntilMs = 0L
     @Volatile private var forceFreshSocket = false
     @Volatile private var prefetchedNextCacheKey = ""
+    @Volatile private var eveningPrepCacheKey = ""
+    @Volatile private var eveningPrepCancel = false
     @Volatile private var downOffset = 0L
     /** Position réellement servie au lecteur sur la socket HTTP (backpressure). */
     @Volatile private var servedOffset = 0L
@@ -241,7 +243,8 @@ object PopcornProxy {
         bufferFullPaused = false
         headersReady = false
         val keepNext = prefetchedNextCacheKey.takeIf { it.isNotBlank() && it != cacheKey }
-        VodBlockCache.pruneOtherSessions(context, cacheKey, keepNext)
+        val keepPrep = eveningPrepCacheKey.takeIf { it.isNotBlank() && it != cacheKey }
+        VodBlockCache.pruneOtherSessions(context, cacheKey, keepNext, keepPrep)
         finished = false
         rangeSupported = true
         parallelBoostDisabled = false
@@ -249,6 +252,7 @@ object PopcornProxy {
         boostCooldownUntilMs = 0L
         burstModeActive = buffer.isPeakHours()
         burstCooldownUntilMs = 0L
+        burstCalibrator.reset()
         forceFreshSocket = false
         uselessResets = 0
         resetCheckPending = false
@@ -259,6 +263,7 @@ object PopcornProxy {
         val blockCache = VodBlockCache.forUrl(context, cacheKey, 0L)
         val hasPrefetched = blockCache.getAvailableBytesFrom(0L) > 0L
         if (cacheKey == prefetchedNextCacheKey) prefetchedNextCacheKey = ""
+        if (cacheKey == eveningPrepCacheKey) eveningPrepCacheKey = ""
         val cachedAhead = if (resume || hasPrefetched) blockCache.getAvailableBytesFrom(0L) else 0L
         if ((!resume && !hasPrefetched) || cachedAhead <= 0L) {
             blockCache.clear()
@@ -645,11 +650,15 @@ object PopcornProxy {
             }
             bufferFullPaused = false
             val nowReq = System.currentTimeMillis()
+            val burstSize = burstCalibrator.currentBytes
             val useMicroBurst = rangeSupported && burstModeActive &&
                 nowReq >= burstCooldownUntilMs && totalBytes > 0L && offset < totalBytes
             val burstEnd = if (useMicroBurst) {
-                minOf(offset + MICRO_BURST_BYTES - 1L, totalBytes - 1L)
+                minOf(offset + burstSize - 1L, totalBytes - 1L)
             } else -1L
+            val burstMidOffset = if (useMicroBurst) offset + (burstEnd - offset + 1L) / 2L else -1L
+            var burstStartMs = nowReq
+            var burstMidMs = 0L
             val request = Request.Builder()
                 .url(url)
                 .apply {
@@ -765,6 +774,7 @@ object PopcornProxy {
                     val body = response.body ?: return@use
                     val stream = body.byteStream()
                     val chunk = ByteArray(READ_BUFFER)
+                    burstStartMs = System.currentTimeMillis()
                     while (!stopped && downloadGen.get() == myGen) {
                         val curAnchor = maxOf(viewerOffset, 0L)
                         if (offset - curAnchor >= maxAhead) {
@@ -806,11 +816,35 @@ object PopcornProxy {
                         offset += read
                         downOffset = offset
                         val nowByte = System.currentTimeMillis()
+                        if (useMicroBurst && burstMidMs == 0L && offset >= burstMidOffset) {
+                            burstMidMs = nowByte
+                        }
                         lastUpstreamAt = nowByte
                         lastVodByteAt = nowByte
                         buffer.recordBytesDownloaded(read.toLong(), nowByte)
                         if (useMicroBurst && offset > burstEnd) {
                             microBurstHitEnd = true
+                            val totalBurstBytes = (offset - connStartBytes).coerceAtLeast(1L)
+                            val halfBytes = (burstMidOffset - connStartBytes).coerceAtLeast(1L)
+                            val tailBytes = (offset - burstMidOffset).coerceAtLeast(1L)
+                            val totalSec = ((nowByte - burstStartMs).coerceAtLeast(1L)) / 1000.0
+                            val firstSec = if (burstMidMs > burstStartMs) (burstMidMs - burstStartMs) / 1000.0 else 0.0
+                            val tailSec = if (burstMidMs > 0L && nowByte > burstMidMs) (nowByte - burstMidMs) / 1000.0 else 0.0
+                            val overallMbps = totalBurstBytes * 8.0 / totalSec / 1_000_000.0
+                            val firstMbps = if (firstSec > 0.0) halfBytes * 8.0 / firstSec / 1_000_000.0 else 0.0
+                            val tailMbps = if (tailSec > 0.0) tailBytes * 8.0 / tailSec / 1_000_000.0 else 0.0
+                            val adjusted = burstCalibrator.recordBurst(
+                                firstHalfMbps = firstMbps,
+                                tailHalfMbps = tailMbps,
+                                overallMbps = overallMbps,
+                                requiredMbps = maxOf(REQUIRED_MBPS, buffer.videoMbps())
+                            )
+                            if (adjusted != null) {
+                                val msg = "popcorn: micro-burst ajusté -> ${adjusted / (1024 * 1024)} Mo " +
+                                    "(début ${"%.1f".format(firstMbps)} / fin ${"%.1f".format(tailMbps)} Mbit/s)"
+                                Log.i(TAG, msg)
+                                TimingLog.log(msg)
+                            }
                             break
                         }
                         if (nowByte - speedCheckAt >= 1000L) {
@@ -1081,5 +1115,134 @@ object PopcornProxy {
             Log.i(TAG, "[NEXT_EP] ${written / (1024 * 1024)} Mo préchargés dans Popcorn ($cacheKey)")
         }
         return written
+    }
+
+    /**
+     * Sonde rapide d'1 octet pour vérifier si un lien Stalker vieillissant
+     * répond encore 200/206 avant un grand saut (seek) sans invalider un jeton
+     * toujours actif. Renvoie `true` uniquement en cas de HTTP 401/403 confirmé.
+     */
+    fun probeAuthExpired(): Boolean {
+        val url = session?.sourceUrl.orEmpty()
+        val http = client ?: return false
+        if (url.isBlank() || stopped) return false
+        val probeAt = viewerOffset.coerceAtLeast(0L)
+        val request = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=$probeAt-$probeAt")
+            .header("Connection", "close")
+            .build()
+        return runCatching {
+            http.newCall(request).execute().use { resp ->
+                val expired = resp.code == 401 || resp.code == 403
+                if (expired) {
+                    authFailed = true
+                    lastHttpStatus = resp.code
+                }
+                expired
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Annule une préparation « Préparer pour ce soir » en cours. */
+    fun cancelEveningPrep() {
+        eveningPrepCancel = true
+    }
+
+    /** Octets déjà préparés sur disque (USB ou eMMC) pour une clé VOD. */
+    fun preparedEveningBytes(context: Context, cacheKey: String): Long {
+        if (cacheKey.isBlank()) return 0L
+        return runCatching {
+            VodBlockCache.forUrl(context, cacheKey, 0L).getAvailableBytesFrom(0L)
+        }.getOrDefault(0L)
+    }
+
+    /**
+     * « Préparer pour ce soir » : pré-télécharge 250–500 Mo (plafonné au quota
+     * disque du support — clé USB jusqu'à 1,2 Go ou eMMC Mi Box S 350 Mo) en
+     * micro-bursts Range afin de lire sans aucune coupure entre 18h et 00h.
+     */
+    fun prepareForEvening(
+        context: Context,
+        url: String,
+        cacheKey: String,
+        targetBytes: Long = 350L * 1024L * 1024L,
+        onProgress: (downloadedBytes: Long, goalBytes: Long) -> Unit = { _, _ -> }
+    ): Long {
+        if (url.isBlank() || cacheKey.isBlank()) return 0L
+        val app = context.applicationContext as? App ?: return 0L
+        eveningPrepCancel = false
+        val prepCache = VodBlockCache.forUrl(context, cacheKey, 0L)
+        val goal = targetBytes.coerceIn(64L * 1024L * 1024L, prepCache.maxCacheBytes)
+        val already = prepCache.getAvailableBytesFrom(0L)
+        if (already >= goal) {
+            eveningPrepCacheKey = cacheKey
+            onProgress(already, goal)
+            return already
+        }
+        val http = app.repo.mediaClient().newBuilder()
+            .readTimeout(UPSTREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
+            .build()
+        eveningPrepCacheKey = cacheKey
+        var offset = already
+        var total = prepCache.totalBytes
+        var failures = 0
+        val chunk = ByteArray(READ_BUFFER)
+        while (!eveningPrepCancel && offset < goal && (total <= 0L || offset < total)) {
+            val burst = burstCalibrator.currentBytes
+            val end = if (total > 0L) minOf(offset + burst - 1L, goal - 1L, total - 1L)
+            else minOf(offset + burst - 1L, goal - 1L)
+            val request = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=$offset-$end")
+                .header("Connection", "close")
+                .build()
+            val ok = runCatching {
+                http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 206) {
+                        if (resp.code == 401 || resp.code == 403 || resp.code == 404 || resp.code == 410) {
+                            eveningPrepCancel = true
+                        }
+                        return@use false
+                    }
+                    val crTotal = resp.header("Content-Range")
+                        ?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: 0L
+                    if (crTotal > 0L) {
+                        total = crTotal
+                        prepCache.totalBytes = crTotal
+                    }
+                    if (resp.code == 200 && offset > 0L) {
+                        // Serveur sans support Range : inutile d'écraser le début.
+                        eveningPrepCancel = true
+                        return@use false
+                    }
+                    val body = resp.body ?: return@use false
+                    val stream = body.byteStream()
+                    while (!eveningPrepCancel && offset < goal) {
+                        val read = stream.read(chunk)
+                        if (read <= 0) break
+                        val take = minOf(read.toLong(), goal - offset).toInt()
+                        prepCache.writeBytes(offset, chunk, 0, take)
+                        offset += take
+                        onProgress(offset, goal)
+                        if (offset > end) break
+                    }
+                    true
+                }
+            }.getOrDefault(false)
+            if (!ok) {
+                failures++
+                if (failures >= 4) break
+                try { Thread.sleep(1_000L * failures) } catch (_: InterruptedException) { break }
+            } else {
+                failures = 0
+            }
+        }
+        prepCache.close()
+        if (offset > 0L) {
+            eveningPrepCacheKey = cacheKey
+            TimingLog.log("popcorn: préparation soirée ${offset / (1024 * 1024)}/${goal / (1024 * 1024)} Mo ($cacheKey)")
+        }
+        return offset
     }
 }

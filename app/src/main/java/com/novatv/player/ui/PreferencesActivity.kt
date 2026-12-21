@@ -11,6 +11,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -235,6 +236,8 @@ class PreferencesActivity : AppCompatActivity() {
         var autoFrameRate by remember(tick) { mutableStateOf(store.autoFrameRate) }
         var startRetardSec by remember(tick) { mutableIntStateOf(store.startRetardSec) }
         var antiBridage by remember(tick) { mutableStateOf(store.antiBridageShield) }
+        var preferHevcEvening by remember(tick) { mutableStateOf(store.preferHevcEvening) }
+        var hardwareTunneling by remember(tick) { mutableStateOf(store.hardwareTunneling) }
         var eveningMode by remember(tick) { mutableStateOf(store.eveningMode) }
         var autoEveningRetard by remember(tick) { mutableStateOf(store.autoEveningRetard) }
         var reconnectAuto by remember(tick) { mutableStateOf(store.reconnectAuto) }
@@ -266,6 +269,13 @@ class PreferencesActivity : AppCompatActivity() {
 
         var dnsMode by remember(tick) { mutableStateOf(store.dnsMode) }
         var dohEnabled by remember(tick) { mutableStateOf(store.dohEnabled) }
+        var proxyEnabled by remember(tick) { mutableStateOf(store.proxyEnabled) }
+        var proxyType by remember(tick) { mutableStateOf(store.proxyType) }
+        var proxyHost by remember(tick) { mutableStateOf(store.proxyHost) }
+        var proxyPort by remember(tick) { mutableIntStateOf(store.proxyPort) }
+        var showProxyDialog by remember { mutableStateOf(false) }
+        var proxyHostInput by remember { mutableStateOf("") }
+        var proxyPortInput by remember { mutableStateOf("") }
 
         var downloadWifiOnly by remember(tick) { mutableStateOf(store.downloadWifiOnly) }
         var vodDeleteAfterWatch by remember(tick) { mutableStateOf(store.vodDeleteAfterWatch) }
@@ -282,6 +292,55 @@ class PreferencesActivity : AppCompatActivity() {
         val bg = NexoraColors.bgFromTheme(appTheme, oledMode)
         val versionName = remember { Updater.currentVersionName(this) }
         val reserve = LiveDvr.ANTI_CUT_RESERVE_SEC
+
+        if (showProxyDialog) {
+            AlertDialog(
+                onDismissRequest = { showProxyDialog = false },
+                containerColor = NexoraColors.BgSurface,
+                title = { Text("Proxy HTTP / SOCKS5", color = NexoraColors.TextPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Contourne le bridage de peering FAI (ex. proxy local, VPS ou passerelle WARP/WireGuard).",
+                            color = NexoraColors.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                        NxField(
+                            value = proxyHostInput,
+                            onValueChange = { proxyHostInput = it },
+                            label = "Hôte (IP ou domaine)",
+                            accent = accent
+                        )
+                        NxField(
+                            value = proxyPortInput,
+                            onValueChange = { proxyPortInput = it.filter(Char::isDigit).take(5) },
+                            label = "Port (ex. 1080 ou 8080)",
+                            accent = accent
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val host = proxyHostInput.trim()
+                        val port = proxyPortInput.toIntOrNull()?.coerceIn(0, 65535) ?: 0
+                        proxyHost = host
+                        proxyPort = port
+                        store.proxyHost = host
+                        store.proxyPort = port
+                        showProxyDialog = false
+                        toast(
+                            if (host.isNotBlank() && port in 1..65535) "Proxy enregistré : $host:$port"
+                            else "Proxy incomplet (désactivé)"
+                        )
+                    }) { Text("Enregistrer", color = accent) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showProxyDialog = false }) {
+                        Text("Annuler", color = NexoraColors.TextSecondary)
+                    }
+                }
+            )
+        }
 
         if (showLogsDialog) {
             AlertDialog(
@@ -579,6 +638,26 @@ class PreferencesActivity : AppCompatActivity() {
                 autoEveningRetard = it
                 store.autoEveningRetard = it
             }
+            SettToggle(
+                "Préférer HEVC / H.265 en soirée",
+                preferHevcEvening,
+                Icons.Default.Hd,
+                "~40 % de débit en moins à qualité égale (décodage matériel Mi Box S)",
+                accent
+            ) {
+                preferHevcEvening = it
+                store.preferHevcEvening = it
+            }
+            SettToggle(
+                "Tunneling matériel (Mi Box S)",
+                hardwareTunneling,
+                Icons.Default.Build,
+                "Décodage direct HDMI (optionnel — désactiver si un flux saccade)",
+                accent
+            ) {
+                hardwareTunneling = it
+                store.hardwareTunneling = it
+            }
             SettToggle("Auto frame rate", autoFrameRate, Icons.Default.PlayArrow, "Android 11+ uniquement", accent) { on ->
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                     toast("Indisponible avant Android 11")
@@ -782,6 +861,46 @@ class PreferencesActivity : AppCompatActivity() {
                 store.dohEnabled = dohEnabled
                 Doh.clearCache()
                 toast("DNS configuré : $pick")
+            }
+            SettToggle(
+                "Proxy HTTP / SOCKS5 (anti-bridage)",
+                proxyEnabled,
+                Icons.Default.Security,
+                "Optionnel · actif immédiatement · compatible WireGuard / WARP système",
+                accent
+            ) {
+                proxyEnabled = it
+                store.proxyEnabled = it
+            }
+            if (proxyEnabled) {
+                val proxyTypes = listOf("HTTP", "SOCKS5")
+                SettChoice(
+                    label = "Type de proxy",
+                    current = if (proxyType == "socks") "SOCKS5" else "HTTP",
+                    options = proxyTypes,
+                    icon = Icons.Default.Wifi,
+                    accent = accent
+                ) { pick ->
+                    val id = if (pick == "SOCKS5") "socks" else "http"
+                    proxyType = id
+                    store.proxyType = id
+                }
+                val proxySummary = if (proxyHost.isNotBlank() && proxyPort in 1..65535) {
+                    "${proxyType.uppercase(Locale.ROOT)} · $proxyHost:$proxyPort"
+                } else {
+                    "Non configuré — appuyez pour saisir hôte et port"
+                }
+                SettAction(
+                    label = "Adresse & port du proxy",
+                    subtitle = proxySummary,
+                    icon = Icons.Default.Settings,
+                    iconTint = accent,
+                    accent = accent
+                ) {
+                    proxyHostInput = proxyHost
+                    proxyPortInput = if (proxyPort > 0) proxyPort.toString() else ""
+                    showProxyDialog = true
+                }
             }
 
             // === TÉLÉCOMMANDE & CONTRÔLES ===

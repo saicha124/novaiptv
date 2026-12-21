@@ -493,14 +493,24 @@ object LiveDvr {
         }
     }
 
+    private val directWriteBuf = object : ThreadLocal<ByteBuffer>() {
+        override fun initialValue(): ByteBuffer = ByteBuffer.allocateDirect(256 * 1024)
+    }
+    private val directReadBuf = object : ThreadLocal<ByteBuffer>() {
+        override fun initialValue(): ByteBuffer = ByteBuffer.allocateDirect(256 * 1024)
+    }
+
     private fun ringWrite(session: SessionState, buf: ByteArray, off: Int, len: Int) {
+        val bb = directWriteBuf.get() ?: ByteBuffer.allocateDirect(256 * 1024)
         var remaining = len
         var srcOff = off
         while (remaining > 0) {
             val pos = session.writePos % session.capacity
             val space = (session.capacity - pos).toInt()
-            val n = minOf(remaining, space)
-            val bb = ByteBuffer.wrap(buf, srcOff, n)
+            val n = minOf(remaining, space, bb.capacity())
+            bb.clear()
+            bb.put(buf, srcOff, n)
+            bb.flip()
             var written = 0
             while (bb.hasRemaining()) {
                 val w = session.channel.write(bb, pos + written)
@@ -515,14 +525,16 @@ object LiveDvr {
     }
 
     private fun ringRead(session: SessionState, dst: ByteArray, dstOff: Int, len: Int, start: Long): Int {
+        val bb = directReadBuf.get() ?: ByteBuffer.allocateDirect(256 * 1024)
         var remaining = len
         var readPos = start
         var out = dstOff
         while (remaining > 0) {
             val pos = readPos % session.capacity
             val span = (session.capacity - pos).toInt()
-            val n = minOf(remaining, span)
-            val bb = ByteBuffer.wrap(dst, out, n)
+            val n = minOf(remaining, span, bb.capacity())
+            bb.clear()
+            bb.limit(n)
             var got = 0
             while (bb.hasRemaining()) {
                 val r = session.channel.read(bb, pos + got)
@@ -530,6 +542,8 @@ object LiveDvr {
                 got += r
             }
             if (got <= 0) break
+            bb.flip()
+            bb.get(dst, out, got)
             readPos += got
             out += got
             remaining -= got

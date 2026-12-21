@@ -47,10 +47,34 @@ class Repo(context: Context) {
         if (item.sourceId.isNullOrBlank()) item.copy(sourceId = playlistId) else item
     }
 
+    /**
+     * Sélecteur de proxy dynamique (HTTP / SOCKS5) : s'applique immédiatement
+     * sans redémarrer l'app et contourne toujours les proxies locaux (127.0.0.1).
+     */
+    private val dynamicProxySelector = object : java.net.ProxySelector() {
+        override fun select(uri: java.net.URI?): List<java.net.Proxy> {
+            val host = uri?.host?.lowercase(Locale.ROOT).orEmpty()
+            if (host.isBlank() || host == "127.0.0.1" || host == "localhost" || host == "::1") {
+                return listOf(java.net.Proxy.NO_PROXY)
+            }
+            val proxy = store.activeProxy()
+            return if (proxy != null) listOf(proxy) else listOf(java.net.Proxy.NO_PROXY)
+        }
+
+        override fun connectFailed(
+            uri: java.net.URI?,
+            sa: java.net.SocketAddress?,
+            ioe: java.io.IOException?
+        ) {
+            Log.w("Repo", "Proxy connection failed for ${uri?.host}: ${ioe?.message}")
+        }
+    }
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(180, TimeUnit.SECONDS)
+        .proxySelector(dynamicProxySelector)
         // Ordonnanceur par défaut (5 requêtes par hôte) : les middlewares
         // coupent la session quand le portail reçoit une rafale de pages, et la
         // catégorie revenait alors vide. Le nombre de pages demandées en
@@ -68,6 +92,7 @@ class Repo(context: Context) {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        .proxySelector(dynamicProxySelector)
         // HTTP/1.1 forcé pour les flux IPTV (évite les gels HTTP/2 sur certains proxys nginx).
         .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
         .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
@@ -115,6 +140,7 @@ class Repo(context: Context) {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .callTimeout(6, TimeUnit.SECONDS)
+        .proxySelector(dynamicProxySelector)
         .dns(Doh.resolver(store))
         .build()
 
@@ -1986,4 +2012,66 @@ class Repo(context: Context) {
     /** Taille du cache disque d'une IPTV précise, en octets. */
     fun cacheSizeForPlaylist(id: String): Long =
         store.cacheSizeForPlaylist(id)
+
+    /**
+     * Repli multi-playlist sur le direct : cherche une chaîne équivalente (flux
+     * HTTP direct) dans les autres playlists enregistrées en cache, sans changer
+     * la playlist active.
+     */
+    suspend fun findLiveFailoverChannel(
+        channelName: String,
+        preferHevc: Boolean,
+        triedKeys: Set<String>
+    ): Pair<PlaylistConfig, Channel>? = withContext(Dispatchers.IO) {
+        fun baseKey(name: String): String = name.lowercase(Locale.ROOT)
+            .replace(Regex("\\b(4k|uhd|fhd|hd|sd|hevc|h265|1080p|720p|480p|low|hq|backup|fr|france)\\b"), " ")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        fun isHevc(name: String): Boolean {
+            val u = name.uppercase(Locale.ROOT)
+            return u.contains("HEVC") || u.contains("H265") || u.contains("H.265")
+        }
+        fun qualityRank(name: String): Int {
+            val u = name.uppercase(Locale.ROOT)
+            return when {
+                u.contains("4K") || u.contains("UHD") || u.contains("2160") -> 4
+                u.contains("FHD") || u.contains("1080") -> 3
+                u.contains("HD") || u.contains("720") -> 2
+                u.contains("SD") || u.contains("480") || u.contains("LOW") -> 1
+                else -> 2
+            }
+        }
+        val targetKey = baseKey(channelName)
+        if (targetKey.length < 2) return@withContext null
+        val activeId = store.activePlaylistId
+        val others = store.playlists.filter { it.id != activeId && it.id.isNotBlank() }
+        var best: Pair<PlaylistConfig, Channel>? = null
+        var bestScore = Int.MIN_VALUE
+        for (pl in others) {
+            val list = runCatching { store.loadChannelsForPlaylist(pl.id) }.getOrDefault(emptyList())
+            for (ch in list) {
+                val url = ch.url.trim()
+                if (!url.startsWith("http://", ignoreCase = true) &&
+                    !url.startsWith("https://", ignoreCase = true)
+                ) continue
+                if (url.contains("127.0.0.1") || url.contains("localhost")) continue
+                val key = "ext:${pl.id}:${ch.id}"
+                if (key in triedKeys) continue
+                if (baseKey(ch.name) != targetKey) continue
+                val rank = qualityRank(ch.name)
+                var score = when (rank) {
+                    2 -> 30
+                    1 -> 25
+                    3 -> 15
+                    else -> 5
+                }
+                if (preferHevc && isHevc(ch.name)) score += 20
+                if (score > bestScore) {
+                    bestScore = score
+                    best = pl to ch
+                }
+            }
+        }
+        best
+    }
 }

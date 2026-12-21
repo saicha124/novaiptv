@@ -1274,6 +1274,48 @@ class Store(context: Context) {
             com.novatv.player.util.Doh.clearCache()
         }
 
+    /** Préférer HEVC / H.265 en soirée (18h-00h) : ~40 % de débit économisé. */
+    var preferHevcEvening: Boolean
+        get() = bool("preferHevcEvening", true)
+        set(value) = putBool("preferHevcEvening", value)
+
+    /** Tunneling matériel Audio/Vidéo (Mi Box S, optionnel). */
+    var hardwareTunneling: Boolean
+        get() = bool("hardwareTunneling", false)
+        set(value) = putBool("hardwareTunneling", value)
+
+    /** Proxy HTTP / SOCKS5 optionnel (anti-bridage peering FAI). */
+    var proxyEnabled: Boolean
+        get() = bool("proxyEnabled", false)
+        set(value) = putBool("proxyEnabled", value)
+
+    /** Type de proxy : "http" ou "socks". */
+    var proxyType: String
+        get() = str("proxyType", "http").lowercase(Locale.ROOT).let {
+            if (it == "socks") "socks" else "http"
+        }
+        set(value) = putStr("proxyType", if (value.equals("socks", true)) "socks" else "http")
+
+    /** Hôte du proxy (IP ou domaine). */
+    var proxyHost: String
+        get() = str("proxyHost", "").trim()
+        set(value) = putStr("proxyHost", value.trim())
+
+    /** Port du proxy (1..65535). */
+    var proxyPort: Int
+        get() = int("proxyPort", 0).coerceIn(0, 65535)
+        set(value) = putInt("proxyPort", value.coerceIn(0, 65535))
+
+    /** Proxy actif prêt pour OkHttp (sans résolution DNS bloquante). */
+    fun activeProxy(): java.net.Proxy? {
+        if (!proxyEnabled) return null
+        val host = proxyHost
+        val port = proxyPort
+        if (host.isBlank() || port !in 1..65535) return null
+        val type = if (proxyType == "socks") java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
+        return java.net.Proxy(type, java.net.InetSocketAddress.createUnresolved(host, port))
+    }
+
     /** Mode DNS : "smart", "cloudflare", "google", "quad9", "system". */
     var dnsMode: String
         get() = str("dnsMode", "smart")
