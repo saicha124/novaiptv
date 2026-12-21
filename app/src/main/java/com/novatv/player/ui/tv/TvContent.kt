@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +36,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.novatv.player.App
 import kotlinx.coroutines.delay
 
 data class ChannelRow(val id: String, val name: String, val number: Int, val quality: String = "HD")
@@ -121,7 +133,6 @@ fun TopInfoSection(
 ) {
     val name = playingChannel?.name ?: focusedChannel?.name
     val quality = playingChannel?.let { qualityOf(it.name) } ?: focusedChannel?.quality ?: "HD"
-    var miniFocused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -132,52 +143,13 @@ fun TopInfoSection(
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(Modifier.fillMaxSize()) {
-            // MiniPlayer
-            Box(
-                modifier = Modifier
-                    .width(305.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black)
-                    .border(
-                        if (miniFocused) 2.5.dp else 1.5.dp,
-                        if (miniFocused) Color.White else TvColors.Accent.copy(alpha = 0.45f),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .onFocusChanged { miniFocused = it.isFocused }
-                    .clickable { onMiniPlayerClick() }
-            ) {
-                if (name == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Aucune chaîne", color = Color.White.copy(alpha = 0.5f))
-                    }
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(name, color = Color.White.copy(alpha = 0.7f))
-                    }
-                    // Live badge
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                            .background(TvColors.LiveRed.copy(alpha = 0.9f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("● EN DIRECT", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                    // Quality badge
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
-                            .border(1.dp, qualityColor(quality), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(quality, color = qualityColor(quality), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+            // MiniPlayer vidéo réel (ExoPlayer muet, comme l'aperçu TV)
+            TvMiniPlayer(
+                channel = playingChannel,
+                name = name,
+                quality = quality,
+                onClick = onMiniPlayerClick
+            )
             Spacer(Modifier.width(20.dp))
             // Metadata
             Column(modifier = Modifier.weight(1f)) {
@@ -262,6 +234,168 @@ fun TopInfoSection(
                         modifier = Modifier.clickable { onEnterPip() }
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Mini-player de l'écran TV : joue la chaîne survolée en muet dans un petit
+ * lecteur vidéo. Le flux est résolu hors du fil principal, le lecteur est mis
+ * en pause quand l'application passe en arrière-plan et libéré dès que
+ * l'écran TV se ferme (le décodeur reste libre pour le plein écran).
+ */
+@Composable
+private fun TvMiniPlayer(
+    channel: Channel?,
+    name: String?,
+    quality: String,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val repo = remember { (context.applicationContext as App).repo }
+    var miniFocused by remember { mutableStateOf(false) }
+    val enabled = remember { repo.store.tvMiniPlayer && !repo.store.ecoMode }
+    var status by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+
+    // L'application passe en arrière-plan : le lecteur est libéré tout de suite
+    // pour rendre le décodeur disponible (plein écran, autre application).
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isResumed = false
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    DisposableEffect(enabled, isResumed) {
+        val exo = if (enabled && isResumed) {
+            ExoPlayer.Builder(context).build().apply {
+                volume = if (repo.store.tvMiniPlayerMuted) 0f else 0.4f
+                playWhenReady = true
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        when (state) {
+                            Player.STATE_READY -> status = null
+                            Player.STATE_BUFFERING -> status = "Chargement de l'aperçu…"
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        status = "Aperçu indisponible"
+                    }
+                })
+            }
+        } else null
+        player = exo
+        onDispose {
+            if (player === exo) player = null
+            exo?.release()
+        }
+    }
+
+    LaunchedEffect(channel?.id, enabled, isResumed, player) {
+        val ch = channel
+        val exo = player
+        if (!enabled) {
+            status = "Aperçu vidéo désactivé"
+            return@LaunchedEffect
+        }
+        if (!isResumed || exo == null) return@LaunchedEffect
+        if (ch == null) {
+            status = "Aucune chaîne"
+            exo.stop()
+            return@LaunchedEffect
+        }
+        if (repo.isLocked(ch)) {
+            status = "Chaîne verrouillée"
+            exo.stop()
+            return@LaunchedEffect
+        }
+        status = "Chargement de l'aperçu…"
+        val url = runCatching { repo.streamUrl(ch) }.getOrDefault("")
+        if (url.isBlank()) {
+            status = "Aperçu indisponible"
+            return@LaunchedEffect
+        }
+        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    Box(
+        modifier = Modifier
+            .width(305.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black)
+            .border(
+                if (miniFocused) 2.5.dp else 1.5.dp,
+                if (miniFocused) Color.White else TvColors.Accent.copy(alpha = 0.45f),
+                RoundedCornerShape(10.dp)
+            )
+            .onFocusChanged { miniFocused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        if (player != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        isFocusable = false
+                        isClickable = false
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        this.player = player
+                    }
+                },
+                update = { view -> view.player = player },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        val overlay = status ?: if (name == null) "Aucune chaîne" else null
+        if (overlay != null) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (name != null) "$name · $overlay" else overlay,
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    maxLines = 2
+                )
+            }
+        }
+        if (name != null) {
+            // Live badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .background(TvColors.LiveRed.copy(alpha = 0.9f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text("● EN DIRECT", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            // Quality badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
+                    .border(1.dp, qualityColor(quality), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(quality, color = qualityColor(quality), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

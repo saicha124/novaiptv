@@ -9,9 +9,11 @@ import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
 import com.novatv.player.model.Program
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class TvUiState(
     val loading: Boolean = true,
@@ -32,9 +34,18 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
     fun load() {
         viewModelScope.launch {
             _state.value = TvUiState(loading = true)
-            repo.loadFromCache()
-            val raw = repo.visibleChannels()
-            val channels = deduplicateChannels(raw)
+            withContext(Dispatchers.IO) { repo.loadFromCache() }
+            var channels = deduplicateChannels(repo.visibleChannels())
+            // Cache vide alors qu'une IPTV est configurée : on télécharge les
+            // chaînes depuis la source active, puis on relit la liste.
+            if (channels.isEmpty() && repo.store.hasSource) {
+                val refreshed = runCatching {
+                    withContext(Dispatchers.IO) { repo.refresh(includeEpg = true) }
+                }.getOrNull()
+                if (refreshed?.isSuccess == true) {
+                    channels = deduplicateChannels(repo.visibleChannels())
+                }
+            }
             val groups = repo.groups(channels)
             _state.value = TvUiState(
                 loading = false,

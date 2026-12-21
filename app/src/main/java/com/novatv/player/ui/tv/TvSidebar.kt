@@ -83,6 +83,7 @@ import com.novatv.player.ui.PreferencesActivity
 import com.novatv.player.ui.ProfileActivity
 import com.novatv.player.ui.RecordingsActivity
 import com.novatv.player.ui.SearchActivity
+import com.novatv.player.ui.TvActivity
 import com.novatv.player.ui.VodActivity
 
 data class SidebarItem(val label: String, val icon: ImageVector, val key: String)
@@ -117,10 +118,10 @@ val SIDEBAR_SECONDARY_ITEMS = listOf(
 fun openSidebarDestination(activity: Activity, key: String): Boolean {
     val intent: Intent = when (key) {
         "home" -> return false
-        // Ces entrées restent sur l'écran TV, qui montre bouquets, catégories
-        // et programmes du moment.
+        // Ces entrées ouvrent l'écran TV (bouquets, catégories, programmes et
+        // mini-player vidéo), pas l'ancien écran XML.
         "tv", "bouquet", "now", "evening", "history" ->
-            Intent(activity, MainActivity::class.java)
+            Intent(activity, TvActivity::class.java)
         "movies" -> Intent(activity, VodActivity::class.java)
             .putExtra(VodActivity.EXTRA_KIND, VodItem.KIND_MOVIE)
         "series" -> Intent(activity, VodActivity::class.java)
