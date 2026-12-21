@@ -47,14 +47,22 @@ class Repo(context: Context) {
         if (item.sourceId.isNullOrBlank()) item.copy(sourceId = playlistId) else item
     }
 
+    /** Compteur d'échecs proxy et fenêtre de repli direct (auto-failover 60 s). */
+    @Volatile private var proxyFailCount = 0
+    @Volatile private var proxyBypassUntilMs = 0L
+
     /**
      * Sélecteur de proxy dynamique (HTTP / SOCKS5) : s'applique immédiatement
-     * sans redémarrer l'app et contourne toujours les proxies locaux (127.0.0.1).
+     * sans redémarrer l'app, contourne toujours les proxies locaux (127.0.0.1)
+     * et bascule automatiquement en direct pendant 60 s après 2 échecs.
      */
     private val dynamicProxySelector = object : java.net.ProxySelector() {
         override fun select(uri: java.net.URI?): List<java.net.Proxy> {
             val host = uri?.host?.lowercase(Locale.ROOT).orEmpty()
             if (host.isBlank() || host == "127.0.0.1" || host == "localhost" || host == "::1") {
+                return listOf(java.net.Proxy.NO_PROXY)
+            }
+            if (System.currentTimeMillis() < proxyBypassUntilMs) {
                 return listOf(java.net.Proxy.NO_PROXY)
             }
             val proxy = store.activeProxy()
@@ -66,7 +74,13 @@ class Repo(context: Context) {
             sa: java.net.SocketAddress?,
             ioe: java.io.IOException?
         ) {
-            Log.w("Repo", "Proxy connection failed for ${uri?.host}: ${ioe?.message}")
+            proxyFailCount++
+            Log.w("Repo", "Proxy connection failed ($proxyFailCount) for ${uri?.host}: ${ioe?.message}")
+            if (proxyFailCount >= 2 && store.activeProxy() != null) {
+                proxyFailCount = 0
+                proxyBypassUntilMs = System.currentTimeMillis() + 60_000L
+                com.novatv.player.util.TimingLog.log("proxy: indisponible -> repli direct 60 s")
+            }
         }
     }
 

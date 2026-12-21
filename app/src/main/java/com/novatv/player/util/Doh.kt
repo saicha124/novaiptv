@@ -138,7 +138,7 @@ object Doh {
                     .filter { !isPoisoned(it, host) }
             }.getOrDefault(emptyList())
             if (found.isNotEmpty()) {
-                val sorted = prioritizeIpv4(found)
+                val sorted = rankFastestIpv4(prioritizeIpv4(found))
                 lastWorkingIdx = idx
                 cache[host] = now to sorted
                 return sorted
@@ -169,6 +169,41 @@ object Doh {
                 val data = record.get("data")?.asString ?: return@mapNotNull null
                 runCatching { InetAddress.getByName(data.trim()) }.getOrNull()
             }
+        }
+    }
+
+    /**
+     * « Happy Eyeballs » TCP : lorsque le DoH renvoie plusieurs IPv4 pour un
+     * même CDN, teste en parallèle leur latence de connexion (port 80, 1,2 s)
+     * et place l'IP la moins congestionnée en tête de liste.
+     */
+    private fun rankFastestIpv4(addresses: List<InetAddress>): List<InetAddress> {
+        val v4 = addresses.filterIsInstance<Inet4Address>().take(4)
+        if (v4.size < 2) return addresses
+        val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        val latch = java.util.concurrent.CountDownLatch(v4.size)
+        v4.forEach { addr ->
+            Thread {
+                val start = System.nanoTime()
+                val ok = runCatching {
+                    java.net.Socket().use { s ->
+                        s.tcpNoDelay = true
+                        s.connect(java.net.InetSocketAddress(addr, 80), 1_200)
+                    }
+                    true
+                }.getOrDefault(false)
+                results[addr.hostAddress.orEmpty()] = if (ok) {
+                    System.nanoTime() - start
+                } else {
+                    Long.MAX_VALUE
+                }
+                latch.countDown()
+            }.apply { isDaemon = true; name = "novatv-happy-eyeballs"; start() }
+        }
+        runCatching { latch.await(1_400L, TimeUnit.MILLISECONDS) }
+        return addresses.sortedBy { addr ->
+            if (addr is Inet4Address) results[addr.hostAddress.orEmpty()] ?: (Long.MAX_VALUE - 1)
+            else Long.MAX_VALUE
         }
     }
 

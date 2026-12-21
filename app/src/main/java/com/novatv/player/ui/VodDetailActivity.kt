@@ -19,8 +19,11 @@ import com.novatv.player.model.VodItem
 import com.novatv.player.model.VodSeason
 import com.novatv.player.ui.adapter.SeasonShelfAdapter
 import androidx.media3.exoplayer.offline.Download
+import com.novatv.player.playback.EveningPrepItem
+import com.novatv.player.playback.EveningPrepScheduler
 import com.novatv.player.playback.PopcornProxy
 import com.novatv.player.util.OfflineDownloads
+import com.novatv.player.util.PreconnectHelper
 import com.novatv.player.util.SpeedProbe
 import com.novatv.player.util.VodCache
 import com.novatv.player.util.detectLanguage
@@ -353,7 +356,7 @@ class VodDetailActivity : AppCompatActivity() {
         }
     }
 
-    /** Pré-télécharge 300 Mo dans le cache Popcorn (USB ou eMMC) pour une lecture soirée sans coupure. */
+    /** Pré-télécharge 300 Mo maintenant ou planifie la préparation pendant les heures creuses (03h–11h). */
     private fun prepareForEveningTarget() {
         if (preparingEvening) {
             PopcornProxy.cancelEveningPrep()
@@ -366,6 +369,59 @@ class VodDetailActivity : AppCompatActivity() {
         val target = targetEpisode(details)
         val keyId = target?.id ?: current.id
         if (keyId.isBlank()) return
+        details?.url?.takeIf { it.isNotBlank() }?.let { PreconnectHelper.warmUrl(it) }
+        val queueSize = repo.store.eveningPrepQueue().size
+        val options = mutableListOf(
+            "Préparer maintenant (300 Mo)",
+            "Planifier cette nuit (03h–11h · Wi-Fi)"
+        )
+        if (queueSize > 0) {
+            options.add("Vider la file nocturne ($queueSize)")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Regarder ce soir sans coupure")
+            .setItems(options.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> startImmediateEveningPrep(current, target, keyId)
+                    1 -> {
+                        val title = if (target != null) {
+                            "${current.name.orEmpty()} · S${target.season}E${target.number}"
+                        } else {
+                            current.name.orEmpty()
+                        }
+                        repo.store.enqueueEveningPrep(
+                            EveningPrepItem(
+                                vodId = keyId,
+                                title = title,
+                                cmd = (target?.cmd ?: current.cmd).orEmpty(),
+                                episodeNumber = target?.number ?: 0,
+                                directUrl = if (target == null) details?.url.orEmpty() else "",
+                                targetBytes = 350L * 1024L * 1024L
+                            )
+                        )
+                        EveningPrepScheduler.schedule(this@VodDetailActivity)
+                        Toast.makeText(
+                            this@VodDetailActivity,
+                            "Planifié pour les heures creuses (03h–11h)",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    2 -> {
+                        repo.store.saveEveningPrepQueue(emptyList())
+                        EveningPrepScheduler.cancel(this@VodDetailActivity)
+                        Toast.makeText(this@VodDetailActivity, "File nocturne vidée", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun startImmediateEveningPrep(
+        current: VodItem,
+        target: VodEpisode?,
+        keyId: String
+    ) {
         preparingEvening = true
         binding.btnPrepareEvening.text = "Préparation… 0/300 Mo"
         lifecycleScope.launch {

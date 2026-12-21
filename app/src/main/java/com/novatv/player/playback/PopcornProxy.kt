@@ -59,6 +59,11 @@ object PopcornProxy {
     private const val RESET_COOLDOWN_MS = 25_000L
     /** Calibrateur adaptatif Micro-Burst Range (1 Mo / 2 Mo / 4 Mo / 8 Mo). */
     private val burstCalibrator = BurstSizeCalibrator()
+    /** Nombre de workers parallèles max en mode Striping (3 en soirée, repli à 1 si 429/503). */
+    @Volatile private var maxBoostWorkers = 3
+    @Volatile private var activeHost = ""
+    @Volatile private var lastProfileSaveAtMs = 0L
+    @Volatile private var appRef: App? = null
     /** Cooldown du mode Micro-Burst après un refus HTTP temporaire (429/509). */
     private const val MICRO_BURST_COOLDOWN_MS = 30_000L
     /** Watchdog VOD (vionix_native) : coupe une socket figée après 6,5 s sans octet. */
@@ -228,6 +233,8 @@ object PopcornProxy {
         stop()
         if (url.isBlank()) return null
         val app = context.applicationContext as? App ?: return null
+        appRef = app
+        activeHost = runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
         this.durationSec = durationSec
         client = app.repo.mediaClient().newBuilder()
             .readTimeout(UPSTREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
@@ -248,11 +255,16 @@ object PopcornProxy {
         finished = false
         rangeSupported = true
         parallelBoostDisabled = false
+        maxBoostWorkers = if (buffer.isPeakHours()) 3 else 2
         boostFailures = 0
         boostCooldownUntilMs = 0L
         burstModeActive = buffer.isPeakHours()
         burstCooldownUntilMs = 0L
-        burstCalibrator.reset()
+        val hourNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val initialBurst = CdnHourlyProfile(app.repo.store.cdnHourlyRaw)
+            .recommendedBurstBytes(activeHost, hourNow)
+        burstCalibrator.reset(initialBurst)
+        lastProfileSaveAtMs = 0L
         forceFreshSocket = false
         uselessResets = 0
         resetCheckPending = false
@@ -657,7 +669,7 @@ object PopcornProxy {
                 minOf(offset + burstSize - 1L, totalBytes - 1L)
             } else -1L
             val burstMidOffset = if (useMicroBurst) offset + (burstEnd - offset + 1L) / 2L else -1L
-            var burstStartMs = nowReq
+            var burstStartMs = 0L
             var burstMidMs = 0L
             val request = Request.Builder()
                 .url(url)
@@ -831,6 +843,7 @@ object PopcornProxy {
                             val firstSec = if (burstMidMs > burstStartMs) (burstMidMs - burstStartMs) / 1000.0 else 0.0
                             val tailSec = if (burstMidMs > 0L && nowByte > burstMidMs) (nowByte - burstMidMs) / 1000.0 else 0.0
                             val overallMbps = totalBurstBytes * 8.0 / totalSec / 1_000_000.0
+                            recordHourlySample(overallMbps, nowByte)
                             val firstMbps = if (firstSec > 0.0) halfBytes * 8.0 / firstSec / 1_000_000.0 else 0.0
                             val tailMbps = if (tailSec > 0.0) tailBytes * 8.0 / tailSec / 1_000_000.0 else 0.0
                             val adjusted = burstCalibrator.recordBurst(
@@ -966,12 +979,24 @@ object PopcornProxy {
         return mbps < required * 0.85
     }
 
+    /** Mémorise le débit réel mesuré par (hôte CDN, heure) sans saturer le disque. */
+    private fun recordHourlySample(mbps: Double, nowMs: Long) {
+        if (activeHost.isBlank() || mbps <= 0.05) return
+        if (nowMs - lastProfileSaveAtMs < 20_000L) return
+        lastProfileSaveAtMs = nowMs
+        val store = appRef?.repo?.store ?: return
+        runCatching {
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val profile = CdnHourlyProfile(store.cdnHourlyRaw)
+            profile.record(activeHost, hour, mbps)
+            store.cdnHourlyRaw = profile.serialize()
+        }
+    }
+
     /**
-     * Parallel Boost résilient : s'active en cas de déficit ou pendant les heures
-     * chargées (18h-00h), jusqu'à 140 Mo / 150 s d'avance (dans le quota Mi Box S).
-     * Inclut un watchdog 6,5 s, une priorité anti-trou (N+1 si réserve < 30 s) et
-     * un cooldown progressif (15 s -> 30 s -> 60 s) sur erreur transitoire au lieu
-     * d'une coupure définitive.
+     * Multi-connexion Range « Striping » (jusqu'à 3 sockets simultanées en soirée)
+     * avec curseur atomique partagé, watchdog 6,5 s par socket, et repli auto à
+     * 1 socket (cooldown 15/30/60 s) sur `429/503/509`.
      */
     private fun maybeStartBoost(url: String, myGen: Int) {
         if (parallelBoostDisabled || !rangeSupported || totalBytes <= 0L) return
@@ -983,81 +1008,90 @@ object PopcornProxy {
         val blockCache = cache ?: return
         val maxAhead = minOf(140L * 1024L * 1024L, blockCache.maxCacheBytes / 2)
         val current = scope ?: return
+        val workerCount = maxBoostWorkers.coerceIn(1, 3)
+        val leadAhead = if (cachedAheadSeconds() < 30) 1L else 2L
+        val nextBlock = java.util.concurrent.atomic.AtomicLong(downOffset / BLOCK + leadAhead)
         boostJob = current.launch {
-            runCatching {
-                val leadAhead = if (cachedAheadSeconds() < 30) 1L else 2L
-                var index = downOffset / BLOCK + leadAhead
-                val http = client ?: return@launch
-                while (!stopped && downloadGen.get() == myGen && (index * BLOCK) - downOffset < maxAhead) {
-                    if (blockCache.isBlockComplete(index)) {
-                        index++
-                        continue
-                    }
-                    val from = index * BLOCK
-                    val to = minOf(from + BLOCK - 1, totalBytes - 1)
-                    if (from > to) break
-                    val request = Request.Builder()
-                        .url(url)
-                        .header("Range", "bytes=$from-$to")
-                        .header("Connection", "close")
-                        .build()
-                    val call = http.newCall(request)
-                    var lastBoostByteAt = System.currentTimeMillis()
-                    val watchdog = current.launch {
+            val http = client ?: return@launch
+            TimingLog.log("popcorn: striping $workerCount socket(s) parallèle(s) · offset=${downOffset / (1024 * 1024)} Mo")
+            val jobs = (0 until workerCount).map {
+                launch {
+                    runCatching {
+                        val chunk = ByteArray(256 * 1024)
                         while (!stopped && downloadGen.get() == myGen) {
-                            delay(500L)
-                            if (System.currentTimeMillis() - lastBoostByteAt >= VOD_WATCHDOG_SILENCE_MS) {
-                                runCatching { call.cancel() }
-                                break
+                            val minUseful = downOffset / BLOCK + 1L
+                            var index = nextBlock.getAndIncrement()
+                            if (index < minUseful) {
+                                nextBlock.compareAndSet(index + 1L, minUseful)
+                                index = minUseful
                             }
-                        }
-                    }
-                    try {
-                        call.execute().use { response ->
-                            val code = response.code
-                            if (code == 401 || code == 403 || code == 404 || code == 410 ||
-                                code == 429 || code == 451 || code == 456 || code != 206
-                            ) {
-                                if (code == 429 || code == 509) {
-                                    boostFailures++
-                                    val waitMs = (15_000L shl (boostFailures - 1).coerceAtMost(2)).coerceAtMost(60_000L)
-                                    boostCooldownUntilMs = System.currentTimeMillis() + waitMs
-                                } else {
-                                    parallelBoostDisabled = true
+                            if ((index * BLOCK) - downOffset >= maxAhead) break
+                            if (blockCache.isBlockComplete(index)) continue
+                            val from = index * BLOCK
+                            val to = minOf(from + BLOCK - 1, totalBytes - 1)
+                            if (from > to) break
+                            val request = Request.Builder()
+                                .url(url)
+                                .header("Range", "bytes=$from-$to")
+                                .header("Connection", "close")
+                                .build()
+                            val call = http.newCall(request)
+                            var lastBoostByteAt = System.currentTimeMillis()
+                            val watchdog = launch {
+                                while (!stopped && downloadGen.get() == myGen) {
+                                    delay(500L)
+                                    if (System.currentTimeMillis() - lastBoostByteAt >= VOD_WATCHDOG_SILENCE_MS) {
+                                        runCatching { call.cancel() }
+                                        break
+                                    }
                                 }
-                                return@use
                             }
-                            boostFailures = 0
-                            val body = response.body ?: return@use
-                            val stream = body.byteStream()
-                            val chunk = ByteArray(READ_BUFFER)
-                            var at = from
-                            while (!stopped && downloadGen.get() == myGen) {
-                                val read = stream.read(chunk)
-                                if (read <= 0) break
-                                blockCache.writeBytes(at, chunk, 0, read)
-                                at += read
-                                val nowByte = System.currentTimeMillis()
-                                lastBoostByteAt = nowByte
-                                lastUpstreamAt = nowByte
-                                buffer.recordBytesDownloaded(read.toLong(), nowByte)
-                                if (at > to) break
+                            try {
+                                call.execute().use { response ->
+                                    val code = response.code
+                                    if (code != 206) {
+                                        if (code == 429 || code == 503 || code == 509) {
+                                            boostFailures++
+                                            if (maxBoostWorkers > 1) maxBoostWorkers = 1
+                                            val waitMs = (15_000L shl (boostFailures - 1).coerceAtMost(2)).coerceAtMost(60_000L)
+                                            boostCooldownUntilMs = System.currentTimeMillis() + waitMs
+                                            TimingLog.log("popcorn: striping HTTP $code -> repli $maxBoostWorkers socket (pause ${waitMs / 1000}s)")
+                                        } else if (code == 401 || code == 403 || code == 404 || code == 410 || code == 451 || code == 456) {
+                                            parallelBoostDisabled = true
+                                        }
+                                        return@use
+                                    }
+                                    boostFailures = 0
+                                    val body = response.body ?: return@use
+                                    val stream = body.byteStream()
+                                    var at = from
+                                    while (!stopped && downloadGen.get() == myGen) {
+                                        val read = stream.read(chunk)
+                                        if (read <= 0) break
+                                        blockCache.writeBytes(at, chunk, 0, read)
+                                        at += read
+                                        val nowByte = System.currentTimeMillis()
+                                        lastBoostByteAt = nowByte
+                                        lastUpstreamAt = nowByte
+                                        buffer.recordBytesDownloaded(read.toLong(), nowByte)
+                                        if (at > to) break
+                                    }
+                                }
+                            } finally {
+                                watchdog.cancel()
                             }
+                            if (parallelBoostDisabled || System.currentTimeMillis() < boostCooldownUntilMs) break
                         }
-                    } finally {
-                        watchdog.cancel()
+                    }.onFailure {
+                        boostFailures++
+                        if (maxBoostWorkers > 1) maxBoostWorkers = 1
+                        val waitMs = (15_000L shl (boostFailures - 1).coerceAtMost(2)).coerceAtMost(60_000L)
+                        boostCooldownUntilMs = System.currentTimeMillis() + waitMs
+                        Log.w(TAG, "[VOD_BOOST] pause ${waitMs / 1000}s après erreur transitoire")
                     }
-                    if (parallelBoostDisabled || System.currentTimeMillis() < boostCooldownUntilMs) break
-                    // Recentrage dynamique anti-trou si le téléchargeur principal est en retard.
-                    val minUseful = downOffset / BLOCK + 1L
-                    index = maxOf(index + 1L, minUseful)
                 }
-            }.onFailure {
-                boostFailures++
-                val waitMs = (15_000L shl (boostFailures - 1).coerceAtMost(2)).coerceAtMost(60_000L)
-                boostCooldownUntilMs = System.currentTimeMillis() + waitMs
-                Log.w(TAG, "[VOD_BOOST] pause ${waitMs / 1000}s après erreur transitoire")
             }
+            jobs.forEach { it.join() }
         }
     }
 

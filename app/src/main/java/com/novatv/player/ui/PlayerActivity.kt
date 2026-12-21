@@ -1906,7 +1906,11 @@ class PlayerActivity : AppCompatActivity() {
         if (repo.store.hasRetardOverride(key)) return repo.store.retardFor(key)
         val base = repo.store.startRetardSec
         if (repo.store.autoEveningRetard && isEveningHours()) {
-            return maxOf(base, 60)
+            val host = runCatching { java.net.URI(currentUrl).host.orEmpty() }.getOrDefault("")
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val learned = com.novatv.player.playback.CdnHourlyProfile(repo.store.cdnHourlyRaw)
+                .recommendedStartDelaySec(host, hour) ?: 60
+            return maxOf(base, learned, 60)
         }
         return base
     }
@@ -2586,6 +2590,7 @@ class PlayerActivity : AppCompatActivity() {
             current?.name ?: binding.channelName.text?.toString().orEmpty()
         }
         val hlsSource = LiveDvr.isHls(url) || LiveDvr.isHls(playbackUrl)
+        com.novatv.player.util.PreconnectHelper.warmUrl(playbackUrl)
         if (directMode && downloaded == null && dvrLocalUrl.isBlank() &&
             repo.store.vodCache && !hlsSource
         ) {
@@ -3313,7 +3318,8 @@ class PlayerActivity : AppCompatActivity() {
                         totalAhead,
                         deficit,
                         dvr.stalled,
-                        rebufferCount
+                        rebufferCount,
+                        smoothMode = repo.store.smoothPidSpeed
                     )
                     if (next != null) {
                         refillSpeed = next
@@ -3388,7 +3394,8 @@ class PlayerActivity : AppCompatActivity() {
                 aheadSec + diskSec,
                 deficit && !PopcornProxy.bufferFullPaused,
                 zeroSpeed,
-                rebufferCount
+                rebufferCount,
+                smoothMode = repo.store.smoothPidSpeed
             )
             if (next != null) {
                 refillSpeed = next

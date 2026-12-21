@@ -1316,6 +1316,37 @@ class Store(context: Context) {
         return java.net.Proxy(type, java.net.InetSocketAddress.createUnresolved(host, port))
     }
 
+    /** Régulateur continu PID (0,90× ↔ 1,03×) en mode soirée. */
+    var smoothPidSpeed: Boolean
+        get() = bool("smoothPidSpeed", true)
+        set(value) = putBool("smoothPidSpeed", value)
+
+    /** Apprentissage local du débit réel par hôte CDN et heure (0..23). */
+    var cdnHourlyRaw: String
+        get() = str("cdnHourlyRaw", "")
+        set(value) = putStr("cdnHourlyRaw", value)
+
+    /** File de pré-téléchargement nocturne « Regarder ce soir » (03h–11h). */
+    fun eveningPrepQueue(): List<com.novatv.player.playback.EveningPrepItem> = runCatching {
+        val raw = str("eveningPrepQueue", "")
+        if (raw.isBlank()) emptyList()
+        else gson.fromJson<List<com.novatv.player.playback.EveningPrepItem>>(
+            raw,
+            object : TypeToken<List<com.novatv.player.playback.EveningPrepItem>>() {}.type
+        ) ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    fun saveEveningPrepQueue(items: List<com.novatv.player.playback.EveningPrepItem>) {
+        putStr("eveningPrepQueue", gson.toJson(items.take(12)))
+    }
+
+    fun enqueueEveningPrep(item: com.novatv.player.playback.EveningPrepItem) {
+        val list = eveningPrepQueue().toMutableList()
+        list.removeAll { it.vodId.isNotBlank() && it.vodId == item.vodId }
+        list.add(item)
+        saveEveningPrepQueue(list)
+    }
+
     /** Mode DNS : "smart", "cloudflare", "google", "quad9", "system". */
     var dnsMode: String
         get() = str("dnsMode", "smart")

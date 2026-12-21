@@ -655,10 +655,35 @@ object LiveDvr {
                         }
                     }
                     try {
+                        // Resynchronisation MPEG-TS (0x47 / 188 o) uniquement lors d'une
+                        // reconnexion amont afin d'éviter toute trame tronquée vers S905X.
+                        var needTsResync = attempt > 0
+                        var resyncChecked = 0
                         while (session.active) {
                             val n = input.read(chunk)
                             if (n < 0) throw IOException("flux terminé")
                             if (n == 0) continue
+                            var writeOff = 0
+                            var writeLen = n
+                            if (needTsResync) {
+                                val syncAt = TsResyncFilter.findSyncOffset(chunk, 0, n)
+                                if (syncAt >= 0) {
+                                    writeOff = syncAt
+                                    writeLen = n - syncAt
+                                    needTsResync = false
+                                    if (syncAt > 0) {
+                                        TimingLog.log("dvr: resynchro TS 0x47 (ignoré $syncAt o)")
+                                    }
+                                } else {
+                                    resyncChecked += n
+                                    if (resyncChecked >= 8 * 1024) {
+                                        // Flux non-TS (ex. fMP4/FLV) : ne pas bloquer.
+                                        needTsResync = false
+                                    } else {
+                                        continue
+                                    }
+                                }
+                            }
                             val now = System.currentTimeMillis()
                             if (session.downloadError != null) {
                                 session.downloadError = null
@@ -666,11 +691,11 @@ object LiveDvr {
                                     "dvr: amont rétabli · session=${session.config.id}"
                                 )
                             }
-                            ringWrite(session, chunk, 0, n)
+                            ringWrite(session, chunk, writeOff, writeLen)
                             session.lastWriteAt = now
                             gotBytes = true
                             everBytes = true
-                            rateSample(session, n, now)
+                            rateSample(session, writeLen, now)
                             if (now - session.lastAnchorAt >= ANCHOR_STEP_MS) {
                                 addAnchor(session, session.writePos, now)
                             }

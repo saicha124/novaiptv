@@ -23,6 +23,48 @@ class EveningShield {
         private const val COOLDOWN_MS = 12_000L
         /** Vitesse normale. */
         const val NORMAL_SPEED = 1.0f
+        /** Rattrapage maximal très doux (tonalité audio préservée par Sonic). */
+        const val CATCHUP_MAX_SPEED = 1.03f
+        /** Cible de coussin (s) pour le régulateur continu PID. */
+        const val PID_TARGET_SEC = 55.0
+    }
+
+    private var pidIntegral = 0.0
+
+    /**
+     * Régulateur continu PID ultra-doux (0,85×/0,90× ↔ 1,03×) :
+     * évite les sauts de paliers brusques et rattrape doucement le retard dès
+     * que la réserve dépasse largement la cible hors déficit.
+     */
+    fun smoothSpeed(
+        bufferedSec: Double,
+        deficit: Boolean,
+        zeroSpeed: Boolean,
+        targetSec: Double = PID_TARGET_SEC
+    ): Float {
+        if (!active) return NORMAL_SPEED
+        if (zeroSpeed && bufferedSec < 12.0) return if (vodMode) 0.65f else 0.60f
+        if (bufferedSec < 10.0) return if (vodMode) 0.65f else 0.60f
+        val error = bufferedSec - targetSec
+        // Intégrale bornée pour éviter tout dépassement (anti-windup).
+        pidIntegral = (pidIntegral + error * 0.002).coerceIn(-0.08, 0.03)
+        val kp = if (vodMode) 0.0018 else 0.0025
+        val base = if (deficit) (if (vodMode) 0.91 else 0.88) else 0.98
+        val raw = base + kp * error + pidIntegral
+        val minAllowed = when {
+            deficit && vodMode -> 0.85
+            deficit -> 0.70
+            vodMode -> 0.90
+            else -> 0.85
+        }
+        val maxAllowed = if (!deficit && !zeroSpeed && bufferedSec >= targetSec + 25.0) {
+            CATCHUP_MAX_SPEED.toDouble()
+        } else {
+            NORMAL_SPEED.toDouble()
+        }
+        val clamped = raw.coerceIn(minAllowed, maxAllowed)
+        // Arrondi au centième pour éviter les micro-reconfigurations Sonic inutiles.
+        return ((clamped * 100.0).toInt() / 100f)
     }
 
     /** Vrai quand le mode soirée est actif (réglage + plage 18 h - 00 h). */
@@ -48,6 +90,7 @@ class EveningShield {
         this.active = active
         this.vodMode = vodMode
         lastRebuffers = rebufferCount
+        pidIntegral = 0.0
         speed = when {
             !active -> NORMAL_SPEED
             vodMode -> VOD_START_SPEED
@@ -127,7 +170,8 @@ class EveningShield {
         deficit: Boolean,
         zeroSpeed: Boolean,
         rebufferCount: Int,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        smoothMode: Boolean = false
     ): Float? {
         if (!active) return null
         if (rebufferCount > lastRebuffers) {
@@ -145,10 +189,16 @@ class EveningShield {
                 return restart
             }
         }
-        val wanted = target(bufferedSec, deficit, zeroSpeed)
+        val wanted = if (smoothMode) {
+            smoothSpeed(bufferedSec, deficit, zeroSpeed)
+        } else {
+            target(bufferedSec, deficit, zeroSpeed)
+        }
         if (wanted == speed) return null
         val criticalDrop = wanted < speed && bufferedSec < 10.0
-        if (!criticalDrop && nowMs - lastChangeAt < COOLDOWN_MS) return null
+        val minCooldown = if (smoothMode) 4_000L else COOLDOWN_MS
+        if (!criticalDrop && nowMs - lastChangeAt < minCooldown) return null
+        if (smoothMode && !criticalDrop && kotlin.math.abs(wanted - speed) < 0.02f) return null
         speed = wanted
         lastChangeAt = nowMs
         return wanted

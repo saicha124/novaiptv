@@ -239,6 +239,7 @@ class PreferencesActivity : AppCompatActivity() {
         var preferHevcEvening by remember(tick) { mutableStateOf(store.preferHevcEvening) }
         var hardwareTunneling by remember(tick) { mutableStateOf(store.hardwareTunneling) }
         var eveningMode by remember(tick) { mutableStateOf(store.eveningMode) }
+        var smoothPidSpeed by remember(tick) { mutableStateOf(store.smoothPidSpeed) }
         var autoEveningRetard by remember(tick) { mutableStateOf(store.autoEveningRetard) }
         var reconnectAuto by remember(tick) { mutableStateOf(store.reconnectAuto) }
         var reconnectAttempts by remember(tick) { mutableIntStateOf(store.reconnectAttempts) }
@@ -627,6 +628,16 @@ class PreferencesActivity : AppCompatActivity() {
             ) {
                 eveningMode = it
                 store.eveningMode = it
+            }
+            SettToggle(
+                "Régulateur continu PID (0,90× ↔ 1,03×)",
+                smoothPidSpeed,
+                Icons.Default.Speed,
+                "Variation fluide + rattrapage doux dès que le tampon dépasse la cible",
+                accent
+            ) {
+                smoothPidSpeed = it
+                store.smoothPidSpeed = it
             }
             SettToggle(
                 "Retard Auto Soirée (18h-00h)",
