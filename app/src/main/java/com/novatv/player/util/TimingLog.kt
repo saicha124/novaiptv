@@ -1,6 +1,7 @@
 package com.novatv.player.util
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
@@ -376,6 +378,27 @@ object TimingLog {
             file
         )
         return Export(uri, file.absolutePath, body.count { it == '\n' })
+    }
+
+    /** Code de la demande du droit d'écriture dans Download. */
+    const val DOWNLOAD_PERMISSION_REQUEST = 41
+
+    /**
+     * Demande le droit d'écriture dans Download sur Android 6 à 9. Sans ce
+     * droit (box Android 8/9), la copie Download/NovaTV-journal-streaming.txt
+     * reste dans le dossier privé de l'application et semble ne pas être
+     * générée.
+     */
+    fun ensureDownloadPermission(activity: Activity) {
+        if (Build.VERSION.SDK_INT !in Build.VERSION_CODES.M..Build.VERSION_CODES.P) return
+        if (publicDownloadReady(activity)) return
+        runCatching {
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                DOWNLOAD_PERMISSION_REQUEST
+            )
+        }
     }
 
     /** Vrai si le dossier Download public est accessible en écriture. */

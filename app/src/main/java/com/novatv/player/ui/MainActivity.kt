@@ -187,15 +187,7 @@ class MainActivity : AppCompatActivity() {
         // Journal de lecture directement dans Download : sur Android 8/9 (Mi Box
         // S), le droit d'écriture doit être accordé, sinon la copie automatique
         // reste cachée dans Android/data et l'export échoue.
-        if (android.os.Build.VERSION.SDK_INT in 23..28 &&
-            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(
-                arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                9
-            )
-        }
+        TimingLog.ensureDownloadPermission(this)
         // Processus recréé sans être passé par le choix du profil : on y retourne,
         // pour ne jamais afficher les playlists d'un autre profil.
         if (Store.currentProfile.isBlank()) {

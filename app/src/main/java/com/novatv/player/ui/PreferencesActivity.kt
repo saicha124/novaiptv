@@ -1001,6 +1001,19 @@ class PreferencesActivity : AppCompatActivity() {
                 logsContent = ProviderHealth.format(report)
                 showLogsDialog = true
             }
+            SettAction("Exporter le journal", "Écrit un fichier daté dans Download et propose le partage", Icons.Default.Folder, NexoraColors.Cyan, accent = accent) {
+                val export = TimingLog.export(
+                    this@PreferencesActivity,
+                    TimingLog.header(this@PreferencesActivity, repo.channelCount)
+                )
+                val share = TimingLog.shareIntent(export)
+                if (share != null) {
+                    runCatching { startActivity(share) }
+                        .onFailure { toast("Journal écrit dans ${export.displayPath}") }
+                } else {
+                    toast("Journal écrit dans ${export.displayPath}")
+                }
+            }
 
             // === SAUVEGARDE & MISES À JOUR ===
             SettSection("💾  Sauvegarde & Mises à jour", accent)

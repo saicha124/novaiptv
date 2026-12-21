@@ -23,6 +23,7 @@ import com.novatv.player.ui.tv.TvColors
 import com.novatv.player.ui.tv.TvScreen
 import com.novatv.player.ui.tv.TvViewModel
 import com.novatv.player.ui.tv.openSidebarDestination
+import com.novatv.player.util.TimingLog
 import kotlinx.coroutines.launch
 
 class TvActivity : ComponentActivity() {
@@ -32,6 +33,7 @@ class TvActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TimingLog.ensureDownloadPermission(this)
         setContent {
             val vm: TvViewModel = viewModel()
             val state by vm.state.collectAsState()

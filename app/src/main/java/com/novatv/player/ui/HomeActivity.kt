@@ -15,6 +15,7 @@ import com.novatv.player.ui.home.HomeColors
 import com.novatv.player.ui.home.HomeScreen
 import com.novatv.player.ui.home.HomeViewModel
 import com.novatv.player.ui.tv.openSidebarDestination
+import com.novatv.player.util.TimingLog
 
 /**
  * Page d'accueil : c'est le premier écran après le choix du profil. Elle
@@ -24,6 +25,7 @@ import com.novatv.player.ui.tv.openSidebarDestination
 class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TimingLog.ensureDownloadPermission(this)
         setContent {
             val activity = this
             val vm: HomeViewModel = viewModel()

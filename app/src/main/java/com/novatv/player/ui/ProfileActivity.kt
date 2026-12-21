@@ -31,6 +31,9 @@ class ProfileActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Droit d'écriture dans Download sur Android 6 à 9 : sans lui, la copie
+        // automatique du journal reste dans Android/data et n'apparaît pas.
+        TimingLog.ensureDownloadPermission(this)
         binding = ActivityProfilesBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
