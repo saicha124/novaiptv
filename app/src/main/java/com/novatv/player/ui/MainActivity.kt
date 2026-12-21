@@ -235,6 +235,15 @@ class MainActivity : AppCompatActivity() {
         TimingLog.log("MainActivity.onCreate fin en ${System.currentTimeMillis() - tCreate} ms")
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        TimingLog.onDownloadPermissionResult(this, requestCode, grantResults)
+    }
+
     override fun onResume() {
         super.onResume()
         handler.post(clockTick)

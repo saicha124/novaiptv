@@ -56,6 +56,15 @@ class ProfileActivity : AppCompatActivity() {
         refresh()
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        TimingLog.onDownloadPermissionResult(this, requestCode, grantResults)
+    }
+
     private fun refresh() {
         val profiles = Profiles.list(this)
         val last = Profiles.last(this)

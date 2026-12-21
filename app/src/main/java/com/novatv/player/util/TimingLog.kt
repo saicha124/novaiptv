@@ -409,6 +409,25 @@ object TimingLog {
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
             ) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * À appeler depuis onRequestPermissionsResult des activités : si le droit
+     * d'écriture dans Download est accordé, on recopie le journal tout de suite
+     * (sinon la copie publique n'apparaît qu'au prochain journal, parfois
+     * plusieurs minutes plus tard).
+     */
+    fun onDownloadPermissionResult(
+        activity: Activity,
+        requestCode: Int,
+        grantResults: IntArray
+    ) {
+        if (requestCode != DOWNLOAD_PERMISSION_REQUEST) return
+        if (grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        ) {
+            flushMirror(activity)
+        }
+    }
+
     /** Emplacement réel de la copie automatique, à afficher dans Réglages. */
     fun journalLocation(context: Context): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || publicDownloadReady(context)) {

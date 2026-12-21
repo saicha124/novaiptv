@@ -1014,6 +1014,16 @@ class PreferencesActivity : AppCompatActivity() {
                     toast("Journal écrit dans ${export.displayPath}")
                 }
             }
+            SettAction(
+                label = "Où est le journal ?",
+                subtitle = TimingLog.journalLocation(this@PreferencesActivity),
+                icon = Icons.Default.Folder,
+                iconTint = NexoraColors.Cyan,
+                showChevron = false,
+                accent = accent
+            ) {
+                toast(TimingLog.journalLocation(this@PreferencesActivity))
+            }
 
             // === SAUVEGARDE & MISES À JOUR ===
             SettSection("💾  Sauvegarde & Mises à jour", accent)
