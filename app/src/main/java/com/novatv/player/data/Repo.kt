@@ -961,6 +961,9 @@ class Repo(context: Context) {
             // pendant le refresh, pour que l'accueil ne relise jamais les 7068.
             val homeSelection = (HomeRailBuilder.frenchLiveChannels(list).take(25) +
                 HomeRailBuilder.sportChannels(list)).distinctBy { it.id }
+                .ifEmpty {
+                    list.filter { HomeRailBuilder.isDisplayableChannel(it) }.take(30)
+                }
             homeChannels = homeSelection
             homeChannelsOwner = playlistId
             runCatching { store.saveHomeChannels(homeSelection, playlistId) }

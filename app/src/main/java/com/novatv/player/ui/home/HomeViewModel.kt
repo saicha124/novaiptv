@@ -193,7 +193,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         loadJob = viewModelScope.launch {
             val tAll = System.currentTimeMillis()
             val (hidden, hasSource) = withContext(Dispatchers.IO) {
-                repo.store.homeHiddenRails.toSet() to repo.store.hasSource
+                // Une IPTV enregistrée (playlist) compte aussi comme source, même
+                // si l'ancienne configuration héritée n'a pas de source directe.
+                if (repo.store.playlists.isNotEmpty() && repo.store.activePlaylistId.isBlank()) {
+                    repo.store.playlists.firstOrNull()?.let { repo.store.activatePlaylist(it.id) }
+                    repo.resetMemory()
+                }
+                val hs = repo.store.playlists.isNotEmpty() || repo.store.hasSource
+                repo.store.homeHiddenRails.toSet() to hs
             }
             // Publication immédiate : l'écran affiche tout de suite un état de
             // chargement clair (ou l'invite d'ajout si aucune IPTV n'est configurée).

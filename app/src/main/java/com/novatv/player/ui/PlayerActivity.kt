@@ -1372,13 +1372,14 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onRenderedFirstFrame() {
                 applyVideoFrameRate()
+                // L'affiche disparaît dès la première image, avant toute capture.
+                binding.bufferingImage.visibility = View.GONE
                 // Capture de la première image réellement décodée, pour l'utiliser
                 // comme image figée lors des prochains préchargements.
                 captureRenderedFrame()
                 // Fin du préchargement du direct : on cache l'image figée.
                 dvrBufferingStart = 0L
                 dvrDelaySec = 0
-                binding.bufferingImage.visibility = View.GONE
                 // L'image arrive : l'horloge anti-gel repart de zéro. Sans cela,
                 // l'attente du tampon (10 à 40 s) compte comme un gel et la
                 // lecture est relancée juste après la première image.
@@ -3736,7 +3737,7 @@ class PlayerActivity : AppCompatActivity() {
         if (target <= 0) return
         // Film/série : l'affiche reste derrière la barre de progression
         // pendant l'attente de départ ; elle disparaît dès la première image.
-        if (startLeadHold && directMode && vodPoster.isNotBlank()) {
+        if (startLeadHold && directMode && vodPoster.isNotBlank() && !firstFrameLogged) {
             if (binding.bufferingImage.drawable == null) showPreloadLogo()
             binding.bufferingImage.visibility = View.VISIBLE
             binding.buffering.visibility = View.VISIBLE
@@ -3745,8 +3746,10 @@ class PlayerActivity : AppCompatActivity() {
         // Pendant l'attente de départ d'un film/série : compte à rebours, comme
         // pour le direct, au lieu d'une barre trompeuse.
         if (startLeadHold) {
-            if (binding.bufferingImage.drawable == null) showPreloadLogo()
-            binding.bufferingImage.visibility = View.VISIBLE
+            if (!firstFrameLogged && directMode && vodPoster.isNotBlank()) {
+                if (binding.bufferingImage.drawable == null) showPreloadLogo()
+                binding.bufferingImage.visibility = View.VISIBLE
+            }
             val elapsed = if (startLeadSince > 0L) {
                 (System.currentTimeMillis() - startLeadSince) / 1000L
             } else 0L
@@ -4865,7 +4868,7 @@ class PlayerActivity : AppCompatActivity() {
             !repo.store.hasRetardOverride(currentRetardKey()) &&
             ahead >= 15_000L && PopcornProxy.buffer.ratio() >= 1.25
         if (!fastEnough && ahead < startLeadMs() && waited < startLeadWaitMs()) {
-            if (directMode && vodPoster.isNotBlank()) {
+            if (directMode && vodPoster.isNotBlank() && !firstFrameLogged) {
                 if (binding.bufferingImage.drawable == null) showPreloadLogo()
                 binding.bufferingImage.visibility = View.VISIBLE
             }
