@@ -94,6 +94,7 @@ import com.novatv.player.playback.PopcornProxy
 import com.novatv.player.playback.StreamDiagnostics
 import com.novatv.player.playback.VodController
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -2157,26 +2158,77 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Relance le tampon local du direct avec le retard choisi. */
     private fun restartDvrWithRetard(sec: Int) {
-        val src = dvrSourceUrl.ifBlank { currentUrl }
-        TimingLog.log(
-            "dvr: changement de retard depuis le lecteur · ${sec}s · nouvelle session" +
-                " · tampon actif=${dvrLocalUrl.isNotBlank()}"
-        )
-        // La chaîne a déjà fonctionné avec ce tampon : on la garde éligible.
-        dvrFailedUrls.remove(src)
-        binding.buffering.visibility = View.VISIBLE
-        val hls = LiveDvr.isHls(src)
-        toastRetard(
-            if (sec <= 0) {
-                if (hls) "Retard supprimé" else "Retard supprimé · nouveau tampon"
+        val channel = current
+        lifecycleScope.launch {
+            // Un lien de flux peut expirer pendant la lecture, Stalker ou non.
+            // On redemande toujours un lien frais sur un thread d'arrière-plan
+            // avant d'ouvrir la nouvelle session. En cas d'échec, on annule :
+            // rouvrir le tampon avec l'ancien lien donnerait une erreur HTTP 401.
+            val src = if (channel != null) {
+                var fresh: String? = null
+                var lastError: Throwable? = null
+                for (attempt in 1..3) {
+                    if (current?.id != channel.id) return@launch
+                    val refresh = withContext(Dispatchers.IO) {
+                        runCatching { repo.streamUrl(channel) }
+                    }
+                    fresh = refresh.getOrNull()?.takeIf { it.isNotBlank() }
+                    if (fresh != null) {
+                        if (attempt > 1) {
+                            TimingLog.log(
+                                "dvr: lien rafraîchi à la tentative $attempt/3"
+                            )
+                        }
+                        break
+                    }
+                    lastError = refresh.exceptionOrNull()
+                    TimingLog.log(
+                        "dvr: rafraîchissement du lien échoué · tentative $attempt/3"
+                    )
+                    if (attempt < 3) delay(700)
+                }
+                if (current?.id != channel.id) return@launch
+                val link = fresh
+                if (link == null) {
+                    val reason = lastError?.let {
+                        "${it.javaClass.simpleName} · ${it.message}"
+                    } ?: "lien vide"
+                    TimingLog.log(
+                        "dvr: échec du rafraîchissement du lien · redémarrage annulé" +
+                            " · $reason"
+                    )
+                    toastRetard("Flux indisponible · relancez la chaîne")
+                    return@launch
+                }
+                link
             } else {
-                if (hls) "Retard de $sec s appliqué"
-                else "Tampon ${departReelLabel(sec)} · nouveau tampon"
+                TimingLog.log(
+                    "dvr: échec du rafraîchissement du lien · redémarrage annulé" +
+                        " · aucune chaîne active"
+                )
+                return@launch
             }
-        )
-        // playUrl arrête l'ancien tampon et en ouvre un avec la valeur choisie.
-        // Avec « Aucun », il repart en lecture directe, au bord du direct.
-        playUrl(src)
+            binding.buffering.visibility = View.VISIBLE
+            TimingLog.log("dvr: lien de flux rafraîchi avant redémarrage du tampon")
+            TimingLog.log(
+                "dvr: changement de retard depuis le lecteur · ${sec}s · nouvelle session" +
+                    " · tampon actif=${dvrLocalUrl.isNotBlank()}"
+            )
+            // La chaîne a déjà fonctionné avec ce tampon : on la garde éligible.
+            dvrFailedUrls.remove(src)
+            val hls = LiveDvr.isHls(src)
+            toastRetard(
+                if (sec <= 0) {
+                    if (hls) "Retard supprimé" else "Retard supprimé · nouveau tampon"
+                } else {
+                    if (hls) "Retard de $sec s appliqué"
+                    else "Tampon ${departReelLabel(sec)} · nouveau tampon"
+                }
+            )
+            // playUrl arrête l'ancien tampon et en ouvre un avec la valeur choisie.
+            // Avec « Aucun », il repart en lecture directe, au bord du direct.
+            playUrl(src)
+        }
     }
 
     private fun showQuick() {
