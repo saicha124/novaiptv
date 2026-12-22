@@ -117,6 +117,11 @@ class VodActivity : AppCompatActivity() {
             finalException: Exception?
         ) {
             runOnUiThread {
+                if (finalException != null) {
+                    TimingLog.log(
+                        "téléchargement: erreur ${finalException::class.simpleName} · ${finalException.message}"
+                    )
+                }
                 if (currentCategory == DOWNLOADS) {
                     lifecycleScope.launch {
                         items = downloadedItems()

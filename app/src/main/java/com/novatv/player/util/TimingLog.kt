@@ -78,6 +78,9 @@ object TimingLog {
         runCatching {
             writer.execute { rotateMirror(context.applicationContext) }
         }
+        // Crée la copie Download tout de suite, pour qu'elle soit trouvable
+        // même si l'application est fermée avant les 30 s habituelles.
+        runCatching { flushMirror(context.applicationContext) }
         log("app: démarrage (${deviceLabel()})")
     }
 

@@ -58,6 +58,11 @@ class VodDetailActivity : AppCompatActivity() {
             finalException: Exception?
         ) {
             runOnUiThread {
+                if (finalException != null) {
+                    com.novatv.player.util.TimingLog.log(
+                        "téléchargement: erreur ${finalException::class.simpleName} · ${finalException.message}"
+                    )
+                }
                 updateDownloadButton()
                 updatePlayButton()
                 // À la fin d'un téléchargement, proposer la lecture ou la suppression.

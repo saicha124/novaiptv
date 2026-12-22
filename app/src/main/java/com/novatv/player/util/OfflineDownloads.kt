@@ -392,7 +392,10 @@ object OfflineDownloads {
         }
         val repo = app.repo
         val renderers = DefaultRenderersFactory(appContext)
-        val upstream = OkHttpDataSource.Factory(repo.mediaClient())
+        // Pas de cache disque pour le téléchargement : une réponse expirée en
+        // cache ferait échouer le téléchargement (401/403) sans possibilité de
+        // récupération.
+        val upstream = OkHttpDataSource.Factory(repo.mediaClient().newBuilder().cache(null).build())
         val mediaItem = MediaItem.fromUri(url)
         // Le titre est mémorisé dès le départ pour que la catégorie
         // « Téléchargements » l'affiche avec sa barre de progression.
@@ -411,6 +414,9 @@ object OfflineDownloads {
             }
 
             override fun onPrepareError(helper: DownloadHelper, error: java.io.IOException) {
+                com.novatv.player.util.TimingLog.log(
+                    "téléchargement: préparation échouée · ${error::class.simpleName} · ${error.message}"
+                )
                 helper.release()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     android.widget.Toast.makeText(
