@@ -161,6 +161,7 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_NEXT_ID = "next_id"
         const val EXTRA_NEXT_CMD = "next_cmd"
         const val EXTRA_NEXT_NUMBER = "next_number"
+        const val EXTRA_OFFLINE_CACHE = "offline_cache"
         private const val OVERLAY_TIMEOUT = 7000L
         /** Sans nouvelle image pendant ce délai, le flux est considéré figé. */
         private const val STALL_MS = 15_000L
@@ -619,6 +620,8 @@ class PlayerActivity : AppCompatActivity() {
     private var startLeadSince = 0L
     /** Adresse d'origine du film, gardée pour le repli hors du cache Popcorn. */
     private var popcornSourceUrl = ""
+    private var popcornOfflinePlayback = false
+    private var offlineEndToastShown = false
     /** Vrai quand la lecture est déjà repassée sur l'adresse d'origine. */
     private var popcornFallbackDone = false
     /** Vrai pendant une re-résolution du cache Popcorn sur 401. */
@@ -783,7 +786,8 @@ class PlayerActivity : AppCompatActivity() {
         // Un film ou un épisode profite du cache disque ; le direct n'y touche pas.
         val directUrl = intent.getStringExtra(EXTRA_URL)
         val downloadId = intent.getStringExtra(EXTRA_VOD_ID).orEmpty()
-        val cacheable = !directUrl.isNullOrBlank() && repo.store.vodCache
+        val cacheable = !directUrl.isNullOrBlank() &&
+            (repo.store.vodCache || directUrl.startsWith("popcorn://"))
         val downloaded = !directUrl.isNullOrBlank() &&
             (OfflineDownloads.isDownloaded(this, downloadId) ||
                 OfflineDownloads.isDownloadedAny(this, downloadId))
@@ -1192,6 +1196,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (state == Player.STATE_ENDED &&
                     nextUrl.isBlank() && nextCmd.isBlank()
                 ) {
+                    if (popcornOfflinePlayback) showOfflineCacheEnd()
                     endOfflinePlayback()
                     // Direct : le serveur ferme souvent le flux au bout d'une
                     // minute. On redemande un lien tout de suite au lieu de
@@ -1254,6 +1259,11 @@ class PlayerActivity : AppCompatActivity() {
                 startLeadHold = false
                 // La relance du même titre ne refait pas l'attente de départ.
                 startLeadDone = true
+                // Lecture hors-ligne du cache : message clair, jamais de repli réseau.
+                if (popcornOfflinePlayback) {
+                    showOfflineCacheEnd()
+                    return
+                }
                 // Cache Popcorn muet ou en erreur : on repasse sur l'adresse
                 // d'origine au lieu d'afficher une erreur.
                 if (!popcornFallbackDone && popcornSourceUrl.isNotBlank() &&
@@ -2554,16 +2564,21 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playUrl(url: String, resume: Boolean = false) {
+        // « popcorn://vod:<id> » : lecture du seul cache « Prêt ce soir », hors-ligne.
+        val cacheSentinel = url.startsWith("popcorn://")
+        val sourceUrl = if (cacheSentinel) "" else url
         // Lecture directe : ExoPlayer gère le tampon via le LoadControl adaptatif
         // (seuils Live/VOD du guide technique) et bufferSafety() pour la réserve.
-        var playbackUrl = url
-        currentUrl = url
+        var playbackUrl = sourceUrl
+        currentUrl = sourceUrl
         // On change de lecture : on arrête tout tampon DVR en cours pour éviter
         // un proxy orphelin qui continue de télécharger l'ancien flux.
         LiveDvr.stop()
         // Le proxy Popcorn ne sert que les films et séries.
         if (!directMode) PopcornProxy.stop()
         popcornSourceUrl = ""
+        popcornOfflinePlayback = false
+        offlineEndToastShown = false
         popcornFallbackDone = false
         popcornRecovering = false
         popcornAuthRetries = 0
@@ -2605,6 +2620,25 @@ class PlayerActivity : AppCompatActivity() {
         // Films/séries : priorité à PopcornProxy (cache par blocs de 1,5 Go,
         // seek/reprise natifs, télémétrie) au lieu de LiveDvr.
         val eveningActive = repo.store.eveningMode || isEveningHours()
+        // Bouclier soirée : vitesse de départ adaptée dès la première seconde
+        // au débit prévu pour cet hôte (sous 1,2× le bitrate = ralentir plus).
+        if (directMode) {
+            val startRatio = predictedRatioFor(sourceUrl)
+            val adaptiveSpeed = eveningShield.configure(
+                active = eveningActive,
+                rebufferCount = rebufferCount,
+                vodMode = true,
+                predictedRatio = startRatio
+            )
+            runCatching { player?.playbackParameters = PlaybackParameters(adaptiveSpeed) }
+            if (startRatio != null && startRatio < 1.2) {
+                TimingLog.log(
+                    "lecture: bouclier soirée dès la 1re seconde à ${formatSpeed(adaptiveSpeed)}" +
+                        " · débit prévu=${String.format(java.util.Locale.US, "%.1f", startRatio)}× le bitrate" +
+                        " · «$streamLabel»"
+                )
+            }
+        }
         val chosenRetard = effectiveRetardSec()
         val liveDvr = !directMode && downloaded == null && !LiveDvr.isHls(url) &&
             (chosenRetard > 0 || eveningActive) && url !in dvrFailedUrls
@@ -2642,24 +2676,44 @@ class PlayerActivity : AppCompatActivity() {
             current?.name ?: binding.channelName.text?.toString().orEmpty()
         }
         val hlsSource = LiveDvr.isHls(url) || LiveDvr.isHls(playbackUrl)
-        com.novatv.player.util.PreconnectHelper.warmUrl(playbackUrl)
+        if (playbackUrl.isNotBlank()) com.novatv.player.util.PreconnectHelper.warmUrl(playbackUrl)
+        val offlineRequested = intent.getBooleanExtra(EXTRA_OFFLINE_CACHE, false)
         if (directMode && downloaded == null && dvrLocalUrl.isBlank() &&
-            repo.store.vodCache && !hlsSource
+            (repo.store.vodCache || cacheSentinel) && !hlsSource
         ) {
             val cacheKey = if (vodId.isNotBlank()) "vod:$vodId" else playbackUrl
+            val offlineCacheOnly = cacheSentinel || (offlineRequested && !PopcornProxy.hasNetwork())
             val popcorn = PopcornProxy.start(
                 this,
                 playbackUrl,
                 resume = resume,
                 cacheKey = cacheKey,
-                titleHint = streamLabel
+                titleHint = streamLabel,
+                offlineCacheOnly = offlineCacheOnly
             )
             if (popcorn != null) {
                 popcornSourceUrl = playbackUrl
+                popcornOfflinePlayback = offlineCacheOnly
                 popcornUrlIssuedAtMs = System.currentTimeMillis()
                 popcornFallbackDone = false
                 playbackUrl = popcorn.localUrl
-                TimingLog.log("lecture: cache Popcorn actif · «$streamLabel»")
+                // Le cache est déjà sur le disque : pas d'attente de départ réseau.
+                if (offlineCacheOnly) {
+                    startLeadDone = true
+                    startLeadHold = false
+                }
+                TimingLog.log(
+                    (if (offlineCacheOnly) "lecture: cache Popcorn hors-ligne actif"
+                    else "lecture: cache Popcorn actif") +
+                        " · «$streamLabel»"
+                )
+            } else if (offlineCacheOnly) {
+                Toast.makeText(
+                    this,
+                    "Cache indisponible · relancez la préparation",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
             }
         }
         val item = downloaded ?: if (OfflineDownloads.isDownloadedAny(this, vodId)) {
@@ -2723,7 +2777,7 @@ class PlayerActivity : AppCompatActivity() {
             // sauvegardée au lieu d'attendre 10-20 s à pos=0 puis de subir un 401
             // sur le saut Range tardif.
             val resumeTargetMs = if (directMode && pendingSeek > 0L) pendingSeek else 0L
-            startLeadHold = startRetard && directMode && !startLeadDone &&
+            startLeadHold = (startRetard || prebufferBonusMs() > 0L) && directMode && !startLeadDone &&
                 resumeTargetMs == 0L &&
                 downloaded == null && liveResumeDelayMs == 0L && dvrLocalUrl.isBlank()
             TimingLog.log(
@@ -3135,12 +3189,19 @@ class PlayerActivity : AppCompatActivity() {
                 TimingLog.log("lecture: lien de l'épisode suivant prêt")
                 if (repo.store.vodCache && !LiveDvr.isHls(url)) {
                     val nextCacheKey = if (targetId.isNotBlank()) "vod:$targetId" else url
+                    // Clé USB : l'épisode suivant est préchargé plus large (100 Mo)
+                    // pour absorber les coupures de 18 h à 00 h.
+                    val nextBytes = if (PopcornProxy.isUsbBacked(applicationContext)) {
+                        100L * 1024L * 1024L
+                    } else {
+                        24L * 1024L * 1024L
+                    }
                     val written = withContext(Dispatchers.IO) {
                         PopcornProxy.prefetchNextEpisode(
                             applicationContext,
                             url,
                             nextCacheKey,
-                            24L * 1024L * 1024L
+                            nextBytes
                         )
                     }
                     TimingLog.log("lecture: ${written / (1024 * 1024)} Mo de l'épisode suivant préchargés (Popcorn)")
@@ -3336,6 +3397,11 @@ class PlayerActivity : AppCompatActivity() {
         // secondes ou renvoie une erreur. Le film repart tout seul sur son
         // adresse d'origine, sans relancer la lecture à la main.
         if (popcornRecovering) return
+        if (popcornOfflinePlayback && PopcornProxy.isRunning() &&
+            PopcornProxy.offlineCacheExhausted()
+        ) {
+            showOfflineCacheEnd()
+        }
         if (!popcornFallbackDone && popcornSourceUrl.isNotBlank() &&
             PopcornProxy.isRunning() && PopcornProxy.needsFallback()
         ) {
@@ -3646,7 +3712,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         // Attente de départ d'un film : la barre suit les 40 s réellement
         // attendues, sinon elle annonçait « prêt » bien avant la lecture.
-        val target = if (startLeadHold) (startRetardMs() / 1000L).toInt() else plan.startSec
+        val target = if (startLeadHold) (startLeadMs() / 1000L).toInt() else plan.startSec
         if (target <= 0) return
         if (binding.buffering.visibility != View.VISIBLE) return
         // Pendant l'attente de départ d'un film/série : compte à rebours, comme
@@ -3657,7 +3723,7 @@ class PlayerActivity : AppCompatActivity() {
             val elapsed = if (startLeadSince > 0L) {
                 (System.currentTimeMillis() - startLeadSince) / 1000L
             } else 0L
-            val targetSec = (startRetardMs() / 1000L).coerceAtLeast(1L)
+            val targetSec = (startLeadMs() / 1000L).coerceAtLeast(1L)
             val remaining = ((startLeadWaitMs() / 1000L) - elapsed).coerceAtLeast(0L)
             val popcornActive = popcornSourceUrl.isNotBlank() && PopcornProxy.isRunning()
             if (popcornActive) {
@@ -4589,12 +4655,18 @@ class PlayerActivity : AppCompatActivity() {
         if (url.isBlank() || key.isBlank()) return
         eveningPrepRunning = true
         Toast.makeText(this, "Préparation soirée lancée (300 Mo)…", Toast.LENGTH_SHORT).show()
+        val durationNow = (player?.duration ?: 0L).coerceAtLeast(0L) / 1000.0
         lifecycleScope.launch(Dispatchers.IO) {
             val saved = PopcornProxy.prepareForEvening(
                 context = this@PlayerActivity,
                 url = url,
                 cacheKey = key,
-                targetBytes = 300L * 1024L * 1024L
+                targetBytes = 300L * 1024L * 1024L,
+                title = streamLabel,
+                vodId = vodId,
+                cmd = episodeCmd,
+                poster = vodPoster,
+                durationSec = durationNow
             )
             withContext(Dispatchers.Main) {
                 eveningPrepRunning = false
@@ -4692,7 +4764,59 @@ class PlayerActivity : AppCompatActivity() {
         return false
     }
 
-    private fun startLeadWaitMs(): Long = startRetardMs().coerceAtMost(START_RETARD_MAX_MS)
+    private fun startLeadWaitMs(): Long = startLeadMs().coerceAtMost(START_RETARD_MAX_MS)
+
+    /** Avance de départ demandée + bonus de pré-buffer (plafonnée à 90 s). */
+    private fun startLeadMs(): Long {
+        val base = startRetardMs()
+        val bonus = prebufferBonusMs()
+        if (base <= 0L && bonus <= 0L) return 0L
+        return (base + bonus).coerceAtMost(90_000L)
+    }
+
+    /**
+     * Petit pré-buffer supplémentaire avant la 1re image en heures chargées,
+     * ou si le profil CDN prévoit moins de 1,2× le débit requis.
+     */
+    private fun prebufferBonusMs(): Long {
+        if (!directMode) return 0L
+        if (offlinePlaybackActive()) return 0L
+        val ratio = predictedRatioFor(currentUrl)
+        val slow = ratio != null && ratio < 1.2
+        return if (slow || repo.store.eveningMode || isEveningHours()) 10_000L else 0L
+    }
+
+    private fun offlinePlaybackActive(): Boolean =
+        popcornOfflinePlayback || (PopcornProxy.isRunning() && PopcornProxy.isOfflineCacheOnly())
+
+    /** Débit prévu pour l'hôte à cette heure / débit requis du flux (null si inconnu). */
+    private fun predictedRatioFor(url: String): Double? {
+        val host = uriHost(url)
+        if (host.isBlank()) return null
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val est = com.novatv.player.playback.CdnHourlyProfile(repo.store.cdnHourlyRaw)
+            .estimateMbps(host, hour) ?: return null
+        val need = maxOf(PopcornProxy.buffer.videoMbps(), 3.5)
+        return est / need
+    }
+
+    /** Message de fin du cache préchargé (hors-ligne), affiché une seule fois. */
+    private fun showOfflineCacheEnd() {
+        if (offlineEndToastShown) return
+        offlineEndToastShown = true
+        val mb = if (vodId.isNotBlank()) {
+            (PopcornProxy.preparedEveningBytes(this, "vod:$vodId") / (1024L * 1024L))
+                .coerceAtLeast(1L)
+        } else 0L
+        val message = if (mb > 0L) {
+            "Fin des $mb Mo préchargés — reconnectez Internet pour continuer"
+        } else {
+            "Fin du cache préchargé — reconnectez Internet pour continuer"
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        binding.buffering.visibility = View.GONE
+        TimingLog.log("lecture: $message · «$streamLabel»")
+    }
 
     /**
      * Film/série : attend l'avance choisie au tout début, avant de montrer la
@@ -4713,7 +4837,7 @@ class PlayerActivity : AppCompatActivity() {
         val fastEnough = popcornActive && repo.store.autoEveningRetard &&
             !repo.store.hasRetardOverride(currentRetardKey()) &&
             ahead >= 15_000L && PopcornProxy.buffer.ratio() >= 1.25
-        if (!fastEnough && ahead < startRetardMs() && waited < startLeadWaitMs()) {
+        if (!fastEnough && ahead < startLeadMs() && waited < startLeadWaitMs()) {
             binding.buffering.visibility = View.VISIBLE
             return
         }
@@ -4729,7 +4853,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.preloadBar.visibility = View.GONE
         TimingLog.log(
             "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
-                (if (ahead < startRetardMs()) " · avance incomplète, réseau lent" else "") +
+                (if (ahead < startLeadMs()) " · avance incomplète, réseau lent" else "") +
                 " · «$streamLabel»"
         )
     }

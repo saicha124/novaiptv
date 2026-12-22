@@ -17,16 +17,27 @@ class CdnHourlyProfile(raw: String = "") {
         val samples: Int
     )
 
+    /** Capacités réseau mémorisées par hôte (multi-socket utile, micro-burst accepté). */
+    data class HostCap(
+        val workers: Int = 1,
+        val multiOk: Boolean = true,
+        val burstOk: Boolean = true
+    )
+
     companion object {
         private const val MAX_ENTRIES = 64
         private const val EMA_ALPHA = 0.30
         private const val LIGHT_QUALITY_THRESHOLD_MBPS = 2.5
+        private const val CAP_PREFIX = "sock!"
 
         fun key(host: String, hour: Int): String =
             "${host.trim().lowercase(Locale.ROOT)}|${hour.coerceIn(0, 23)}"
+
+        private fun hostKey(host: String): String = host.trim().lowercase(Locale.ROOT)
     }
 
     private val entries = LinkedHashMap<String, Entry>()
+    private val hostCaps = LinkedHashMap<String, HostCap>()
 
     init {
         if (raw.isNotBlank()) {
@@ -35,6 +46,16 @@ class CdnHourlyProfile(raw: String = "") {
                 if (eq <= 0) return@forEach
                 val k = token.substring(0, eq).trim()
                 val vals = token.substring(eq + 1).split(',')
+                if (k.startsWith(CAP_PREFIX)) {
+                    val host = k.removePrefix(CAP_PREFIX).trim()
+                    if (host.isNotBlank()) {
+                        val workers = vals.getOrNull(0)?.toIntOrNull()?.coerceIn(1, 3) ?: 1
+                        val multiOk = (vals.getOrNull(1)?.toIntOrNull() ?: 1) != 0
+                        val burstOk = (vals.getOrNull(2)?.toIntOrNull() ?: 1) != 0
+                        hostCaps[host] = HostCap(workers, multiOk, burstOk)
+                    }
+                    return@forEach
+                }
                 val mbps = vals.getOrNull(0)?.toDoubleOrNull() ?: return@forEach
                 val count = vals.getOrNull(1)?.toIntOrNull() ?: 1
                 if (k.contains('|') && mbps > 0.0 && count > 0) {
@@ -96,8 +117,78 @@ class CdnHourlyProfile(raw: String = "") {
         }
     }
 
+    /** Capacités connues pour un hôte, ou null s'il n'a jamais été testé. */
     @Synchronized
-    fun serialize(): String = entries.entries.joinToString(";") { (k, v) ->
-        "$k=${(v.emaMbps * 100.0).roundToInt() / 100.0},${v.samples}"
+    fun hostCap(host: String): HostCap? {
+        if (host.isBlank()) return null
+        return hostCaps[hostKey(host)]
+    }
+
+    /** Vrai si le multi-socket a échoué ou n'a rien apporté pour cet hôte. */
+    @Synchronized
+    fun hostPrefersSingleSocket(host: String): Boolean =
+        hostCap(host)?.multiOk == false
+
+    /** Vrai si le micro-burst (Connection: close répété) est accepté par cet hôte. */
+    @Synchronized
+    fun hostAcceptsBurst(host: String): Boolean =
+        hostCap(host)?.burstOk != false
+
+    /** Mémorise le résultat réel du striping multi-socket pour un hôte. */
+    @Synchronized
+    fun recordSocketOutcome(host: String, workers: Int, beneficial: Boolean) {
+        if (host.isBlank()) return
+        val k = hostKey(host)
+        val prev = hostCaps.remove(k) ?: HostCap()
+        val next = if (beneficial && workers > 1) {
+            HostCap(workers.coerceIn(1, 3), multiOk = true, burstOk = prev.burstOk)
+        } else if (workers > 1) {
+            HostCap(1, multiOk = false, burstOk = prev.burstOk)
+        } else {
+            prev
+        }
+        hostCaps[k] = next
+        trimCaps()
+    }
+
+    /** Mémorise qu'un hôte refuse les connexions courtes du micro-burst. */
+    @Synchronized
+    fun recordBurstRejected(host: String) {
+        if (host.isBlank()) return
+        val k = hostKey(host)
+        val prev = hostCaps.remove(k) ?: HostCap()
+        hostCaps[k] = prev.copy(burstOk = false)
+        trimCaps()
+    }
+
+    /** Mémorise qu'un hôte accepte les micro-bursts. */
+    @Synchronized
+    fun recordBurstAccepted(host: String) {
+        if (host.isBlank()) return
+        val k = hostKey(host)
+        val prev = hostCaps.remove(k) ?: HostCap()
+        hostCaps[k] = prev.copy(burstOk = true)
+        trimCaps()
+    }
+
+    private fun trimCaps() {
+        while (hostCaps.size > MAX_ENTRIES) {
+            val eldest = hostCaps.keys.firstOrNull() ?: break
+            hostCaps.remove(eldest)
+        }
+    }
+
+    @Synchronized
+    fun serialize(): String {
+        val tokens = mutableListOf<String>()
+        entries.forEach { (k, v) ->
+            tokens.add("$k=${(v.emaMbps * 100.0).roundToInt() / 100.0},${v.samples}")
+        }
+        hostCaps.forEach { (host, cap) ->
+            tokens.add(
+                "$CAP_PREFIX$host=${cap.workers},${if (cap.multiOk) 1 else 0},${if (cap.burstOk) 1 else 0}"
+            )
+        }
+        return tokens.joinToString(";")
     }
 }

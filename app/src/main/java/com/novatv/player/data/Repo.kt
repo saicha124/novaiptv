@@ -9,6 +9,7 @@ import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodDetails
 import com.novatv.player.model.VodEpisode
 import com.novatv.player.model.VodItem
+import com.novatv.player.playback.CdnHourlyProfile
 import com.novatv.player.ui.home.HomeRailBuilder
 import com.novatv.player.util.Adult
 import com.novatv.player.util.CategoryOrder
@@ -606,10 +607,14 @@ class Repo(context: Context) {
 
     /** URL réellement lisible d'un film / d'une série Stalker. */
     suspend fun vodUrl(item: VodItem): String = withContext(Dispatchers.IO) {
-        // Guide anti-coupure : une fiche 4K joue sa version FHD quand elle
-        // existe. Un flux 4K demande trop de débit le soir et coupe.
-        val chosen = fhdAlternative(item) ?: item
-        if (chosen !== item) {
+        // Guide anti-coupure : le soir, sur un hôte historiquement lent,
+        // préférer une version HEVC / 720p du même titre (débit divisé par ~2).
+        val light = lightEveningAlternative(item)
+        // Sinon une fiche 4K joue sa version FHD quand elle existe.
+        val chosen = light ?: fhdAlternative(item) ?: item
+        if (light != null) {
+            Log.i("Repo", "vod: version légère choisie le soir · «${item.name}» -> «${light.name}»")
+        } else if (chosen !== item) {
             Log.i("Repo", "vod: version FHD choisie à la place de 4K · «${item.name}»")
         }
         if (store.sourceMode != Store.MODE_STALKER || chosen.cmd.orEmpty().isBlank()) {
@@ -645,10 +650,58 @@ class Repo(context: Context) {
         }
     }
 
+    /**
+     * Version HEVC / 720p / HD du même film ou de la même série quand, entre
+     * 18 h et 00 h, l'hôte du flux est historiquement lent à cette heure.
+     * Renvoie null si aucun candidat plus léger n'existe.
+     */
+    fun lightEveningAlternative(item: VodItem): VodItem? {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        if (hour !in 18..23) return null
+        val host = runCatching { java.net.URL(item.url.orEmpty()).host }.getOrNull()
+            ?.lowercase(Locale.ROOT).orEmpty()
+        if (host.isBlank()) return null
+        val profile = CdnHourlyProfile(store.cdnHourlyRaw)
+        if (!profile.shouldPreferLightQuality(host, hour)) return null
+        val key = titleKey(item.name)
+        if (key.isBlank()) return null
+        val kind = if (item.kind == VodItem.KIND_SERIES) {
+            VodItem.KIND_SERIES
+        } else {
+            VodItem.KIND_MOVIE
+        }
+        fun rank(name: String): Int = when {
+            UHD_MARK.containsMatchIn(name) -> 4
+            FHD_MARK.containsMatchIn(name) -> 3
+            HEVC_MARK.containsMatchIn(name) -> 2
+            HD_MARK.containsMatchIn(name) -> 2
+            else -> 3
+        }
+        val currentRank = rank(item.name)
+        val candidates = store.loadVod(kind).filter { candidate ->
+            candidate.id != item.id &&
+                (candidate.url.orEmpty().isNotBlank() || candidate.cmd.orEmpty().isNotBlank()) &&
+                titleKey(candidate.name) == key &&
+                (item.year.orEmpty().isBlank() || candidate.year.orEmpty().isBlank() ||
+                    candidate.year == item.year) &&
+                rank(candidate.name) < currentRank &&
+                (HEVC_MARK.containsMatchIn(candidate.name) || HD_MARK.containsMatchIn(candidate.name))
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.minByOrNull { candidate ->
+            val r = rank(candidate.name)
+            // HEVC 720p/HD d'abord, puis 720p, puis le reste.
+            r * 10 + if (HEVC_MARK.containsMatchIn(candidate.name)) 0 else 1
+        }
+    }
+
     /** Marqueurs 4K dans un titre de film. */
     private val UHD_MARK = Regex("(?i)\\b(4K|UHD|2160P?)\\b")
     /** Marqueurs FHD dans un titre de film. */
     private val FHD_MARK = Regex("(?i)\\b(FHD|1080P?)\\b")
+    /** Marqueurs HEVC / 720p / HD pour les versions légères. */
+    private val HEVC_MARK = Regex("(?i)\\b(HEVC|H\\.?265|X265)\\b")
+    private val HD_MARK = Regex("(?i)\\b(720P?|HD|SD|480P?)\\b")
 
     /** Titre sans marqueur de qualité, pour comparer deux versions du même film. */
     private fun titleKey(name: String): String = name

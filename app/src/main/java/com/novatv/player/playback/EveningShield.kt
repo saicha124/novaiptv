@@ -85,19 +85,39 @@ class EveningShield {
     private var lastChangeAt = 0L
     private var lastRebuffers = 0
 
-    /** Active ou coupe le bouclier ; renvoie la vitesse à appliquer. */
-    fun configure(active: Boolean, rebufferCount: Int = 0, vodMode: Boolean = false): Float {
+    /**
+     * Active ou coupe le bouclier ; renvoie la vitesse à appliquer.
+     * [predictedRatio] = débit prévu / débit requis pour cet hôte et cette heure :
+     * sous 1,2×, la vitesse de départ descend directement au palier adapté.
+     */
+    fun configure(
+        active: Boolean,
+        rebufferCount: Int = 0,
+        vodMode: Boolean = false,
+        predictedRatio: Double? = null
+    ): Float {
         this.active = active
         this.vodMode = vodMode
         lastRebuffers = rebufferCount
         pidIntegral = 0.0
         speed = when {
             !active -> NORMAL_SPEED
-            vodMode -> VOD_START_SPEED
-            else -> START_SPEED
+            vodMode -> adaptiveStartSpeed(predictedRatio, VOD_START_SPEED, 0.85f)
+            else -> adaptiveStartSpeed(predictedRatio, START_SPEED, 0.80f)
         }
         lastChangeAt = System.currentTimeMillis()
         return speed
+    }
+
+    /** Vitesse de départ adaptée dès la première seconde selon le débit prévu. */
+    private fun adaptiveStartSpeed(predictedRatio: Double?, base: Float, min: Float): Float {
+        if (predictedRatio == null || predictedRatio <= 0.0) return base
+        val wanted = when {
+            predictedRatio < 0.90 -> min
+            predictedRatio < 1.20 -> 0.90f
+            else -> base
+        }
+        return wanted.coerceIn(min, base)
     }
 
     /**

@@ -102,7 +102,10 @@ class EveningPrepJobService : JobService() {
                             context = applicationContext,
                             url = url,
                             cacheKey = key,
-                            targetBytes = item.targetBytes
+                            targetBytes = item.targetBytes,
+                            title = item.title,
+                            vodId = item.vodId,
+                            cmd = item.cmd
                         )
                     }
                     app.repo.store.saveEveningPrepQueue(remaining)

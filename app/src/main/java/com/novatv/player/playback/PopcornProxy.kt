@@ -13,14 +13,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 /**
@@ -112,6 +114,10 @@ object PopcornProxy {
     @Volatile private var forceFreshSocket = false
     @Volatile private var prefetchedNextCacheKey = ""
     @Volatile private var eveningPrepCacheKey = ""
+    /** Lecture limitée au cache disque (mode « Prêt ce soir » hors-ligne). */
+    @Volatile private var offlineCacheOnly = false
+    /** Vrai quand la fin des blocs préchargés a été atteinte. */
+    @Volatile private var offlineExhausted = false
     @Volatile private var eveningPrepCancel = false
     @Volatile private var downOffset = 0L
     /** Position réellement servie au lecteur sur la socket HTTP (backpressure). */
@@ -141,8 +147,28 @@ object PopcornProxy {
 
     /** Durée de la session de lecture (s), pour estimer le débit du flux. */
     @Volatile var durationSec = 0.0
+    /** Titre fourni au démarrage, écrit dans meta.json. */
+    @Volatile private var sessionTitle = ""
 
     fun isRunning(): Boolean = !stopped && session != null
+
+    /** Vrai si la session lit uniquement le cache disque (sans réseau). */
+    fun isOfflineCacheOnly(): Boolean = offlineCacheOnly
+
+    /** Vrai quand tous les blocs préchargés ont été servis. */
+    fun offlineCacheExhausted(): Boolean = offlineExhausted
+
+    /** Vrai si le cache Popcorn est posé sur une clé USB / stockage externe. */
+    fun isUsbBacked(context: Context): Boolean = VodBlockCache.isUsbBacked(context)
+
+    /** Vrai si un réseau avec accès Internet est actif. */
+    fun hasNetwork(): Boolean = runCatching {
+        val app = appRef ?: return@runCatching true
+        val cm = app.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return@runCatching true
+        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
 
     /** Vrai uniquement si le serveur a répondu HTTP 401/403 (lien expiré). */
     fun isAuthFailed(): Boolean = authFailed
@@ -171,6 +197,8 @@ object PopcornProxy {
      */
     fun needsFallback(now: Long = System.currentTimeMillis()): Boolean {
         if (stopped || session == null) return false
+        // Hors-ligne ou hôte coupé : jamais de repli réseau sur le cache local.
+        if (offlineCacheOnly || !hasNetwork()) return false
         if (totalBytes > 0L && downOffset >= totalBytes) return false
         if (bufferFullPaused) return false
         if (cachedAheadSeconds() > FALLBACK_SAFE_SECONDS) return false
@@ -200,6 +228,29 @@ object PopcornProxy {
         durationSec = seconds
         val total = totalBytes
         if (total > 0L) buffer.updateBitrateFromLength(total, seconds)
+        if (!offlineCacheOnly) {
+            cache?.updateMeta { old ->
+                old.copy(durationSec = seconds, totalBytes = if (total > 0L) total else old.totalBytes)
+            }
+        }
+    }
+
+    /** Écrit les métadonnées de lecture en ligne dans meta.json (type, extension, titre, durée). */
+    private fun updateOnlineMeta(contentType: String = "", total: Long = 0L) {
+        if (offlineCacheOnly) return
+        val blockCache = cache ?: return
+        val ct = contentType.substringBefore(';').trim().ifBlank { upstreamContentType.substringBefore(';').trim() }
+        val ext = extFromContentType(ct).ifBlank { extFromUrl(session?.sourceUrl.orEmpty()) }
+        blockCache.updateMeta { old ->
+            old.copy(
+                contentType = ct.ifBlank { old.contentType },
+                ext = ext.ifBlank { old.ext },
+                title = old.title.ifBlank { sessionTitle },
+                sourceUrl = old.sourceUrl.ifBlank { session?.sourceUrl.orEmpty() },
+                durationSec = if (durationSec > 0.0) durationSec else old.durationSec,
+                totalBytes = if (total > 0L) total else old.totalBytes
+            )
+        }
     }
 
     /** Position de lecture convertie en octets, d'après durée et taille. */
@@ -228,14 +279,19 @@ object PopcornProxy {
         durationSec: Double = 0.0,
         resume: Boolean = false,
         cacheKey: String = url,
-        titleHint: String = ""
+        titleHint: String = "",
+        offlineCacheOnly: Boolean = false
     ): Session? {
         stop()
-        if (url.isBlank()) return null
+        val offlineOnly = offlineCacheOnly || url.isBlank()
+        if (url.isBlank() && !offlineCacheOnly) return null
         val app = context.applicationContext as? App ?: return null
         appRef = app
-        activeHost = runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
+        this.offlineCacheOnly = offlineOnly
+        offlineExhausted = false
+        activeHost = if (url.isBlank()) "" else runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
         this.durationSec = durationSec
+        sessionTitle = titleHint
         client = app.repo.mediaClient().newBuilder()
             .readTimeout(UPSTREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -255,14 +311,17 @@ object PopcornProxy {
         finished = false
         rangeSupported = true
         parallelBoostDisabled = false
-        maxBoostWorkers = if (buffer.isPeakHours()) 3 else 2
+        val hourNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val startupProfile = CdnHourlyProfile(app.repo.store.cdnHourlyRaw)
+        val singleSocketHost = startupProfile.hostPrefersSingleSocket(activeHost)
+        maxBoostWorkers = if (singleSocketHost) 1 else if (buffer.isPeakHours()) 3 else 2
         boostFailures = 0
         boostCooldownUntilMs = 0L
-        burstModeActive = buffer.isPeakHours()
+        // Hôte qui refuse les micro-bursts ou le multi-socket : un seul flux persistant.
+        burstModeActive = buffer.isPeakHours() && !singleSocketHost &&
+            startupProfile.hostAcceptsBurst(activeHost)
         burstCooldownUntilMs = 0L
-        val hourNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val initialBurst = CdnHourlyProfile(app.repo.store.cdnHourlyRaw)
-            .recommendedBurstBytes(activeHost, hourNow)
+        val initialBurst = startupProfile.recommendedBurstBytes(activeHost, hourNow)
         burstCalibrator.reset(initialBurst)
         lastProfileSaveAtMs = 0L
         forceFreshSocket = false
@@ -278,6 +337,7 @@ object PopcornProxy {
         if (cacheKey == eveningPrepCacheKey) eveningPrepCacheKey = ""
         val cachedAhead = if (resume || hasPrefetched) blockCache.getAvailableBytesFrom(0L) else 0L
         if ((!resume && !hasPrefetched) || cachedAhead <= 0L) {
+            if (offlineOnly) return null
             blockCache.clear()
             totalBytes = 0L
             downOffset = 0L
@@ -285,6 +345,7 @@ object PopcornProxy {
             viewerOffset = 0L
         } else {
             totalBytes = blockCache.totalBytes
+            if (upstreamContentType.isBlank()) upstreamContentType = blockCache.meta.contentType
             downOffset = cachedAhead
             servedOffset = 0L
             viewerOffset = 0L
@@ -296,7 +357,13 @@ object PopcornProxy {
         }.getOrNull() ?: return null
         server = socket
         stopped = false
+        val metaExt = blockCache.meta.ext.lowercase()
         val ext = when {
+            metaExt == "mkv" -> "mkv"
+            metaExt == "mp4" || metaExt == "m4v" -> "mp4"
+            metaExt == "ts" -> "ts"
+            metaExt == "avi" -> "avi"
+            metaExt == "webm" -> "webm"
             url.contains(".mkv", ignoreCase = true) -> "mkv"
             url.contains(".mp4", ignoreCase = true) -> "mp4"
             url.contains(".m4v", ignoreCase = true) -> "mp4"
@@ -335,6 +402,8 @@ object PopcornProxy {
         downloadJob = null
         boostJob = null
         authFailed = false
+        offlineCacheOnly = false
+        offlineExhausted = false
         scope = null
         session = null
     }
@@ -374,7 +443,7 @@ object PopcornProxy {
 
             // Sonde de fin de fichier (MKV Cues / MP4 moov) : passe-plat direct,
             // sans annuler le téléchargement séquentiel démarré à l'octet 0.
-            val tailProbe = totalBytes > 0L &&
+            val tailProbe = !offlineCacheOnly && totalBytes > 0L &&
                 start > 4L * 1024L * 1024L &&
                 (totalBytes - start) < TAIL_PROBE_MAX &&
                 start > servedOffset + 4L * 1024L * 1024L
@@ -397,21 +466,27 @@ object PopcornProxy {
             val cachedAtStart = cache?.getAvailableBytesFrom(start) ?: 0L
             val farFromDownloader = cachedAtStart <= 0L &&
                 abs(start - downOffset) > SEEK_REPOSITION_THRESHOLD
-            if (downloadJob?.isActive != true || farFromDownloader) {
-                if (farFromDownloader) {
-                    Log.i(TAG, "seek repositionnement amont : $downOffset -> $start")
+            if (offlineCacheOnly || remote.isBlank() || !hasNetwork()) {
+                // Hors-ligne : uniquement le cache disque, aucune attente réseau
+                // (pas de 6 s sur les en-têtes, pas de relances amont).
+                headersReady = true
+            } else {
+                if (downloadJob?.isActive != true || farFromDownloader) {
+                    if (farFromDownloader) {
+                        Log.i(TAG, "seek repositionnement amont : $downOffset -> $start")
+                    }
+                    startDownloaderFrom(remote, start)
                 }
-                startDownloaderFrom(remote, start)
-            }
 
-            // Attend brièvement les en-têtes amont pour annoncer Content-Length
-            // et permettre au lecteur de détecter la durée et le seek.
-            if (!headersReady && totalBytes <= 0L) {
-                val deadline = System.currentTimeMillis() + HEADER_WAIT_MS
-                while (!stopped && !headersReady && totalBytes <= 0L &&
-                    System.currentTimeMillis() < deadline
-                ) {
-                    delay(40L)
+                // Attend brièvement les en-têtes amont pour annoncer Content-Length
+                // et permettre au lecteur de détecter la durée et le seek.
+                if (!headersReady && totalBytes <= 0L) {
+                    val deadline = System.currentTimeMillis() + HEADER_WAIT_MS
+                    while (!stopped && !headersReady && totalBytes <= 0L &&
+                        System.currentTimeMillis() < deadline
+                    ) {
+                        delay(40L)
+                    }
                 }
             }
 
@@ -421,7 +496,15 @@ object PopcornProxy {
                 return@runCatching
             }
 
-            val total = totalBytes
+            // Hors-ligne : le lecteur voit exactement les octets préchargés
+            // disponibles (il s'arrête proprement à la fin des 300 Mo).
+            val total = if (offlineCacheOnly) {
+                (cache?.getAvailableBytesFrom(0L) ?: 0L)
+            } else totalBytes
+            if (offlineCacheOnly && total <= 0L) {
+                writeError(out, 416)
+                return@runCatching
+            }
             if (hasRange && rangeStart >= 0L) {
                 if (total > 0L && start >= total) {
                     writeError(out, 416)
@@ -512,6 +595,10 @@ object PopcornProxy {
             if (endInclusive >= 0L && cursor > endInclusive) break
             val available = cache?.getAvailableBytesFrom(cursor) ?: 0L
             if (available <= 0L) {
+                if (offlineCacheOnly) {
+                    offlineExhausted = true
+                    break
+                }
                 if (finished || waitedMs >= STREAM_WAIT_TIMEOUT_MS) break
                 if (totalBytes > 0L && cursor >= totalBytes) break
                 delay(35L)
@@ -542,30 +629,10 @@ object PopcornProxy {
         }
     }
 
-    /** Lit [length] octets du cache à la position absolue [position]. */
+    /** Lit [length] octets du cache à la position absolue [position] (descripteur persistant). */
     private fun readFromCache(position: Long, out: ByteArray, length: Int): Int {
         val blockCache = cache ?: return 0
-        var pos = position
-        var written = 0
-        while (written < length) {
-            val index = pos / BLOCK
-            val at = pos % BLOCK
-            val file = java.io.File(blockCache.dir, "block_$index.bin")
-            if (!file.exists()) break
-            val availInBlock = (blockCache.blockWrittenBytes(index) - at).coerceAtLeast(0L)
-            if (availInBlock <= 0L) break
-            val max = minOf((length - written).toLong(), BLOCK - at, availInBlock).toInt()
-            val read = runCatching {
-                RandomAccessFile(file, "r").use { raf ->
-                    raf.seek(at)
-                    raf.read(out, written, max)
-                }
-            }.getOrDefault(0)
-            if (read <= 0) break
-            written += read
-            pos += read
-        }
-        return written
+        return blockCache.readBytes(position, out, length)
     }
 
     /** Sonde de fin de fichier : passe-plat direct, sans toucher au cache séquentiel. */
@@ -738,6 +805,7 @@ object PopcornProxy {
                                 // Le serveur limite les requêtes courtes : retour temporaire en flux continu.
                                 burstModeActive = false
                                 burstCooldownUntilMs = System.currentTimeMillis() + MICRO_BURST_COOLDOWN_MS
+                                updateProfile { it.recordBurstRejected(activeHost) }
                                 Log.w(TAG, "[MICRO_BURST] HTTP $code -> retour flux continu 30 s")
                                 throw IOException("HTTP $code")
                             }
@@ -779,6 +847,7 @@ object PopcornProxy {
                         return@use
                     }
                     readTotal(response, offset)
+                    updateOnlineMeta(contentType, totalBytes)
                     headersReady = true
                     failures = 0
                     downloadFailures = 0
@@ -853,6 +922,9 @@ object PopcornProxy {
                                 requiredMbps = maxOf(REQUIRED_MBPS, buffer.videoMbps())
                             )
                             if (adjusted != null) {
+                                if (activeHost.isNotBlank()) {
+                                    updateProfile { it.recordBurstAccepted(activeHost) }
+                                }
                                 val msg = "popcorn: micro-burst ajusté -> ${adjusted / (1024 * 1024)} Mo " +
                                     "(début ${"%.1f".format(firstMbps)} / fin ${"%.1f".format(tailMbps)} Mbit/s)"
                                 Log.i(TAG, msg)
@@ -984,11 +1056,16 @@ object PopcornProxy {
         if (activeHost.isBlank() || mbps <= 0.05) return
         if (nowMs - lastProfileSaveAtMs < 20_000L) return
         lastProfileSaveAtMs = nowMs
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        updateProfile { it.record(activeHost, hour, mbps) }
+    }
+
+    /** Met à jour le profil CDN persistant (débit, capacités multi-socket / micro-burst). */
+    private fun updateProfile(block: (CdnHourlyProfile) -> Unit) {
         val store = appRef?.repo?.store ?: return
         runCatching {
-            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             val profile = CdnHourlyProfile(store.cdnHourlyRaw)
-            profile.record(activeHost, hour, mbps)
+            block(profile)
             store.cdnHourlyRaw = profile.serialize()
         }
     }
@@ -999,7 +1076,9 @@ object PopcornProxy {
      * 1 socket (cooldown 15/30/60 s) sur `429/503/509`.
      */
     private fun maybeStartBoost(url: String, myGen: Int) {
-        if (parallelBoostDisabled || !rangeSupported || totalBytes <= 0L) return
+        if (offlineCacheOnly || parallelBoostDisabled || !rangeSupported || totalBytes <= 0L) return
+        // Hôte connu pour refuser le multi-socket (ou déjà replié) : un seul flux persistant.
+        if (maxBoostWorkers <= 1) return
         val now = System.currentTimeMillis()
         if (now < boostCooldownUntilMs) return
         if (!buffer.isBandwidthDeficit() && !buffer.isPeakHours()) return
@@ -1013,6 +1092,9 @@ object PopcornProxy {
         val nextBlock = java.util.concurrent.atomic.AtomicLong(downOffset / BLOCK + leadAhead)
         boostJob = current.launch {
             val http = client ?: return@launch
+            val boostStartedMs = System.currentTimeMillis()
+            val boostBytes = AtomicLong(0L)
+            val boostRefused = AtomicBoolean(false)
             TimingLog.log("popcorn: striping $workerCount socket(s) parallèle(s) · offset=${downOffset / (1024 * 1024)} Mo")
             val jobs = (0 until workerCount).map {
                 launch {
@@ -1051,6 +1133,7 @@ object PopcornProxy {
                                     val code = response.code
                                     if (code != 206) {
                                         if (code == 429 || code == 503 || code == 509) {
+                                            boostRefused.set(true)
                                             boostFailures++
                                             if (maxBoostWorkers > 1) maxBoostWorkers = 1
                                             val waitMs = (15_000L shl (boostFailures - 1).coerceAtMost(2)).coerceAtMost(60_000L)
@@ -1069,6 +1152,7 @@ object PopcornProxy {
                                         val read = stream.read(chunk)
                                         if (read <= 0) break
                                         blockCache.writeBytes(at, chunk, 0, read)
+                                        boostBytes.addAndGet(read.toLong())
                                         at += read
                                         val nowByte = System.currentTimeMillis()
                                         lastBoostByteAt = nowByte
@@ -1092,6 +1176,24 @@ object PopcornProxy {
                 }
             }
             jobs.forEach { it.join() }
+            // Apprentissage par hôte : le multi-socket aide-t-il vraiment ?
+            if (downloadGen.get() == myGen && activeHost.isNotBlank()) {
+                val received = boostBytes.get()
+                if (boostRefused.get() || received > 0L) {
+                    val elapsedMs = (System.currentTimeMillis() - boostStartedMs).coerceAtLeast(250L)
+                    val boostMbps = received * 8.0 / (elapsedMs / 1000.0) / 1_000_000.0
+                    val mainMbps = buffer.downloadMbps()
+                    val beneficial = !boostRefused.get() && received > 0L &&
+                        (mainMbps <= 0.05 || boostMbps >= mainMbps * 0.95)
+                    updateProfile { it.recordSocketOutcome(activeHost, workerCount, beneficial) }
+                    if (!beneficial && boostRefused.get()) maxBoostWorkers = 1
+                    TimingLog.log(
+                        "popcorn: striping $workerCount socket(s) " +
+                            (if (beneficial) "utile" else "inutile -> 1 flux persistant") +
+                            " · boost=${"%.1f".format(boostMbps)} / principal=${"%.1f".format(mainMbps)} Mbit/s"
+                    )
+                }
+            }
         }
     }
 
@@ -1191,16 +1293,63 @@ object PopcornProxy {
         }.getOrDefault(0L)
     }
 
+    /** Métadonnées persistées d'une session (meta.json). */
+    fun cachedMeta(context: Context, cacheKey: String): VodBlockCache.CacheMeta? {
+        if (cacheKey.isBlank()) return null
+        return runCatching {
+            val base = VodBlockCache.baseDir(context)
+            VodBlockCache.readMeta(File(base, VodBlockCache.sessionDirName(cacheKey)))
+        }.getOrNull()
+    }
+
+    /** Durée (secondes) réellement couverte par les octets préparés. */
+    fun preparedEveningCoverageSec(context: Context, cacheKey: String): Long {
+        val bytes = preparedEveningBytes(context, cacheKey)
+        if (bytes <= 0L) return 0L
+        val meta = cachedMeta(context, cacheKey)
+        if (meta != null && meta.totalBytes > 0L && meta.durationSec > 0.0) {
+            return (bytes.toDouble() / meta.totalBytes.toDouble() * meta.durationSec)
+                .toLong().coerceAtLeast(1L)
+        }
+        // Estimation prudente : 3,5 Mbit/s.
+        return (bytes * 8.0 / 3_500_000.0).toLong().coerceAtLeast(1L)
+    }
+
+    private fun extFromUrl(url: String): String = when {
+        url.contains(".mkv", ignoreCase = true) -> "mkv"
+        url.contains(".mp4", ignoreCase = true) -> "mp4"
+        url.contains(".m4v", ignoreCase = true) -> "mp4"
+        url.contains(".ts", ignoreCase = true) -> "ts"
+        url.contains(".avi", ignoreCase = true) -> "avi"
+        url.contains(".webm", ignoreCase = true) -> "webm"
+        else -> "mp4"
+    }
+
+    private fun extFromContentType(ct: String): String = when {
+        ct.contains("matroska", ignoreCase = true) -> "mkv"
+        ct.contains("mp4", ignoreCase = true) || ct.contains("quicktime", ignoreCase = true) -> "mp4"
+        ct.contains("mp2t", ignoreCase = true) || ct.contains("mpeg-ts", ignoreCase = true) -> "ts"
+        ct.contains("webm", ignoreCase = true) -> "webm"
+        ct.contains("avi", ignoreCase = true) || ct.contains("msvideo", ignoreCase = true) -> "avi"
+        else -> ""
+    }
+
     /**
      * « Préparer pour ce soir » : pré-télécharge 250–500 Mo (plafonné au quota
      * disque du support — clé USB jusqu'à 1,2 Go ou eMMC Mi Box S 350 Mo) en
      * micro-bursts Range afin de lire sans aucune coupure entre 18h et 00h.
+     * Écrit meta.json (taille, type, extension, titre, VOD, cmd, affiche).
      */
     fun prepareForEvening(
         context: Context,
         url: String,
         cacheKey: String,
         targetBytes: Long = 350L * 1024L * 1024L,
+        title: String = "",
+        vodId: String = "",
+        cmd: String = "",
+        poster: String = "",
+        durationSec: Double = 0.0,
         onProgress: (downloadedBytes: Long, goalBytes: Long) -> Unit = { _, _ -> }
     ): Long {
         if (url.isBlank() || cacheKey.isBlank()) return 0L
@@ -1209,6 +1358,32 @@ object PopcornProxy {
         val prepCache = VodBlockCache.forUrl(context, cacheKey, 0L)
         val goal = targetBytes.coerceIn(64L * 1024L * 1024L, prepCache.maxCacheBytes)
         val already = prepCache.getAvailableBytesFrom(0L)
+        val nowAtStart = System.currentTimeMillis()
+        val keepTitle = title.ifBlank { prepCache.meta.title }
+        val keepVod = vodId.ifBlank { prepCache.meta.vodId }
+        val keepCmd = cmd.ifBlank { prepCache.meta.cmd }
+        val keepPoster = poster.ifBlank { prepCache.meta.poster }
+        val keepDuration = if (durationSec > 0.0) durationSec else prepCache.meta.durationSec
+        fun persistMeta(bytes: Long, ct: String, ext: String) {
+            prepCache.updateMeta { old ->
+                old.copy(
+                    isEveningPrep = true,
+                    preparedAt = if (old.preparedAt > 0L) old.preparedAt else nowAtStart,
+                    title = keepTitle,
+                    vodId = keepVod,
+                    cmd = keepCmd,
+                    poster = keepPoster,
+                    sourceUrl = url,
+                    durationSec = keepDuration,
+                    preparedBytes = bytes,
+                    contentType = ct.ifBlank { old.contentType },
+                    ext = ext.ifBlank { old.ext }
+                )
+            }
+        }
+        // Écrit meta.json dès le début : une préparation interrompue par un
+        // redémarrage reste protégée et relisible.
+        persistMeta(already, prepCache.meta.contentType, prepCache.meta.ext.ifBlank { extFromUrl(url) })
         if (already >= goal) {
             eveningPrepCacheKey = cacheKey
             onProgress(already, goal)
@@ -1220,7 +1395,11 @@ object PopcornProxy {
         eveningPrepCacheKey = cacheKey
         var offset = already
         var total = prepCache.totalBytes
+        var contentType = prepCache.meta.contentType
+        var ext = prepCache.meta.ext.ifBlank { extFromUrl(url) }
         var failures = 0
+        val startedMs = System.currentTimeMillis()
+        val startBytes = already
         val chunk = ByteArray(READ_BUFFER)
         while (!eveningPrepCancel && offset < goal && (total <= 0L || offset < total)) {
             val burst = burstCalibrator.currentBytes
@@ -1238,6 +1417,11 @@ object PopcornProxy {
                             eveningPrepCancel = true
                         }
                         return@use false
+                    }
+                    val ctHeader = resp.header("Content-Type").orEmpty().substringBefore(';').trim()
+                    if (ctHeader.isNotEmpty() && !ctHeader.contains("text/html", ignoreCase = true)) {
+                        contentType = ctHeader
+                        extFromContentType(ctHeader).takeIf { it.isNotBlank() }?.let { ext = it }
                     }
                     val crTotal = resp.header("Content-Range")
                         ?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: 0L
@@ -1274,8 +1458,21 @@ object PopcornProxy {
         }
         prepCache.close()
         if (offset > 0L) {
+            persistMeta(offset, contentType, ext)
             eveningPrepCacheKey = cacheKey
+            // Débit réellement mesuré : alimente l'apprentissage par hôte.
+            val host = runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
+            val added = offset - startBytes
+            val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
+            if (host.isNotBlank() && added > 0L && elapsedSec > 0.5) {
+                val mbps = added * 8.0 / elapsedSec / 1_000_000.0
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                activeHost = host
+                updateProfile { it.record(host, hour, mbps) }
+            }
             TimingLog.log("popcorn: préparation soirée ${offset / (1024 * 1024)}/${goal / (1024 * 1024)} Mo ($cacheKey)")
+        } else if (already > 0L) {
+            persistMeta(already, contentType, ext)
         }
         return offset
     }
