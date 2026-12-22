@@ -131,7 +131,7 @@ class VodDetailActivity : AppCompatActivity() {
         binding.btnDownloadSeason.setOnClickListener { chooseSeasonDownload() }
         binding.btnPrepareEvening.setOnClickListener { onPrepareEveningClick() }
         binding.btnPrepareEvening.setOnLongClickListener {
-            prepareForEveningTarget()
+            onPrepareEveningLongClick()
             true
         }
         binding.btnDownload.setOnLongClickListener {
@@ -380,6 +380,61 @@ class VodDetailActivity : AppCompatActivity() {
         }
     }
 
+    /** Appui long sur « Prêt ce soir » : lire le cache, l'effacer ou gérer la file. */
+    private fun onPrepareEveningLongClick() {
+        val current = item ?: return
+        if (preparingEvening) {
+            prepareForEveningTarget()
+            return
+        }
+        val target = targetEpisode(details)
+        val keyId = target?.id ?: current.id
+        if (keyId.isBlank()) return
+        val prepared = preparedBytesFor(keyId)
+        val queue = repo.store.eveningPrepQueue()
+        val queued = queue.any { it.vodId == keyId }
+        if (prepared <= 0L && !queued) {
+            prepareForEveningTarget()
+            return
+        }
+        val mb = (prepared / (1024L * 1024L)).coerceAtLeast(1L)
+        val actions = mutableListOf<String>()
+        if (prepared > 0L) actions.add("Lire depuis le cache")
+        if (prepared > 0L) actions.add("Vider le cache ($mb Mo)")
+        if (queued) actions.add("Retirer de la file nocturne")
+        AlertDialog.Builder(this)
+            .setTitle("Prêt ce soir")
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "Lire depuis le cache" -> if (target != null) playEpisode(target) else playMain()
+                    "Retirer de la file nocturne" -> {
+                        repo.store.saveEveningPrepQueue(queue.filterNot { it.vodId == keyId })
+                        Toast.makeText(this, "Retiré de la file nocturne", Toast.LENGTH_SHORT).show()
+                        updateDownloadButton()
+                    }
+                    else -> clearEveningCache(keyId)
+                }
+            }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    /** Vide le cache « Prêt ce soir » du titre ou de l'épisode visé. */
+    private fun clearEveningCache(keyId: String) {
+        val freed = PopcornProxy.clearEveningPrep(this, "vod:$keyId")
+        repo.store.saveEveningPrepQueue(
+            repo.store.eveningPrepQueue().filterNot { it.vodId == keyId }
+        )
+        updateDownloadButton()
+        updatePlayButton()
+        val mb = freed / (1024L * 1024L)
+        Toast.makeText(
+            this,
+            if (mb > 0L) "Cache vidé · $mb Mo libérés" else "Cache vidé",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     /** Bouton « Prêt ce soir » : lance la lecture depuis le cache, ou ouvre la préparation. */
     private fun onPrepareEveningClick() {
         if (preparingEvening) {
@@ -464,7 +519,7 @@ class VodDetailActivity : AppCompatActivity() {
         keyId: String
     ) {
         preparingEvening = true
-        binding.btnPrepareEvening.text = "Préparation… 0/300 Mo"
+        binding.btnPrepareEvening.text = "Arrêter (0/300 Mo)"
         lifecycleScope.launch {
             val url = if (target != null) {
                 repo.episodeUrl(target)
@@ -776,7 +831,6 @@ class VodDetailActivity : AppCompatActivity() {
                 runCatching { repo.vodUrl(current) }.getOrDefault("")
                     .ifBlank { details?.url.orEmpty() }
             }
-            val offlineCache = prepared > 0L && resolved.isBlank()
             val url = offlineDownload(current.id)?.request?.uri?.toString()
                 ?: resolved.ifBlank { if (prepared > 0L) "popcorn://vod:${current.id}" else "" }
             if (url.isBlank()) {
@@ -793,7 +847,7 @@ class VodDetailActivity : AppCompatActivity() {
                 // refuse la lecture (401), comme pour un épisode.
                 .putExtra(PlayerActivity.EXTRA_EPISODE_CMD, current.cmd)
                 .putExtra(PlayerActivity.EXTRA_START_MS, repo.store.vodPosition(current.id))
-            if (prepared > 0L) intent.putExtra(PlayerActivity.EXTRA_OFFLINE_CACHE, offlineCache)
+            if (prepared > 0L) intent.putExtra(PlayerActivity.EXTRA_OFFLINE_CACHE, true)
             startActivity(intent)
         }
     }
@@ -878,7 +932,7 @@ class VodDetailActivity : AppCompatActivity() {
                 )
                 .putExtra(PlayerActivity.EXTRA_EPISODE_NUMBER, episode.number)
                 .putExtra(PlayerActivity.EXTRA_SERIES_ID, current.id)
-            if (prepared > 0L) intent.putExtra(PlayerActivity.EXTRA_OFFLINE_CACHE, offlineCache)
+            if (prepared > 0L) intent.putExtra(PlayerActivity.EXTRA_OFFLINE_CACHE, true)
             // Le lien de l'épisode suivant est résolu par le lecteur au moment de
             // le jouer : le demander ici consommerait un appel de trop et
             // périmerait le lien de l'épisode en cours (401 du stockage).

@@ -114,6 +114,8 @@ object PopcornProxy {
     @Volatile private var forceFreshSocket = false
     @Volatile private var prefetchedNextCacheKey = ""
     @Volatile private var eveningPrepCacheKey = ""
+    /** Appel HTTP de la préparation « Prêt ce soir » en cours, pour l'arrêter tout de suite. */
+    @Volatile private var eveningPrepCall: okhttp3.Call? = null
     /** Lecture limitée au cache disque (mode « Prêt ce soir » hors-ligne). */
     @Volatile private var offlineCacheOnly = false
     /** Vrai quand la fin des blocs préchargés a été atteinte. */
@@ -1283,6 +1285,32 @@ object PopcornProxy {
     /** Annule une préparation « Préparer pour ce soir » en cours. */
     fun cancelEveningPrep() {
         eveningPrepCancel = true
+        runCatching { eveningPrepCall?.cancel() }
+    }
+
+    /**
+     * Vide le cache « Prêt ce soir » d'un titre et libère sa place sur le disque.
+     * Renvoie le nombre d'octets libérés.
+     */
+    fun clearEveningPrep(context: Context, cacheKey: String): Long {
+        if (cacheKey.isBlank()) return 0L
+        var freed = 0L
+        runCatching {
+            val cache = VodBlockCache.forUrl(context, cacheKey, 0L)
+            if (eveningPrepCacheKey == cacheKey) {
+                cancelEveningPrep()
+                eveningPrepCacheKey = ""
+            }
+            freed = cache.sizeBytes()
+            cache.clear()
+            cache.close()
+        }
+        runCatching {
+            val dir = File(VodBlockCache.baseDir(context), VodBlockCache.sessionDirName(cacheKey))
+            dir.deleteRecursively()
+        }
+        TimingLog.log("popcorn: cache soirée vidé · ${freed / (1024 * 1024)} Mo libérés ($cacheKey)")
+        return freed
     }
 
     /** Octets déjà préparés sur disque (USB ou eMMC) pour une clé VOD. */
@@ -1410,8 +1438,10 @@ object PopcornProxy {
                 .header("Range", "bytes=$offset-$end")
                 .header("Connection", "close")
                 .build()
+            val call = http.newCall(request)
+            eveningPrepCall = call
             val ok = runCatching {
-                http.newCall(request).execute().use { resp ->
+                call.execute().use { resp ->
                     if (!resp.isSuccessful && resp.code != 206) {
                         if (resp.code == 401 || resp.code == 403 || resp.code == 404 || resp.code == 410) {
                             eveningPrepCancel = true
@@ -1448,6 +1478,8 @@ object PopcornProxy {
                     true
                 }
             }.getOrDefault(false)
+            eveningPrepCall = null
+            if (eveningPrepCancel) break
             if (!ok) {
                 failures++
                 if (failures >= 4) break
@@ -1456,6 +1488,7 @@ object PopcornProxy {
                 failures = 0
             }
         }
+        eveningPrepCall = null
         prepCache.close()
         if (offset > 0L) {
             persistMeta(offset, contentType, ext)

@@ -166,8 +166,8 @@ class PlayerActivity : AppCompatActivity() {
         /** Sans nouvelle image pendant ce délai, le flux est considéré figé. */
         private const val STALL_MS = 15_000L
         private const val WATCH_MS = 5_000L
-        /** Sans aucune image du tampon local après ce délai, on repasse en direct. */
-        private const val DVR_FIRST_FRAME_MS = 60_000L
+        /** Marge après le retard demandé avant de renoncer au tampon local. */
+        private const val DVR_START_MARGIN_MS = 45_000L
         /** Avance minimale avant de mettre la lecture en pause pour recharger. */
         private const val REFILL_FLOOR_MS = 4_000L
         /** Réserve d'octets estimée par seconde de vidéo (~9 Mbit/s). */
@@ -357,10 +357,13 @@ class PlayerActivity : AppCompatActivity() {
                 // doit pas relancer (sinon le remplissage ne finit jamais).
                 val dvrActive = dvrLocalUrl.isNotBlank()
                 val dvrFilling = dvrActive && !firstFrameLogged
-                // Tampon local muet depuis 60 s : il ne donnera pas d'image. On
-                // revient à l'URL directe au lieu d'attendre à vide.
+                // Le tampon local a besoin de tout le retard demandé (60 s ou
+                // plus) avant la première image : le délai d'attente suit donc
+                // le retard choisi, sinon un tampon de 60 s était abandonné
+                // juste avant de pouvoir démarrer.
+                val dvrFirstFrameMs = dvrFirstFrameTimeoutMs()
                 if (dvrFilling && dvrBufferingStart > 0L &&
-                    nowBuf - dvrBufferingStart >= DVR_FIRST_FRAME_MS
+                    nowBuf - dvrBufferingStart >= dvrFirstFrameMs
                 ) {
                     val src = dvrSourceUrl
                     // Premier silence du tampon : on le relance une fois avec
@@ -368,7 +371,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (!dvrRetryDone && src.isNotBlank()) {
                         dvrRetryDone = true
                         TimingLog.log(
-                            "dvr: aucune image après ${DVR_FIRST_FRAME_MS / 1000}s" +
+                            "dvr: aucune image après ${dvrFirstFrameMs / 1000}s" +
                                 " · nouvel essai du tampon · «$streamLabel»"
                         )
                         dvrBufferingStart = nowBuf
@@ -378,7 +381,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     if (src.isNotBlank()) {
                         TimingLog.log(
-                            "dvr: aucune image après ${DVR_FIRST_FRAME_MS / 1000}s" +
+                            "dvr: aucune image après ${dvrFirstFrameMs / 1000}s" +
                                 " · bascule sur la lecture directe · «$streamLabel»"
                         )
                         LiveDvr.stop()
@@ -410,7 +413,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 val bufferingTooLong = nowBuf - bufferingStart >=
                     when {
-                        dvrActive -> 90_000L
+                        dvrActive -> dvrFirstFrameMs + 30_000L
                         popcornFlowing -> 45_000L
                         else -> 30_000L
                     }
@@ -1138,6 +1141,8 @@ class PlayerActivity : AppCompatActivity() {
                 )
                 // Pendant l'attente de départ, le lecteur est « prêt » mais
                 // l'image est retenue : la barre de préchargement doit rester.
+                // Film/série : l'affiche reste derrière la barre de
+                // progression ; elle disparaît dès la première image.
                 binding.buffering.visibility =
                     if (state == Player.STATE_BUFFERING ||
                         (startLeadHold && state == Player.STATE_READY)
@@ -2679,7 +2684,7 @@ class PlayerActivity : AppCompatActivity() {
         if (playbackUrl.isNotBlank()) com.novatv.player.util.PreconnectHelper.warmUrl(playbackUrl)
         val offlineRequested = intent.getBooleanExtra(EXTRA_OFFLINE_CACHE, false)
         if (directMode && downloaded == null && dvrLocalUrl.isBlank() &&
-            (repo.store.vodCache || cacheSentinel) && !hlsSource
+            (repo.store.vodCache || cacheSentinel || offlineRequested) && !hlsSource
         ) {
             val cacheKey = if (vodId.isNotBlank()) "vod:$vodId" else playbackUrl
             val offlineCacheOnly = cacheSentinel || (offlineRequested && !PopcornProxy.hasNetwork())
@@ -2817,6 +2822,7 @@ class PlayerActivity : AppCompatActivity() {
                 exo.prepare()
                 exo.playWhenReady = !startLeadHold
                 if (startLeadHold) {
+                    // Film/série : l'affiche reste derrière la barre de progression.
                     binding.buffering.visibility = View.VISIBLE
                     showPreloadLogo()
                     TimingLog.log(
@@ -2837,6 +2843,7 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun holdForRealPreload(exo: ExoPlayer, item: MediaItem, url: String) {
         val seconds = startRetardMs() / 1000L
+        // Film/série : l'affiche reste derrière le cercle et la barre.
         binding.buffering.visibility = View.VISIBLE
         binding.preloadBar.visibility = View.GONE
         showPreloadLogo()
@@ -3659,6 +3666,16 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Délai laissé au tampon local pour donner sa première image (retard + marge). */
+    private fun dvrFirstFrameTimeoutMs(): Long {
+        val delay = if (dvrDelaySec > 0) {
+            dvrDelaySec
+        } else {
+            repo.store.startRetardSec + LiveDvr.ANTI_CUT_RESERVE_SEC
+        }
+        return delay.coerceAtLeast(1) * 1000L + DVR_START_MARGIN_MS
+    }
+
     /**
      * Barre de progression de l'attente. La cible est le seuil de démarrage
      * (30 s au plus), pas la réserve finale : la barre ne doit pas laisser
@@ -3666,8 +3683,8 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun updatePreloadUi(exo: ExoPlayer) {
         val plan = reservePlan()
-        // Remplissage du tampon DVR local (40 s) : on affiche le compte à
-        // rebours restant, sans barre trompeuse. L'image figée reste visible.
+        // Remplissage du tampon DVR local : on affiche le compte à rebours
+        // restant, sans barre trompeuse. L'image figée reste visible.
         if (dvrLocalUrl.isNotBlank() && !firstFrameLogged) {
             val reserve = LiveDvr.ANTI_CUT_RESERVE_SEC
             val delay = if (dvrDelaySec > 0) dvrDelaySec else repo.store.startRetardSec + reserve
@@ -3677,8 +3694,8 @@ class PlayerActivity : AppCompatActivity() {
             } else 0L
             val remaining = (delay - elapsed).coerceAtLeast(0L)
             val progress = (elapsed * 100L / delay.coerceAtLeast(1)).toInt().coerceIn(0, 100)
-            binding.buffering.visibility = View.VISIBLE
             binding.bufferingImage.visibility = View.VISIBLE
+            binding.buffering.visibility = View.VISIBLE
             binding.preloadBar.visibility = View.VISIBLE
             binding.preloadBar.progress = progress
             val server = dvrServerLabel()
@@ -3692,8 +3709,11 @@ class PlayerActivity : AppCompatActivity() {
         if (!startLeadHold) {
             if (exo.playbackState == Player.STATE_READY) {
                 binding.buffering.visibility = View.GONE
-                binding.bufferingImage.visibility = View.GONE
                 binding.preloadBar.visibility = View.GONE
+                // L'affiche ne disparaît qu'à la première image.
+                if (!(directMode && !firstFrameLogged && vodPoster.isNotBlank())) {
+                    binding.bufferingImage.visibility = View.GONE
+                }
                 return
             }
             // Film/série : l'affiche reste pendant le tampon initial, à la
@@ -3714,6 +3734,13 @@ class PlayerActivity : AppCompatActivity() {
         // attendues, sinon elle annonçait « prêt » bien avant la lecture.
         val target = if (startLeadHold) (startLeadMs() / 1000L).toInt() else plan.startSec
         if (target <= 0) return
+        // Film/série : l'affiche reste derrière la barre de progression
+        // pendant l'attente de départ ; elle disparaît dès la première image.
+        if (startLeadHold && directMode && vodPoster.isNotBlank()) {
+            if (binding.bufferingImage.drawable == null) showPreloadLogo()
+            binding.bufferingImage.visibility = View.VISIBLE
+            binding.buffering.visibility = View.VISIBLE
+        }
         if (binding.buffering.visibility != View.VISIBLE) return
         // Pendant l'attente de départ d'un film/série : compte à rebours, comme
         // pour le direct, au lieu d'une barre trompeuse.
@@ -4838,6 +4865,10 @@ class PlayerActivity : AppCompatActivity() {
             !repo.store.hasRetardOverride(currentRetardKey()) &&
             ahead >= 15_000L && PopcornProxy.buffer.ratio() >= 1.25
         if (!fastEnough && ahead < startLeadMs() && waited < startLeadWaitMs()) {
+            if (directMode && vodPoster.isNotBlank()) {
+                if (binding.bufferingImage.drawable == null) showPreloadLogo()
+                binding.bufferingImage.visibility = View.VISIBLE
+            }
             binding.buffering.visibility = View.VISIBLE
             return
         }
@@ -4849,8 +4880,11 @@ class PlayerActivity : AppCompatActivity() {
         exo.playWhenReady = true
         runCatching { exo.play() }
         binding.buffering.visibility = View.GONE
-        binding.bufferingImage.visibility = View.GONE
         binding.preloadBar.visibility = View.GONE
+        // L'affiche ne disparaît qu'à la première image.
+        if (!(directMode && !firstFrameLogged && vodPoster.isNotBlank())) {
+            binding.bufferingImage.visibility = View.GONE
+        }
         TimingLog.log(
             "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
                 (if (ahead < startLeadMs()) " · avance incomplète, réseau lent" else "") +
