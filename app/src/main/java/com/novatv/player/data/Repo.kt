@@ -2118,6 +2118,21 @@ class Repo(context: Context) {
         store.recents = list
     }
 
+    /** Chaînes regardées récemment, dans l'ordre de l'historique (accueil). */
+    fun recentChannels(limit: Int = 20): List<Channel> {
+        val ids = store.recents
+        if (ids.isEmpty()) return emptyList()
+        if (!loadedForActivePlaylist() || channels.isEmpty()) {
+            runCatching { loadFromCache() }
+        }
+        val source = if (loadedForActivePlaylist() && channels.isNotEmpty()) visibleChannels()
+        else channels
+        if (source.isEmpty()) return emptyList()
+        val byId = HashMap<String, Channel>(source.size * 2)
+        for (ch in source) byId[ch.id] = ch
+        return ids.mapNotNull { byId[it] }.take(limit)
+    }
+
     /** Chaîne visible uniquement : une chaîne masquée n'est jamais résolue. */
     fun channelById(id: String): Channel? = visibleChannels().firstOrNull { it.id == id }
 

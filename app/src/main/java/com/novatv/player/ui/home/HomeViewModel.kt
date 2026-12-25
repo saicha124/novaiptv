@@ -15,6 +15,7 @@ import com.novatv.player.discovery.TmdbClient
 import com.novatv.player.model.VodCategory
 import com.novatv.player.model.VodItem
 import com.novatv.player.ui.home.HomeRailBuilder.Prepared
+import com.novatv.player.util.ImageUrls
 import com.novatv.player.util.TimingLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -250,6 +251,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 HomeInputs(
                     channels = repo.homeChannels(),
                     recent = repo.store.vodRecent,
+                    recentChannels = repo.recentChannels(),
                     plots = HashMap(repo.store.vodPlots),
                     imageBase = repo.imageBase().orEmpty()
                 )
@@ -623,11 +625,68 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** Ordre d'affichage des rangées selon le guide (accueil). */
     private fun orderRails(rails: List<HomeRail>): List<HomeRail> {
         val order = listOf(
-            "live", "primetime", "recent_movies", "recent_series", "sport", "resume",
+            "live", "recent_channels", "primetime", "recent_movies", "recent_series", "sport", "resume",
             "top_movies", "random_movies"
         ) + HomeRailBuilder.GENRES.map { it.id } + listOf("top_series", "random_series")
         val index = order.withIndex().associate { it.value to it.index }
         return rails.sortedBy { index[it.id] ?: Int.MAX_VALUE }
+    }
+
+    /** Met à jour le rail « Chaînes récentes » sans relire le catalogue (retour d'une lecture). */
+    fun refreshRecentChannels() {
+        viewModelScope.launch {
+            val channels = withContext(Dispatchers.IO) { repo.recentChannels() }
+            val base = withContext(Dispatchers.IO) { repo.imageBase().orEmpty() }
+            val cards = withContext(Dispatchers.Default) {
+                channels.map { ch ->
+                    RailCard(
+                        title = ch.name,
+                        subtitle = ch.group,
+                        imageUrl = ImageUrls.absolute(ch.logo, base).takeIf { u -> u.isNotBlank() },
+                        badge = "DIRECT",
+                        channel = ch
+                    )
+                }
+            }
+            applyRecentChannels(cards)
+        }
+    }
+
+    private fun applyRecentChannels(cards: List<RailCard>) {
+        _state.update { s ->
+            val exists = s.rails.any { it.id == "recent_channels" }
+            val rails = when {
+                exists -> s.rails.map {
+                    if (it.id == "recent_channels") it.copy(cards = cards) else it
+                }
+                cards.isNotEmpty() -> orderRails(
+                    s.rails + HomeRail(
+                        id = "recent_channels",
+                        title = "🕒 Chaînes récentes",
+                        subtitle = "Vos dernières chaînes regardées · ✕ pour en retirer une",
+                        cards = cards
+                    )
+                )
+                else -> s.rails
+            }
+            s.copy(rails = rails)
+        }
+    }
+
+    /** Retire une chaîne du rail « Chaînes récentes » et de l'historique. */
+    fun removeRecentChannel(id: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                repo.store.recents = repo.store.recents.filterNot { it == id }
+            }
+            _state.update { s ->
+                s.copy(rails = s.rails.map { rail ->
+                    if (rail.id == "recent_channels") {
+                        rail.copy(cards = rail.cards.filterNot { it.channel?.id == id })
+                    } else rail
+                })
+            }
+        }
     }
 
     /** Coche ou décoche une ligne : le choix est gardé d'un lancement à l'autre. */

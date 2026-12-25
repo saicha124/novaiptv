@@ -45,6 +45,39 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                 "tv: chargement demandé · playlists=${repo.store.playlists.size} · " +
                     repo.channelsDiagnostics()
             )
+            // Écran déjà prêt pour la même IPTV : on garde la liste à l'écran
+            // et on rafraîchit seulement groupes, favoris et historique. Pas
+            // d'écran « Chargement des chaînes… » ni de nouvelle déduplication.
+            val current = _state.value
+            val pid = repo.store.activePlaylistId
+            if (current.channels.isNotEmpty() && !current.loading &&
+                current.activePlaylistId == pid && repo.loadedForActivePlaylist()
+            ) {
+                withContext(Dispatchers.Default) {
+                    val s = _state.value
+                    val groups = repo.groups(s.channels)
+                    val key = if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
+                    else groups.firstOrNull()?.key ?: "all"
+                    _state.value = s.copy(
+                        groups = groups,
+                        selectedGroupKey = key,
+                        selectedChannels = filterChannels(s.channels, key),
+                        favoriteIds = repo.store.favorites,
+                        hiddenGroups = repo.store.hiddenGroups,
+                        rawGroups = s.channels.map { it.group }.distinct(),
+                        playlists = repo.store.playlists,
+                        activePlaylistId = pid,
+                        activePlaylistName = repo.store.activePlaylist?.displayName().orEmpty(),
+                        activePlaylistMode = repo.store.activePlaylist?.mode.orEmpty()
+                    )
+                }
+                TimingLog.log(
+                    "tv: affichage immédiat en ${System.currentTimeMillis() - t0} ms · " +
+                        "${current.channels.size} chaînes · groupe=${_state.value.selectedGroupKey} · " +
+                        repo.channelsDiagnostics()
+                )
+                return@launch
+            }
             _state.value = _state.value.copy(
                 loading = true,
                 status = "Chargement des chaînes…",
@@ -123,10 +156,27 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 loadAll()
             } else {
-                val channels = deduplicateChannels(repo.visibleChannels())
+                val channels = channelsForTv(repo.visibleChannels())
                 publish(channels)
             }
         }
+    }
+
+    companion object {
+        /** Dernière liste TV dédupliquée : réutilisée tant que la source n'a pas changé. */
+        private var dedupKey: Int = 0
+        private var dedupList: List<Channel> = emptyList()
+    }
+
+    /** Déduplication mémorisée par identité de la liste visible (accueil + TV). */
+    private fun channelsForTv(visible: List<Channel>): List<Channel> {
+        val key = System.identityHashCode(visible) * 31 + visible.size +
+            repo.store.activePlaylistId.hashCode()
+        if (key == dedupKey && dedupList.isNotEmpty()) return dedupList
+        val list = deduplicateChannels(visible)
+        dedupKey = key
+        dedupList = list
+        return list
     }
 
     /**
@@ -136,7 +186,7 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun loadAll(startedAt: Long = System.currentTimeMillis()) {
         var channels = withContext(Dispatchers.Default) {
-            deduplicateChannels(repo.visibleChannels())
+            channelsForTv(repo.visibleChannels())
         }
         TimingLog.log(
             "tv: liste prête en ${System.currentTimeMillis() - startedAt} ms · " +
@@ -157,7 +207,7 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                 status = "Erreur : ${error.message ?: "chargement impossible"}"
                 TimingLog.log("tv: ERREUR téléchargement playlist · ${error.message ?: error.javaClass.simpleName}")
             }
-            channels = deduplicateChannels(repo.visibleChannels())
+            channels = channelsForTv(repo.visibleChannels())
             TimingLog.log(
                 "tv: après téléchargement en ${System.currentTimeMillis() - startedAt} ms · " +
                     "${channels.size} chaînes · " + repo.channelsDiagnostics()

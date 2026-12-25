@@ -12,6 +12,8 @@ import java.util.Random
 class HomeInputs(
     val channels: List<Channel> = emptyList(),
     val recent: List<VodItem> = emptyList(),
+    /** Chaînes regardées récemment (rail « Chaînes récentes »). */
+    val recentChannels: List<Channel> = emptyList(),
     val films: List<VodItem> = emptyList(),
     val series: List<VodItem> = emptyList(),
     val plots: Map<String, String> = emptyMap(),
@@ -199,6 +201,25 @@ object HomeRailBuilder {
                     )
                 )
             }
+        }
+        if (input.recentChannels.isNotEmpty()) {
+            out.add(
+                HomeRail(
+                    id = "recent_channels",
+                    title = "🕒 Chaînes récentes",
+                    subtitle = "Vos dernières chaînes regardées · ✕ pour en retirer une",
+                    cards = input.recentChannels.take(20).map { ch ->
+                        RailCard(
+                            title = ch.name,
+                            subtitle = ch.group,
+                            imageUrl = ImageUrls.absolute(ch.logo, base)
+                                .takeIf { u -> u.isNotBlank() },
+                            badge = "DIRECT",
+                            channel = ch
+                        )
+                    }
+                )
+            )
         }
         val sport = sportChannels(channels)
         if (sport.isNotEmpty()) {

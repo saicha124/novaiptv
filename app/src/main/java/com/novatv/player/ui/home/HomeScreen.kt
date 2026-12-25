@@ -69,6 +69,7 @@ import com.novatv.player.ui.tv.SidebarColumn
 val ALL_WALL_SECTIONS: List<Pair<String, String>> =
     listOf(
         "live" to "📺 En ce moment à la TV (Chaînes françaises HD/SD)",
+        "recent_channels" to "🕒 Chaînes récentes (dernières chaînes regardées)",
         "primetime" to "🌙 Ce soir à la TV (21h)",
         "sport" to "⚽ Chaînes Sport en direct",
         "resume" to "🕒 Reprendre la lecture",
@@ -89,6 +90,7 @@ fun HomeScreen(
     onFeaturedClick: () -> Unit = {},
     onMix: () -> Unit = {},
     onRailHidden: (String, Boolean) -> Unit = { _, _ -> },
+    onRecentChannelRemove: (String) -> Unit = {},
     onBack: () -> Unit = {},
     onRetry: () -> Unit = {},
     onAddSource: () -> Unit = {},
@@ -210,7 +212,7 @@ fun HomeScreen(
                 .onFocusChanged { if (it.hasFocus) activeFocusArea = "GROUPS" }
         ) {
             val displayRails = (if (state.extendedReady) state.visibleRails
-            else state.visibleRails.filter { it.id in setOf("live", "sport", "resume", "primetime") })
+            else state.visibleRails.filter { it.id in setOf("live", "recent_channels", "sport", "resume", "primetime") })
                 .filter { it.id != "random_movies" && it.id != "random_series" }
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
@@ -351,7 +353,12 @@ fun HomeScreen(
                     val shown = if (rail.id.startsWith("genre_")) {
                         rail.copy(subtitle = "${rail.subtitle} · $nextDraw")
                     } else rail
-                    RailRow(rail = shown, onCardClick = onCardClick, onAction = onMix)
+                    RailRow(
+                        rail = shown,
+                        onCardClick = onCardClick,
+                        onAction = onMix,
+                        onRemoveChannel = if (shown.id == "recent_channels") onRecentChannelRemove else null
+                    )
                 }
                 item(key = "rail_rotating_movies") {
                     val live = stateProvider()
@@ -656,7 +663,12 @@ private fun HomeEmptyStateCard(
 
 /** Une rangée : titre, sous-titre, bouton « Mélanger » éventuel, vignettes. */
 @Composable
-private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: () -> Unit) {
+private fun RailRow(
+    rail: HomeRail,
+    onCardClick: (RailCard) -> Unit,
+    onAction: () -> Unit,
+    onRemoveChannel: ((String) -> Unit)? = null
+) {
     val barColor = when {
         rail.id == "top_movies" || rail.id == "top_series" -> Color(0xFFFFB300)
         rail.id == "resume" -> Color(0xFFE53935)
@@ -731,7 +743,13 @@ private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: (
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp)
             ) {
                 items(rail.cards, key = { it.vodItem?.id ?: it.channel?.id ?: it.title }) { card ->
-                    RailCardView(card = card, onClick = { onCardClick(card) })
+                    RailCardView(
+                        card = card,
+                        onClick = { onCardClick(card) },
+                        onRemove = if (onRemoveChannel != null && card.channel != null) {
+                            { onRemoveChannel.invoke(card.channel.id) }
+                        } else null
+                    )
                 }
             }
         }
@@ -740,8 +758,9 @@ private fun RailRow(rail: HomeRail, onCardClick: (RailCard) -> Unit, onAction: (
 
 /** Vignette d'une rangée : affiche, étiquette de qualité, titre, note et année. */
 @Composable
-private fun RailCardView(card: RailCard, onClick: () -> Unit) {
+private fun RailCardView(card: RailCard, onClick: () -> Unit, onRemove: (() -> Unit)? = null) {
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var removeFocused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val hasImage = !card.imageUrl.isNullOrBlank()
     Box(
         modifier = Modifier
@@ -800,6 +819,26 @@ private fun RailCardView(card: RailCard, onClick: () -> Unit) {
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
+            }
+        }
+        if (onRemove != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (removeFocused) Color(0xFFE53935) else Color(0xCC000000))
+                    .border(
+                        width = if (removeFocused) 2.dp else 1.dp,
+                        color = if (removeFocused) HomeColors.White else HomeColors.Border,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .onFocusChanged { removeFocused = it.isFocused }
+                    .clickable { onRemove() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("✕", color = HomeColors.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
         if (card.badge.isNotBlank()) {

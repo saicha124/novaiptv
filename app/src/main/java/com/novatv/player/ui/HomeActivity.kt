@@ -42,6 +42,9 @@ class HomeActivity : ComponentActivity() {
             // les rangées tout de suite.
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                 vm.refreshIfNewSlot()
+                // Met à jour les chaînes récentes (une chaîne vient peut-être
+                // d'être regardée ou retirée).
+                vm.refreshRecentChannels()
                 // Retour de l'écran TV ou d'un autre écran : si le direct de
                 // l'accueil est vide alors que les chaînes sont maintenant
                 // disponibles (playlist téléchargée entre-temps), on recharge.
@@ -70,7 +73,10 @@ class HomeActivity : ComponentActivity() {
                             card.channel?.let { ch ->
                                 val intent = Intent(activity, PlayerActivity::class.java)
                                 intent.putExtra(PlayerActivity.EXTRA_CHANNEL_ID, ch.id)
-                                intent.putExtra(PlayerActivity.EXTRA_LIST_KEY, "all")
+                                intent.putExtra(
+                                    PlayerActivity.EXTRA_LIST_KEY,
+                                    if (ch.group.isNotBlank()) "g:${ch.group}" else "all"
+                                )
                                 activity.startActivity(intent)
                             }
                         },
@@ -83,6 +89,7 @@ class HomeActivity : ComponentActivity() {
                         },
                         onMix = { vm.mix() },
                         onRailHidden = { id, hidden -> vm.setRailHidden(id, hidden) },
+                        onRecentChannelRemove = { id -> vm.removeRecentChannel(id) },
                         onBack = { showExit.value = true },
                         onRetry = { vm.load() },
                         onAddSource = {

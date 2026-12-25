@@ -162,6 +162,8 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_NEXT_CMD = "next_cmd"
         const val EXTRA_NEXT_NUMBER = "next_number"
         const val EXTRA_OFFLINE_CACHE = "offline_cache"
+        /** Bouquet de la chaîne regardée, renvoyé à l'écran TV au retour. */
+        const val EXTRA_PLAYED_GROUP = "played_group"
         private const val OVERLAY_TIMEOUT = 7000L
         /** Sans nouvelle image pendant ce délai, le flux est considéré figé. */
         private const val STALL_MS = 15_000L
@@ -940,6 +942,15 @@ class PlayerActivity : AppCompatActivity() {
         updateRecordButton()
         startWatchTimer()
         applyVideoFrameRate()
+    }
+
+    override fun finish() {
+        // Renvoie le bouquet de la chaîne regardée : l'écran TV réaffiche ce bouquet.
+        val group = current?.group.orEmpty()
+        if (group.isNotBlank()) {
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_PLAYED_GROUP, group))
+        }
+        super.finish()
     }
 
     override fun onDestroy() {
@@ -3857,11 +3868,12 @@ class PlayerActivity : AppCompatActivity() {
             if (growing) refillStillSince = now
             refillLastBuffered = exo.bufferedPosition
             val enough = ahead >= minOf(10_000L, reserveMs / 2)
-            // Aucune donnée nouvelle depuis 2,5 s : la pause ne peut rien
-            // apporter (fenêtre courte, serveur bloqué) → on repart tout de
-            // suite au lieu de laisser l'écran figé 8 à 12 s.
-            val stalled = refillStillSince > 0L && now - refillStillSince >= 2_500L
-            val tooLong = now - refillSince >= 12_000L
+            // Aucune donnée nouvelle depuis 10 s : le serveur est réellement
+            // bloqué. Avant, on relâchait le ralentissement au bout de 2,5 s
+            // alors que l'avance était encore à 0-1 s : la lecture repartait
+            // à 1,00× et l'image se figeait aussitôt (coupures répétées).
+            val stalled = refillStillSince > 0L && now - refillStillSince >= 10_000L
+            val tooLong = now - refillSince >= 20_000L
             if (enough || stalled || tooLong) {
                 refillHold = false
                 refillCooldownUntil = now + 20_000L
