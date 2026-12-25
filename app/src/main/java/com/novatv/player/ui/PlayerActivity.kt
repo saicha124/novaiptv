@@ -3685,6 +3685,17 @@ class PlayerActivity : AppCompatActivity() {
             TimingLog.log("popcorn: renouvellement ${if (renewed) "réussi" else "échoué"}")
             fresh = fetch()
         }
+        // Un lien qui pointe encore sur une adresse réservée (127.0.0.1:1, localhost)
+        // n'est pas un vrai flux : on le traite comme vide pour déclencher le
+        // repli direct plutôt que de rejouer l'adresse morte.
+        if (fresh.isNotBlank()) {
+            val host = runCatching { java.net.URL(fresh).host }.getOrNull().orEmpty()
+                .lowercase(java.util.Locale.ROOT)
+            if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0") {
+                TimingLog.log("popcorn: lien réservé ignoré · $host")
+                fresh = ""
+            }
+        }
         TimingLog.log(
             "popcorn: lien frais ${if (fresh.isBlank()) "vide" else "obtenu"} · ${fresh.take(60)}"
         )

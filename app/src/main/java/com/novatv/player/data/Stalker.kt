@@ -115,8 +115,10 @@ object Stalker {
         return out.toList()
     }
 
-    fun connect(http: OkHttpClient, portal: String, mac: String): Session {
-        val candidates = loadCandidates(portal)
+    fun connect(http: OkHttpClient, portal: String, mac: String, preferredLoadUrl: String? = null): Session {
+        val base = loadCandidates(portal)
+        val candidates = if (preferredLoadUrl.isNullOrBlank()) base
+        else (listOf(preferredLoadUrl) + base.filter { it != preferredLoadUrl })
         if (candidates.isEmpty()) error("Adresse du portail manquante")
         val root = rootOf(portal)
         var reachable = false
@@ -233,7 +235,9 @@ object Stalker {
         // renouvellement de session plutôt que de jouer sur 127.0.0.1:1.
         val host = runCatching { java.net.URL(url).host }.getOrNull().orEmpty()
             .lowercase(java.util.Locale.ROOT)
-        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return null
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1" ||
+            host == "0.0.0.0" || host.endsWith(".localhost")
+        ) return null
         return StreamLink(url, pipeHeaders(link.substringAfter('|', "")))
     }
 
@@ -1005,7 +1009,7 @@ object Stalker {
         val clean = cmd.removePrefix("ffmpeg ").trim().substringBefore('|').trim()
         if (clean.startsWith("http")) {
             return clean.replace(
-                Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?"),
+                Regex("^https?://(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(:\\d+)?"),
                 session.root
             )
         }

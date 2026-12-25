@@ -347,6 +347,11 @@ class Repo(context: Context) {
     @Volatile
     private var stalkerSession: Stalker.Session? = null
 
+    /** Dernière URL de chargement Stalker qui a fonctionné : permet de rouvrir
+     *  la session sans re-sonder toutes les adresses candidates (plus rapide). */
+    @Volatile
+    private var lastLoadUrl: String = ""
+
     /** Client HTTP du catalogue (API du portail, pas les flux). */
     fun httpClient(): OkHttpClient = http
 
@@ -592,8 +597,17 @@ class Repo(context: Context) {
 
     /** Rouvre une session Stalker (jeton expiré, flux refusé en 401/403). */
     suspend fun renewStalkerSession(): Boolean = withContext(Dispatchers.IO) {
+        val preferred = stalkerSession?.loadUrl?.ifBlank { null } ?: lastLoadUrl.ifBlank { null }
         stalkerSession = null
-        runCatching { ensureStalker() }.isSuccess
+        val session = runCatching {
+            Stalker.connect(http, store.stalkerUrl, store.effectiveMac, preferred)
+        }.getOrNull()
+        if (session != null) {
+            stalkerSession = session
+            lastLoadUrl = session.loadUrl
+            return@withContext true
+        }
+        false
     }
 
     /** URL réellement lisible d'une chaîne (résolution Stalker `create_link` si besoin). */
@@ -612,7 +626,13 @@ class Repo(context: Context) {
                 .getOrNull()
         }
         link?.let { rememberStream(it) }
-        link?.url?.takeIf { it.isNotBlank() } ?: channel.url
+        val resolved = link?.url?.takeIf { it.isNotBlank() }
+        if (resolved != null) return@withContext resolved
+        // Repli direct quand le portail ne délivre pas de lien signé.
+        if (session.root.isNotBlank() && channel.tvgId.isNotBlank()) {
+            return@withContext "${session.root}/play/live.php?mac=${session.mac}&stream=${channel.tvgId}&extension=m3u8"
+        }
+        channel.url
     }
 
     /** URL réellement lisible d'un film / d'une série Stalker. */
@@ -975,8 +995,9 @@ class Repo(context: Context) {
 
     private fun ensureStalker(): Stalker.Session {
         stalkerSession?.let { return it }
-        val session = Stalker.connect(http, store.stalkerUrl, store.effectiveMac)
+        val session = Stalker.connect(http, store.stalkerUrl, store.effectiveMac, lastLoadUrl.ifBlank { null })
         stalkerSession = session
+        lastLoadUrl = session.loadUrl
         return session
     }
 
