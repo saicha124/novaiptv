@@ -599,10 +599,18 @@ class Repo(context: Context) {
     /** URL réellement lisible d'une chaîne (résolution Stalker `create_link` si besoin). */
     suspend fun streamUrl(channel: Channel): String = withContext(Dispatchers.IO) {
         if (!channel.id.startsWith("stk:")) return@withContext channel.url
-        val session = runCatching { ensureStalker() }.getOrNull()
+        var session = runCatching { ensureStalker() }.getOrNull()
             ?: return@withContext channel.url
-        val link = runCatching { Stalker.liveLink(http, session, channel.cmd, channel.tvgId) }
+        var link = runCatching { Stalker.liveLink(http, session, channel.cmd, channel.tvgId) }
             .getOrNull()
+        // Session expirée : le portail renvoie une adresse réservée, on rouvre
+        // la session puis on redemande avant de retomber sur l'URL directe.
+        if (link == null && store.sourceMode == Store.MODE_STALKER) {
+            runCatching { renewStalkerSession() }
+            session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext channel.url
+            link = runCatching { Stalker.liveLink(http, session, channel.cmd, channel.tvgId) }
+                .getOrNull()
+        }
         link?.let { rememberStream(it) }
         link?.url?.takeIf { it.isNotBlank() } ?: channel.url
     }
@@ -622,11 +630,20 @@ class Repo(context: Context) {
         if (store.sourceMode != Store.MODE_STALKER || chosen.cmd.orEmpty().isBlank()) {
             return@withContext chosen.url.orEmpty()
         }
-        val session = runCatching { ensureStalker() }.getOrNull()
+        var session = runCatching { ensureStalker() }.getOrNull()
             ?: return@withContext chosen.url.orEmpty()
-        val link = runCatching { Stalker.vodLink(http, session, chosen.cmd.orEmpty()) }.getOrNull()
+        var link = runCatching { Stalker.vodLink(http, session, chosen.cmd.orEmpty()) }.getOrNull()
+        // Session expirée : on rouvre la session puis on redemande le lien.
+        if (link == null && store.sourceMode == Store.MODE_STALKER) {
+            runCatching { renewStalkerSession() }
+            session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext chosen.url.orEmpty()
+            link = runCatching { Stalker.vodLink(http, session, chosen.cmd.orEmpty()) }.getOrNull()
+        }
         link?.let { rememberStream(it) }
-        link?.url?.takeIf { it.isNotBlank() } ?: chosen.url.orEmpty()
+        val resolved = link?.url?.takeIf { it.isNotBlank() }
+        if (resolved != null) return@withContext resolved
+        // Repli direct quand le portail ne délivre pas de lien signé.
+        return@withContext "${session.root}/play/movie.php?mac=${session.mac}&stream=${chosen.id}&extension=${chosen.ext.orEmpty().ifBlank { "mp4" }}"
     }
 
     /**
@@ -740,8 +757,15 @@ class Repo(context: Context) {
         plain: Boolean = false
     ): String = withContext(Dispatchers.IO) {
         if (store.sourceMode != Store.MODE_STALKER || cmd.isBlank()) return@withContext ""
-        val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
-        episodeUrl(session, cmd, number, "", verify, plain)
+        var session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+        var resolved = episodeUrl(session, cmd, number, "", verify, plain)
+        // Session expirée : on rouvre la session puis on redemande le lien.
+        if (resolved.isBlank() && store.sourceMode == Store.MODE_STALKER) {
+            runCatching { renewStalkerSession() }
+            session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+            resolved = episodeUrl(session, cmd, number, "", verify, plain)
+        }
+        resolved
     }
 
     /**
@@ -751,11 +775,16 @@ class Repo(context: Context) {
      */
     suspend fun resolveVod(cmd: String): String = withContext(Dispatchers.IO) {
         if (store.sourceMode != Store.MODE_STALKER || cmd.isBlank()) return@withContext ""
-        val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
-        val link = runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull()
-            ?: return@withContext ""
-        rememberStream(link)
-        link.url.takeIf { it.isNotBlank() } ?: ""
+        var session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+        var link = runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull()
+        // Session expirée : on rouvre la session puis on redemande le lien.
+        if (link == null && store.sourceMode == Store.MODE_STALKER) {
+            runCatching { renewStalkerSession() }
+            session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+            link = runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull()
+        }
+        link?.let { rememberStream(link) }
+        link?.url?.takeIf { it.isNotBlank() } ?: ""
     }
 
     /**
@@ -765,13 +794,24 @@ class Repo(context: Context) {
      */
     suspend fun resolveVodById(id: String): String = withContext(Dispatchers.IO) {
         if (store.sourceMode != Store.MODE_STALKER || id.isBlank()) return@withContext ""
-        val session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
-        val cmd = runCatching { Stalker.vodCmd(http, session, id) }.getOrNull().orEmpty()
-        if (cmd.isBlank()) return@withContext ""
-        val link = runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull()
-            ?: return@withContext ""
-        rememberStream(link)
-        link.url.takeIf { it.isNotBlank() } ?: ""
+        var session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+        var cmd = runCatching { Stalker.vodCmd(http, session, id) }.getOrNull().orEmpty()
+        var link = if (cmd.isNotBlank()) runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull() else null
+        // Session expirée : on rouvre la session puis on redemande.
+        if (link == null && store.sourceMode == Store.MODE_STALKER) {
+            runCatching { renewStalkerSession() }
+            session = runCatching { ensureStalker() }.getOrNull() ?: return@withContext ""
+            cmd = runCatching { Stalker.vodCmd(http, session, id) }.getOrNull().orEmpty()
+            link = if (cmd.isNotBlank()) runCatching { Stalker.vodLink(http, session, cmd) }.getOrNull() else null
+        }
+        link?.let { rememberStream(it) }
+        val resolved = link?.url?.takeIf { it.isNotBlank() }
+        if (resolved != null) return@withContext resolved
+        // Repli direct quand le portail ne délivre pas de lien signé.
+        if (session.root.isNotBlank()) {
+            return@withContext "${session.root}/play/movie.php?mac=${session.mac}&stream=$id&extension=mp4"
+        }
+        ""
     }
 
     /**

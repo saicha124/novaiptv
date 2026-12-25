@@ -227,6 +227,13 @@ object Stalker {
         // sépare donc les deux et on transmet les en-têtes du portail au lecteur.
         val url = link.substringBefore('|').trim()
         if (!url.startsWith("http")) return null
+        // Le portail renvoie parfois une adresse réservée (localhost / 127.0.0.1)
+        // quand la session est expirée ou le stockage indisponible : ce n'est pas
+        // un vrai flux, on le traite comme un échec pour déclencher un
+        // renouvellement de session plutôt que de jouer sur 127.0.0.1:1.
+        val host = runCatching { java.net.URL(url).host }.getOrNull().orEmpty()
+            .lowercase(java.util.Locale.ROOT)
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return null
         return StreamLink(url, pipeHeaders(link.substringAfter('|', "")))
     }
 

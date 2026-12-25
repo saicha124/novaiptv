@@ -3662,8 +3662,12 @@ class PlayerActivity : AppCompatActivity() {
         fun fetch(): String = runCatching {
             kotlinx.coroutines.runBlocking {
                 when {
-                    number > 0 && cmd.isNotBlank() -> repo.resolveEpisode(cmd, number)
-                    cmd.isNotBlank() -> repo.resolveVod(cmd)
+                    number > 0 && cmd.isNotBlank() -> repo.resolveEpisode(cmd, number).ifBlank {
+                        if (id.isNotBlank()) repo.resolveVodById(id) else ""
+                    }
+                    cmd.isNotBlank() -> repo.resolveVod(cmd).ifBlank {
+                        if (id.isNotBlank()) repo.resolveVodById(id) else ""
+                    }
                     id.isNotBlank() -> repo.resolveVodById(id)
                     else -> ""
                 }
