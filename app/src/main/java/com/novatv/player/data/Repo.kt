@@ -597,17 +597,11 @@ class Repo(context: Context) {
 
     /** Rouvre une session Stalker (jeton expiré, flux refusé en 401/403). */
     suspend fun renewStalkerSession(): Boolean = withContext(Dispatchers.IO) {
-        val preferred = stalkerSession?.loadUrl?.ifBlank { null } ?: lastLoadUrl.ifBlank { null }
+        // On ne privilégie plus l'ancienne adresse de stockage : elle peut être
+        // devenue invalide (session expirée). On sonde les adresses canoniques
+        // du portail en premier, comme à la connexion initiale.
         stalkerSession = null
-        val session = runCatching {
-            Stalker.connect(http, store.stalkerUrl, store.effectiveMac, preferred)
-        }.getOrNull()
-        if (session != null) {
-            stalkerSession = session
-            lastLoadUrl = session.loadUrl
-            return@withContext true
-        }
-        false
+        runCatching { ensureStalker() }.isSuccess
     }
 
     /** URL réellement lisible d'une chaîne (résolution Stalker `create_link` si besoin). */
@@ -995,7 +989,7 @@ class Repo(context: Context) {
 
     private fun ensureStalker(): Stalker.Session {
         stalkerSession?.let { return it }
-        val session = Stalker.connect(http, store.stalkerUrl, store.effectiveMac, lastLoadUrl.ifBlank { null })
+        val session = Stalker.connect(http, store.stalkerUrl, store.effectiveMac)
         stalkerSession = session
         lastLoadUrl = session.loadUrl
         return session

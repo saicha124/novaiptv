@@ -117,8 +117,10 @@ object Stalker {
 
     fun connect(http: OkHttpClient, portal: String, mac: String, preferredLoadUrl: String? = null): Session {
         val base = loadCandidates(portal)
+        // L'adresse précédente n'est plus privilégiée : on sonde d'abord les
+        // adresses canoniques du portail, puis l'ancienne en dernier recours.
         val candidates = if (preferredLoadUrl.isNullOrBlank()) base
-        else (listOf(preferredLoadUrl) + base.filter { it != preferredLoadUrl })
+        else (base + listOf(preferredLoadUrl).filter { it !in base })
         if (candidates.isEmpty()) error("Adresse du portail manquante")
         val root = rootOf(portal)
         var reachable = false
