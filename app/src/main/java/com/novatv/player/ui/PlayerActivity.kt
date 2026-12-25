@@ -615,15 +615,15 @@ class PlayerActivity : AppCompatActivity() {
     private var nextTitle: String = ""
 
     /** Commande Stalker de l'épisode lu, pour redemander un lien après un 401. */
-    private var episodeCmd = ""
-    private var episodeNumber = 0
-    private var seriesId = ""
+    @Volatile private var episodeCmd = ""
+    @Volatile private var episodeNumber = 0
+    @Volatile private var seriesId = ""
     private var nextId = ""
     private var nextCmd = ""
     private var nextNumber = 0
 
     /** Titre VOD en cours, pour mémoriser la position de reprise. */
-    private var vodId = ""
+    @Volatile private var vodId = ""
     /** Affiche du film ou de la série, montrée pendant le préchargement. */
     private var vodPoster = ""
     private var pendingSeek = 0L
@@ -2747,8 +2747,15 @@ class PlayerActivity : AppCompatActivity() {
         ) {
             val cacheKey = if (vodId.isNotBlank()) "vod:$vodId" else playbackUrl
             val offlineCacheOnly = cacheSentinel || (offlineRequested && !PopcornProxy.hasNetwork())
+            // On fige les identifiants du titre au moment du démarrage, pour
+            // que la demande de lien frais (depuis un autre thread) utilise les
+            // bonnes valeurs même si les champs de l'activité ne sont pas encore
+            // visibles ailleurs.
+            val capturedCmd = episodeCmd
+            val capturedNumber = episodeNumber
+            val capturedId = vodId
             val popcornRefresh: (() -> String?)? = if (offlineCacheOnly) null else {
-                { freshVodLinkBlocking() }
+                { freshVodLinkBlocking(capturedCmd, capturedNumber, capturedId) }
             }
             val popcorn = PopcornProxy.start(
                 this,
@@ -3639,23 +3646,36 @@ class PlayerActivity : AppCompatActivity() {
      * Redemande un lien frais au portail, de façon bloquante. Appelé depuis un
      * thread réseau (proxy DVR / Popcorn) pour renouveler le lien sans couper
      * la lecture. Renvoie null si aucun lien frais n'est disponible.
+     *
+     * Les paramètres sont capturés par l'appelant au moment du démarrage de la
+     * lecture : ils évitent de relire des champs de l'activité depuis un autre
+     * thread, où leur valeur pouvait ne pas être encore visible.
      */
-    private fun freshVodLinkBlocking(): String? {
+    private fun freshVodLinkBlocking(
+        cmd: String = episodeCmd,
+        number: Int = episodeNumber,
+        id: String = vodId
+    ): String? {
+        // Le jeton de session Stalker expire : on rouvre toujours la session
+        // avant de demander un lien, comme le fait la relance manuelle qui,
+        // elle, réussit. Sans cela le portail renvoie un lien vide et la
+        // lecture se fige.
+        if (repo.store.sourceMode == Store.MODE_STALKER) {
+            runCatching { kotlinx.coroutines.runBlocking { repo.renewStalkerSession() } }
+        }
         fun fetch(): String = runCatching {
             kotlinx.coroutines.runBlocking {
                 when {
-                    episodeNumber > 0 -> repo.resolveEpisode(episodeCmd, episodeNumber)
-                    episodeCmd.isNotBlank() -> repo.resolveVod(episodeCmd)
-                    vodId.isNotBlank() -> repo.resolveVodById(vodId)
+                    number > 0 && cmd.isNotBlank() -> repo.resolveEpisode(cmd, number)
+                    cmd.isNotBlank() -> repo.resolveVod(cmd)
+                    id.isNotBlank() -> repo.resolveVodById(id)
                     else -> ""
                 }
             }
         }.getOrNull().orEmpty()
         var fresh = fetch()
         if (fresh.isBlank() && repo.store.sourceMode == Store.MODE_STALKER) {
-            runCatching {
-                kotlinx.coroutines.runBlocking { repo.renewStalkerSession() }
-            }
+            runCatching { kotlinx.coroutines.runBlocking { repo.renewStalkerSession() } }
             fresh = fetch()
         }
         return fresh.ifBlank { null }
