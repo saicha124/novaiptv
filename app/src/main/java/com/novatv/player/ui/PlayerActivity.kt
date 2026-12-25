@@ -3656,6 +3656,9 @@ class PlayerActivity : AppCompatActivity() {
         number: Int = episodeNumber,
         id: String = vodId
     ): String? {
+        TimingLog.log(
+            "popcorn: lien frais demandé · cmd=${cmd.take(24)} · num=$number · id=$id"
+        )
         fun fetch(): String = runCatching {
             kotlinx.coroutines.runBlocking {
                 when {
@@ -3671,9 +3674,16 @@ class PlayerActivity : AppCompatActivity() {
         // redemande. Le @Volatile sur stalkerSession rend ce renouvellement
         // visible au thread de téléchargement.
         if (fresh.isBlank() && repo.store.sourceMode == Store.MODE_STALKER) {
-            runCatching { kotlinx.coroutines.runBlocking { repo.renewStalkerSession() } }
+            TimingLog.log("popcorn: lien vide · renouvellement de session")
+            val renewed = runCatching {
+                kotlinx.coroutines.runBlocking { repo.renewStalkerSession() }
+            }.getOrDefault(false)
+            TimingLog.log("popcorn: renouvellement ${if (renewed) "réussi" else "échoué"}")
             fresh = fetch()
         }
+        TimingLog.log(
+            "popcorn: lien frais ${if (fresh.isBlank()) "vide" else "obtenu"} · ${fresh.take(60)}"
+        )
         return fresh.ifBlank { null }
     }
 
