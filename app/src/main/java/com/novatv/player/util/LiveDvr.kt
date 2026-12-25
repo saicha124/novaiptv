@@ -77,7 +77,8 @@ object LiveDvr {
         val upstreamUrl: String,
         val streamType: StreamType,
         val delaySec: Int,
-        val createdAt: Long = System.currentTimeMillis()
+        val createdAt: Long = System.currentTimeMillis(),
+        val refreshUrl: (() -> String?)? = null
     )
 
     private data class SessionState(
@@ -109,7 +110,8 @@ object LiveDvr {
         @Volatile var rateWindowBytes: Long = 0L,
         @Volatile var rateBytesPerSec: Long = 0L,
         val client: okhttp3.OkHttpClient,
-        val appContext: Context
+        val appContext: Context,
+        @Volatile var upstreamUrl: String = config.upstreamUrl
     ) {
         val signal = Object()
         val anchorOffsets = LongArray(ANCHOR_COUNT) { -1L }
@@ -177,7 +179,13 @@ object LiveDvr {
 
     // ---------- API publique ----------
 
-    fun start(context: Context, sourceUrl: String, delaySec: Int, vod: Boolean = false): String {
+    fun start(
+        context: Context,
+        sourceUrl: String,
+        delaySec: Int,
+        vod: Boolean = false,
+        refreshUrl: (() -> String?)? = null
+    ): String {
         if (sourceUrl.isBlank()) return ""
         stop()
         val repo = (context.applicationContext as? App)?.repo ?: return ""
@@ -250,7 +258,8 @@ object LiveDvr {
                 id = id,
                 upstreamUrl = sourceUrl,
                 streamType = if (vod) StreamType.VOD_HTTP else StreamType.LIVE_TS,
-                delaySec = delay
+                delaySec = delay,
+                refreshUrl = refreshUrl
             ),
             file = file,
             raf = raf,
@@ -590,9 +599,22 @@ object LiveDvr {
         var everBytes = false
         var fatal = false
         var spaceRetries = 0
+        var needsFreshUrl = false
+        var authFails = 0
 
         while (session.active && session.writerGeneration == myGen) {
-            val reqBuilder = Request.Builder().url(session.config.upstreamUrl)
+            if (needsFreshUrl) {
+                needsFreshUrl = false
+                val refresher = session.config.refreshUrl
+                val fresh = runCatching { refresher?.invoke() }.getOrNull()
+                if (!fresh.isNullOrBlank()) {
+                    session.upstreamUrl = fresh
+                    TimingLog.log("dvr: lien amont renouvelé · session=${session.config.id}")
+                } else {
+                    TimingLog.log("dvr: lien amont non renouvelé · session=${session.config.id}")
+                }
+            }
+            val reqBuilder = Request.Builder().url(session.upstreamUrl)
             // VOD : on reprend à la position déjà écrite, pour ne pas
             // recommencer au début après une coupure (ou après un saut).
             val start = session.writePos
@@ -608,6 +630,18 @@ object LiveDvr {
                     session.upstreamStatus = response.code
                     if (!response.isSuccessful) {
                         val msg = "HTTP ${response.code}"
+                        val canRefresh = (response.code == 401 || response.code == 403) &&
+                            session.config.refreshUrl != null && authFails < 3
+                        if (canRefresh) {
+                            authFails++
+                            needsFreshUrl = true
+                            session.downloadError = msg
+                            TimingLog.log(
+                                "dvr: lien refusé ($msg) · renouvellement $authFails/3" +
+                                    " · session=${session.config.id}"
+                            )
+                            throw IOException(msg)
+                        }
                         if (definitive(response.code)) {
                             session.downloadError = msg
                             fatal = true
@@ -695,6 +729,7 @@ object LiveDvr {
                             session.lastWriteAt = now
                             gotBytes = true
                             everBytes = true
+                            authFails = 0
                             rateSample(session, writeLen, now)
                             if (now - session.lastAnchorAt >= ANCHOR_STEP_MS) {
                                 addAnchor(session, session.writePos, now)
@@ -767,6 +802,10 @@ object LiveDvr {
                 attempt = 0
                 spaceRetries = 0
             }
+            // Le serveur coupe le flux au bout d'environ une minute et refuse
+            // l'ancien lien (401) : on redemande un lien frais avant de se
+            // reconnecter, sans arrêter la session ni vider l'anneau.
+            if (session.config.refreshUrl != null) needsFreshUrl = true
             attempt++
             session.reconnects++
             totalReconnects++

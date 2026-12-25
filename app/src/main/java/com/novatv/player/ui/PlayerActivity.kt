@@ -2653,7 +2653,27 @@ class PlayerActivity : AppCompatActivity() {
         val dvrDelay = if (liveDvr && eveningActive) maxOf(chosenRetard, 20) else chosenRetard
         updateRetardLabel()
         if ((filmDvr || liveDvr) && dvrDelay > 0) {
-            val local = LiveDvr.start(this, url, dvrDelay, directMode)
+            // Direct : le serveur coupe le flux après ~1 min et refuse l'ancien
+            // lien (401). On redemande un lien frais au portail ; le DVR continue
+            // d'écrire dans le même anneau, la lecture n'est pas coupée.
+            val dvrChannel = if (!directMode) current else null
+            val dvrRefresh: (() -> String?)? = if (dvrChannel != null) {
+                {
+                    var fresh = runCatching {
+                        kotlinx.coroutines.runBlocking { repo.streamUrl(dvrChannel) }
+                    }.getOrNull().orEmpty()
+                    if (fresh.isBlank() || fresh == url) {
+                        runCatching {
+                            kotlinx.coroutines.runBlocking { repo.renewStalkerSession() }
+                        }
+                        fresh = runCatching {
+                            kotlinx.coroutines.runBlocking { repo.streamUrl(dvrChannel) }
+                        }.getOrNull().orEmpty()
+                    }
+                    fresh.ifBlank { null }
+                }
+            } else null
+            val local = LiveDvr.start(this, url, dvrDelay, directMode, dvrRefresh)
             if (local.isNotBlank()) {
                 playbackUrl = local
                 dvrSourceUrl = url
@@ -2689,13 +2709,17 @@ class PlayerActivity : AppCompatActivity() {
         ) {
             val cacheKey = if (vodId.isNotBlank()) "vod:$vodId" else playbackUrl
             val offlineCacheOnly = cacheSentinel || (offlineRequested && !PopcornProxy.hasNetwork())
+            val popcornRefresh: (() -> String?)? = if (offlineCacheOnly) null else {
+                { freshVodLinkBlocking() }
+            }
             val popcorn = PopcornProxy.start(
                 this,
                 playbackUrl,
                 resume = resume,
                 cacheKey = cacheKey,
                 titleHint = streamLabel,
-                offlineCacheOnly = offlineCacheOnly
+                offlineCacheOnly = offlineCacheOnly,
+                refreshUrl = popcornRefresh
             )
             if (popcorn != null) {
                 popcornSourceUrl = playbackUrl
@@ -3570,6 +3594,32 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Vrai si le code HTTP indique un lien de stockage expiré (401/403). */
     private fun isPopcornAuthExpired(status: Int): Boolean = status == 401 || status == 403
+
+    /**
+     * Redemande un lien frais au portail, de façon bloquante. Appelé depuis un
+     * thread réseau (proxy DVR / Popcorn) pour renouveler le lien sans couper
+     * la lecture. Renvoie null si aucun lien frais n'est disponible.
+     */
+    private fun freshVodLinkBlocking(): String? {
+        fun fetch(): String = runCatching {
+            kotlinx.coroutines.runBlocking {
+                when {
+                    episodeNumber > 0 -> repo.resolveEpisode(episodeCmd, episodeNumber)
+                    episodeCmd.isNotBlank() -> repo.resolveVod(episodeCmd)
+                    vodId.isNotBlank() -> repo.resolveVodById(vodId)
+                    else -> ""
+                }
+            }
+        }.getOrNull().orEmpty()
+        var fresh = fetch()
+        if (fresh.isBlank() && repo.store.sourceMode == Store.MODE_STALKER) {
+            runCatching {
+                kotlinx.coroutines.runBlocking { repo.renewStalkerSession() }
+            }
+            fresh = fetch()
+        }
+        return fresh.ifBlank { null }
+    }
 
     /**
      * Le lien de stockage du cache Popcorn a expiré (401/403) : on vide le

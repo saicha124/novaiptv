@@ -66,6 +66,9 @@ object PopcornProxy {
     @Volatile private var activeHost = ""
     @Volatile private var lastProfileSaveAtMs = 0L
     @Volatile private var appRef: App? = null
+    /** Renouvelle le lien signé (portail) sans arrêter la session ni vider le cache. */
+    @Volatile private var refreshProvider: (() -> String?)? = null
+    @Volatile private var needsFreshLink = false
     /** Cooldown du mode Micro-Burst après un refus HTTP temporaire (429/509). */
     private const val MICRO_BURST_COOLDOWN_MS = 30_000L
     /** Watchdog VOD (vionix_native) : coupe une socket figée après 6,5 s sans octet. */
@@ -282,7 +285,8 @@ object PopcornProxy {
         resume: Boolean = false,
         cacheKey: String = url,
         titleHint: String = "",
-        offlineCacheOnly: Boolean = false
+        offlineCacheOnly: Boolean = false,
+        refreshUrl: (() -> String?)? = null
     ): Session? {
         stop()
         val offlineOnly = offlineCacheOnly || url.isBlank()
@@ -294,6 +298,8 @@ object PopcornProxy {
         activeHost = if (url.isBlank()) "" else runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
         this.durationSec = durationSec
         sessionTitle = titleHint
+        refreshProvider = refreshUrl
+        needsFreshLink = false
         client = app.repo.mediaClient().newBuilder()
             .readTimeout(UPSTREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -403,6 +409,8 @@ object PopcornProxy {
         cache?.close()
         downloadJob = null
         boostJob = null
+        refreshProvider = null
+        needsFreshLink = false
         authFailed = false
         offlineCacheOnly = false
         offlineExhausted = false
@@ -715,7 +723,20 @@ object PopcornProxy {
         var failures = 0
         var offset = initialOffset
         downOffset = offset
+        var currentUrl = url
+        var linkRefreshTries = 0
         while (!stopped && downloadGen.get() == myGen) {
+            if (needsFreshLink) {
+                needsFreshLink = false
+                val provider = refreshProvider
+                val fresh = runCatching { provider?.invoke() }.getOrNull()
+                if (!fresh.isNullOrBlank()) {
+                    currentUrl = fresh
+                    TimingLog.log("popcorn: lien renouvelé · «$sessionTitle»")
+                } else {
+                    TimingLog.log("popcorn: lien non renouvelé · «$sessionTitle»")
+                }
+            }
             if (rangeIgnored) {
                 finished = true
                 headersReady = true
@@ -741,7 +762,7 @@ object PopcornProxy {
             var burstStartMs = 0L
             var burstMidMs = 0L
             val request = Request.Builder()
-                .url(url)
+                .url(currentUrl)
                 .apply {
                     when {
                         useMicroBurst -> header("Range", "bytes=$offset-$burstEnd")
@@ -777,6 +798,7 @@ object PopcornProxy {
                         val silence = System.currentTimeMillis() - lastVodByteAt
                         if (silence >= VOD_WATCHDOG_SILENCE_MS) {
                             Log.w(TAG, "[VOD_WATCHDOG] Silence ${silence}ms -> reconnexion 0ms à $downOffset")
+                            if (refreshProvider != null) needsFreshLink = true
                             intentionalReset = true
                             runCatching { call.cancel() }
                             break
@@ -800,6 +822,20 @@ object PopcornProxy {
                     if (!response.isSuccessful && response.code != 206) {
                         val code = response.code
                         lastUpstreamError = "HTTP $code"
+                        // Lien signé expiré : on en redemande un frais au portail et
+                        // on continue sur le même cache, au lieu de laisser le lecteur
+                        // se figer puis relancer toute la session.
+                        if ((code == 401 || code == 403) && refreshProvider != null && linkRefreshTries < 3) {
+                            linkRefreshTries++
+                            needsFreshLink = true
+                            lastHttpStatus = code
+                            lastUpstreamError = "HTTP $code · renouvellement du lien"
+                            TimingLog.log(
+                                "popcorn: lien refusé (HTTP $code) · renouvellement $linkRefreshTries/3" +
+                                    " · «$sessionTitle»"
+                            )
+                            throw IOException("HTTP $code")
+                        }
                         if (code == 401 || code == 403 || code == 404 || code == 410 ||
                             code == 429 || code == 451 || code == 456 || code == 509
                         ) {
@@ -853,6 +889,7 @@ object PopcornProxy {
                     headersReady = true
                     failures = 0
                     downloadFailures = 0
+                    linkRefreshTries = 0
                     lastUpstreamError = ""
                     val body = response.body ?: return@use
                     val stream = body.byteStream()
@@ -951,7 +988,7 @@ object PopcornProxy {
                             if (shouldBurstReset(mbps, offset - connStartBytes, nowByte)) {
                                 lowTicks++
                                 // Active le 2e worker parallèle dès 1s de déficit confirmé.
-                                maybeStartBoost(url, myGen)
+                                maybeStartBoost(currentUrl, myGen)
                                 if (lowTicks >= RESET_TICKS) {
                                     lowTicks = 0
                                     lastResetAt = nowByte
@@ -990,6 +1027,7 @@ object PopcornProxy {
                 }
                 failures++
                 downloadFailures++
+                if (refreshProvider != null) needsFreshLink = true
                 lastUpstreamError = error.message ?: error.javaClass.simpleName
                 Log.w(TAG, "téléchargement: $lastUpstreamError (essai $failures)")
                 TimingLog.log("popcorn: erreur $lastUpstreamError (http=$lastHttpStatus, essai $failures, offset=$offset)")
