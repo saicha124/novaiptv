@@ -1933,7 +1933,7 @@ class PlayerActivity : AppCompatActivity() {
         val key = currentRetardKey()
         if (repo.store.hasRetardOverride(key)) return repo.store.retardFor(key)
         val base = repo.store.startRetardSec
-        if (repo.store.autoEveningRetard && isEveningHours()) {
+        if (repo.store.autoEveningRetard && isEveningHours() && !repo.store.startRetardExplicit) {
             val host = runCatching { java.net.URI(currentUrl).host.orEmpty() }.getOrDefault("")
             val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             val learned = com.novatv.player.playback.CdnHourlyProfile(repo.store.cdnHourlyRaw)
@@ -2661,7 +2661,8 @@ class PlayerActivity : AppCompatActivity() {
             (chosenRetard > 0 || eveningActive) && url !in dvrFailedUrls
         val filmDvr = directMode && downloaded == null && !LiveDvr.isHls(url) &&
             !repo.store.vodCache && chosenRetard > 0 && url !in dvrFailedUrls
-        val dvrDelay = if (liveDvr && eveningActive) maxOf(chosenRetard, 20) else chosenRetard
+        val dvrDelay = if (liveDvr && eveningActive && !repo.store.startRetardExplicit)
+            maxOf(chosenRetard, 20) else chosenRetard
         updateRetardLabel()
         if ((filmDvr || liveDvr) && dvrDelay > 0) {
             // Direct : le serveur coupe le flux après ~1 min et refuse l'ancien
@@ -3357,9 +3358,11 @@ class PlayerActivity : AppCompatActivity() {
     private fun reservePlan(): ReservePlan {
         val bufferSec = bufferSeconds()
         val lowEnd = repo.store.lowEndMode || repo.store.ecoMode
-        // Conserve l'expansion de tampon du mode soirée même sur Mi Box S
-        // (seul le budget mémoire reste plafonné à 25 % du tas).
-        val evening = (repo.store.eveningMode || isEveningHours()) && !repo.store.ecoMode
+        // Expansion de tampon réservée au mode soirée activé exprès dans les
+        // réglages : le choix manuel de l'utilisateur (30, 60, 90, 120 s) est
+        // toujours appliqué tel quel. Même sur Mi Box S, seul le budget mémoire
+        // reste plafonné à 25 % du tas.
+        val evening = repo.store.eveningMode && !repo.store.ecoMode
         var wantedSec = if (evening) maxOf(bufferSec, 90) else bufferSec
         // Le retard accepté de 40 s demande au moins 40 s de réserve en direct.
         if (!directMode && repo.store.startRetardSec > 0) {

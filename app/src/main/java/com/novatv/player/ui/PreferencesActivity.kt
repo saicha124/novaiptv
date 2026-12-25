@@ -579,10 +579,15 @@ class PreferencesActivity : AppCompatActivity() {
                 icon = Icons.Default.Speed,
                 accent = accent
             ) { pick ->
-                val idx = bufferOptions.indexOf(pick).coerceAtLeast(1)
+                val idx = bufferOptions.indexOf(pick).coerceAtLeast(0)
                 bufferLevel = idx
                 store.bufferLevel = idx
-                toast("Appliqué à la prochaine lecture")
+                TimingLog.log("réglage: buffer anti-coupure = ${bufferOptions[idx]} (réglages)")
+                toast(
+                    if (eveningMode && idx == 0)
+                        "Mode soirée actif : tampon étendu à 90 s (désactivez-le pour 30 s)"
+                    else "Buffer ${bufferOptions[idx]} enregistré · appliqué à la prochaine lecture"
+                )
             }
             val prioOptions = listOf("Continuité (Recommandé)", "Direct (Faible latence)")
             SettChoice(

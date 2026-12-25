@@ -16,6 +16,7 @@ import java.util.UUID
 /** Clé de la répartition des anciennes listes globales entre les IPTV. */
 private const val CONTENT_MIGRATED_KEY = "contentScopedV2"
 private const val START_RETARD_KEY = "startRetardSec"
+private const val START_RETARD_EXPLICIT_KEY = "startRetardExplicit"
 private const val CHANNEL_RETARD_KEY = "channelRetardMap"
 /** Choix de retard acceptés (en secondes) — jusqu'à 1 min 30 (90 s). */
 val START_RETARD_CHOICES = intArrayOf(0, 10, 20, 30, 40, 60, 90)
@@ -1227,10 +1228,18 @@ class Store(context: Context) {
             // 10 s par défaut : démarrage fluide avec coussin anti-coupure.
             return 10
         }
-        set(value) = putInt(
-            START_RETARD_KEY,
-            if (value in START_RETARD_SET) value else value.coerceIn(0, 90)
-        )
+        set(value) {
+            putInt(
+                START_RETARD_KEY,
+                if (value in START_RETARD_SET) value else value.coerceIn(0, 90)
+            )
+            // Choix manuel : le retard auto du soir ne doit plus l'augmenter.
+            putBool(START_RETARD_EXPLICIT_KEY, true)
+        }
+
+    /** Vrai si l'utilisateur a choisi lui-même le retard global. */
+    val startRetardExplicit: Boolean
+        get() = bool(START_RETARD_EXPLICIT_KEY, false)
 
     /** Retard personnalisé par chaîne / film / série (clé = id). */
     private fun loadRetardMap(): MutableMap<String, Int> {
