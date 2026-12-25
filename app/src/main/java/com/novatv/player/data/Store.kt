@@ -1795,6 +1795,15 @@ class Store(context: Context) {
         return emptyList()
     }
 
+    /** Taille (ou absence) des caches de chaînes de l'IPTV active, pour le journal. */
+    fun channelsCacheInfo(): String {
+        fun label(name: String): String {
+            val file = File(dir, cacheFile(name))
+            return if (file.isFile) "${file.length()}o" else "absent"
+        }
+        return "disque: channels=${label("channels2.json")} home=${label("homechannels.json")}"
+    }
+
     /** Charge la sélection de chaînes de l'accueil pour une playlist donnée. */
     fun loadHomeChannelsForPlaylist(playlistId: String): List<Channel> {
         val suffix = if (playlistId.isBlank()) "" else "_$playlistId"

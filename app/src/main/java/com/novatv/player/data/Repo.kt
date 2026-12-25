@@ -17,6 +17,8 @@ import com.novatv.player.util.Doh
 import com.novatv.player.util.ImageUrls
 import com.novatv.player.util.normalizeName
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.Locale
@@ -874,15 +876,53 @@ class Repo(context: Context) {
     /** La source dont le chargement est parti est-elle toujours celle affichée ? */
     private fun sourceUnchanged(snapshot: String): Boolean = snapshot == sourceSnapshot()
 
+    /** Sérialise la lecture du cache : l'accueil et l'écran TV peuvent la demander en même temps. */
+    private val cacheLock = Any()
+
     fun loadFromCache() {
         val playlistId = store.activePlaylistId
         // Le cache relu est celui de l'IPTV active : si la source a changé
         // depuis le dernier chargement, on relit, même si [loaded] est vrai.
         if (loaded && memoryPlaylistId == playlistId && channels.isNotEmpty()) return
+        synchronized(cacheLock) {
+            // Un autre écran a pu charger les chaînes pendant l'attente du verrou.
+            if (loaded && memoryPlaylistId == playlistId && channels.isNotEmpty()) return
+            loadFromCacheLocked(playlistId)
+        }
+    }
+
+    private fun loadFromCacheLocked(playlistId: String) {
         channels = completeChannelImages(store.loadChannels())
         replaceEpg(store.loadEpg())
         memoryPlaylistId = playlistId
         loaded = channels.isNotEmpty()
+    }
+
+    /**
+     * Force une nouvelle lecture des chaînes sur le disque pour l'IPTV active.
+     * Sert quand une lecture concurrente a rendu une liste vide alors que le
+     * cache disque, lui, contient les chaînes.
+     */
+    fun reloadFromDisk() {
+        val playlistId = store.activePlaylistId
+        synchronized(cacheLock) {
+            loadFromCacheLocked(playlistId)
+            visibleCache = null
+            visibleCacheKey = ""
+            homeChannels = emptyList()
+            homeChannelsOwner = ""
+        }
+    }
+
+    /** Résumé lisible de l'état des chaînes (mémoire + cache disque), pour le journal. */
+    fun channelsDiagnostics(): String {
+        val pid = store.activePlaylistId
+        val visible = if (loadedForActivePlaylist()) {
+            runCatching { visibleChannels().size }.getOrNull() ?: -1
+        } else -1
+        val cache = runCatching { store.channelsCacheInfo() }.getOrDefault("cache=?")
+        return "iptv=${pid.ifBlank { "-" }} loaded=$loaded owner=${memoryPlaylistId.ifBlank { "-" }} " +
+            "même=${memoryPlaylistId == pid} mémoire=${channels.size} visibles=$visible $cache"
     }
 
     /**
@@ -900,10 +940,14 @@ class Repo(context: Context) {
         return session
     }
 
+    /** Un seul téléchargement de playlist à la fois (accueil et écran TV au démarrage). */
+    private val refreshMutex = Mutex()
+
     suspend fun refresh(
         includeEpg: Boolean = true,
         onStatus: (String) -> Unit = {}
     ): Result<Int> = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
         try {
             lastError = null
             stalkerSession = null
@@ -951,7 +995,7 @@ class Repo(context: Context) {
             store.clearVodCache(playlistId)
             // La source a changé en cours de route : ces chaînes ne remplacent
             // pas celles de la source affichée (l'écran rechargera la bonne).
-            if (!sourceUnchanged(snapshot)) return@withContext Result.success(list.size)
+            if (!sourceUnchanged(snapshot)) return@withLock Result.success(list.size)
             channels = list
             memoryPlaylistId = playlistId
             visibleCache = null
@@ -986,7 +1030,7 @@ class Repo(context: Context) {
                         // ni installé à l'écran ni écrit dans un autre cache.
                         if (!sourceUnchanged(snapshot)) {
                             runCatching { file.delete() }
-                            return@withContext Result.success(list.size)
+                            return@withLock Result.success(list.size)
                         }
                         replaceEpg(pruneEpg(result.programs), result.aliases)
                         // Guide rangé sous l'IPTV qui l'a fourni, jamais sous
@@ -1006,6 +1050,7 @@ class Repo(context: Context) {
         } catch (error: Throwable) {
             lastError = error.message ?: "Erreur inconnue"
             Result.failure(error)
+        }
         }
     }
 

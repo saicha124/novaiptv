@@ -9,6 +9,7 @@ import com.novatv.player.data.Repo
 import com.novatv.player.model.Channel
 import com.novatv.player.model.GroupItem
 import com.novatv.player.model.Program
+import com.novatv.player.util.TimingLog
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,11 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
 
     fun load() {
         viewModelScope.launch {
+            val t0 = System.currentTimeMillis()
+            TimingLog.log(
+                "tv: chargement demandé · playlists=${repo.store.playlists.size} · " +
+                    repo.channelsDiagnostics()
+            )
             _state.value = _state.value.copy(
                 loading = true,
                 status = "Chargement des chaînes…",
@@ -52,9 +58,21 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                     repo.store.playlists.firstOrNull()?.let { repo.store.activatePlaylist(it.id) }
                     repo.resetMemory()
                 }
-                repo.loadFromCache()
+                val read = runCatching { repo.loadFromCache() }
+                read.exceptionOrNull()?.let { err ->
+                    TimingLog.log("tv: ERREUR lecture cache · ${err.message ?: err.javaClass.simpleName}")
+                }
+                // Une lecture concurrente (accueil) a pu laisser la liste vide :
+                // on relit le disque une fois avant de télécharger la playlist.
+                if (!repo.hasChannels) {
+                    runCatching { repo.reloadFromDisk() }
+                }
             }
-            loadAll()
+            TimingLog.log(
+                "tv: cache lu en ${System.currentTimeMillis() - t0} ms · " +
+                    repo.channelsDiagnostics()
+            )
+            loadAll(t0)
         }
     }
 
@@ -116,11 +134,18 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
      * télécharge la playlist tout de suite, sans attendre le guide EPG (sinon
      * l'écran reste vide pendant toute la durée du téléchargement du guide).
      */
-    private suspend fun loadAll() {
-        var channels = deduplicateChannels(repo.visibleChannels())
+    private suspend fun loadAll(startedAt: Long = System.currentTimeMillis()) {
+        var channels = withContext(Dispatchers.Default) {
+            deduplicateChannels(repo.visibleChannels())
+        }
+        TimingLog.log(
+            "tv: liste prête en ${System.currentTimeMillis() - startedAt} ms · " +
+                "${channels.size} chaînes · " + repo.channelsDiagnostics()
+        )
         val hasSource = repo.store.playlists.isNotEmpty() || repo.store.hasSource
         var status = ""
         if (channels.isEmpty() && hasSource) {
+            TimingLog.log("tv: aucune chaîne en mémoire · téléchargement de la playlist")
             _state.value = _state.value.copy(loading = true, status = "Téléchargement de la playlist…")
             val res = runCatching {
                 repo.refresh(includeEpg = false) { msg ->
@@ -130,12 +155,21 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
             val error = res.exceptionOrNull() ?: res.getOrNull()?.exceptionOrNull()
             if (error != null) {
                 status = "Erreur : ${error.message ?: "chargement impossible"}"
+                TimingLog.log("tv: ERREUR téléchargement playlist · ${error.message ?: error.javaClass.simpleName}")
             }
             channels = deduplicateChannels(repo.visibleChannels())
+            TimingLog.log(
+                "tv: après téléchargement en ${System.currentTimeMillis() - startedAt} ms · " +
+                    "${channels.size} chaînes · " + repo.channelsDiagnostics()
+            )
         } else if (channels.isEmpty() && !hasSource) {
             status = "Aucune IPTV configurée"
         }
         publish(channels, status)
+        TimingLog.log(
+            "tv: affichage en ${System.currentTimeMillis() - startedAt} ms · " +
+                "${channels.size} chaînes · statut=${status.ifBlank { "-" }}"
+        )
     }
 
     private fun publish(channels: List<Channel>, status: String = "") {
@@ -144,13 +178,14 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         // Garde la catégorie choisie si elle existe encore, sinon « Toutes ».
         val key = if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
         else groups.firstOrNull()?.key ?: "all"
+        val selected = filterChannels(channels, key)
         _state.value = s.copy(
             loading = false,
             status = status,
             channels = channels,
             groups = groups,
             selectedGroupKey = key,
-            selectedChannels = filterChannels(channels, key),
+            selectedChannels = selected,
             favoriteIds = repo.store.favorites,
             hiddenGroups = repo.store.hiddenGroups,
             rawGroups = channels.map { it.group }.distinct(),
@@ -158,6 +193,10 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
             activePlaylistId = repo.store.activePlaylistId,
             activePlaylistName = repo.store.activePlaylist?.displayName().orEmpty(),
             activePlaylistMode = repo.store.activePlaylist?.mode.orEmpty()
+        )
+        TimingLog.log(
+            "tv: publié · ${channels.size} chaînes · groupe=$key · ${selected.size} affichées · " +
+                "${groups.size} groupes"
         )
     }
 

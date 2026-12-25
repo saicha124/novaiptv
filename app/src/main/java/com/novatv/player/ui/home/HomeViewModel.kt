@@ -192,6 +192,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val tAll = System.currentTimeMillis()
+            TimingLog.log(
+                "accueil: démarrage · playlists=${repo.store.playlists.size} · " +
+                    repo.channelsDiagnostics()
+            )
             val (hidden, hasSource) = withContext(Dispatchers.IO) {
                 // Une IPTV enregistrée (playlist) compte aussi comme source, même
                 // si l'ancienne configuration héritée n'a pas de source directe.
@@ -216,7 +220,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // Les chaînes et le catalogue appartiennent à l'IPTV active : si le
             // cache est vide, on synchronise uniquement les chaînes (sans bloquer
             // sur l'EPG) pour que l'accueil s'affiche vite même sur 7 000+ chaînes.
+            val tCache = System.currentTimeMillis()
             val cachedChannels = withContext(Dispatchers.IO) { repo.homeChannels() }
+            TimingLog.log(
+                "accueil: chaînes accueil=${cachedChannels.size} en ${System.currentTimeMillis() - tCache} ms · " +
+                    repo.channelsDiagnostics()
+            )
             if (cachedChannels.isEmpty()) {
                 val res = withContext(Dispatchers.IO) {
                     runCatching {

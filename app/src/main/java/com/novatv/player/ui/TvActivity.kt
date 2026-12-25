@@ -33,11 +33,15 @@ class TvActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TimingLog.log("tv: écran ouvert (onCreate)")
         TimingLog.ensureDownloadPermission(this)
         setContent {
             val vm: TvViewModel = viewModel()
             val state by vm.state.collectAsState()
-            androidx.compose.runtime.LaunchedEffect(reloadTick) { vm.load() }
+            androidx.compose.runtime.LaunchedEffect(reloadTick) {
+                TimingLog.log("tv: demande de chargement · tick=$reloadTick")
+                vm.load()
+            }
             val scope = rememberCoroutineScope()
             MaterialTheme {
                 Surface(color = TvColors.Bg) {
@@ -76,7 +80,10 @@ class TvActivity : ComponentActivity() {
         super.onResume()
         // Retour des écrans Playlists / Réglages : on relit les playlists et
         // les chaînes pour afficher tout de suite une IPTV ajoutée ou changée.
-        if (resumedOnce) reloadTick++ else resumedOnce = true
+        if (resumedOnce) {
+            TimingLog.log("tv: retour sur l'écran · rechargement (tick=${reloadTick + 1})")
+            reloadTick++
+        } else resumedOnce = true
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
