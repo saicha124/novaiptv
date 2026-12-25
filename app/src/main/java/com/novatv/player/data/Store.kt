@@ -1091,6 +1091,11 @@ class Store(context: Context) {
         get() = strSet(pk("homeHiddenRails"))
         set(value) { putStrSet(pk("homeHiddenRails"), value) }
 
+    /** Catégorie (bouquet) choisie sur l'écran TV, réaffichée à l'ouverture. */
+    var tvGroup: String
+        get() = str("tvGroup")
+        set(value) = putStr("tvGroup", value)
+
     /** Titres du « Top 100 du moment » retenus du site de classement, par type. */
     fun readTopChart(kind: String): List<String> = runCatching {
         val type = object : TypeToken<List<String>>() {}.type

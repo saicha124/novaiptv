@@ -242,6 +242,10 @@ class PlayerActivity : AppCompatActivity() {
     private var stallLastPosition = 0L
     private var stallLastMove = 0L
     private var stallHold = false
+    /** Une relance est en cours (lien frais en cours de demande) : pas de doublon. */
+    private var reconnectInFlight = false
+    /** Incrémenté à chaque playUrl : une relance plus ancienne ne relance pas. */
+    private var playGeneration = 0
     private var trackSelector: DefaultTrackSelector? = null
     private var freezeCount = 0
     /** Repli qualité déjà appliqué pendant ce buffering prolongé. */
@@ -522,6 +526,11 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private val reconnectNow = Runnable {
+        // Une seule relance à la fois : plusieurs demandes de lien frais en
+        // parallèle invalidaient le lien que la précédente venait d'obtenir
+        // et le lecteur tournait en boucle sans jamais démarrer.
+        if (reconnectInFlight) return@Runnable
+        reconnectInFlight = true
         markLiveCut()
         // Reprise à la position uniquement pour les films/séries : une coupure
         // ou un lien de portail expiré ne doit pas renvoyer le film au début.
@@ -534,6 +543,7 @@ class PlayerActivity : AppCompatActivity() {
         // Un titre téléchargé se lit depuis le cache : pas de lien portail à
         // redemander, même après un gel apparent.
         if (OfflineDownloads.isDownloaded(this@PlayerActivity, vodId)) {
+            reconnectInFlight = false
             playUrl(currentUrl, resume = true)
             return@Runnable
         }
@@ -542,23 +552,30 @@ class PlayerActivity : AppCompatActivity() {
         binding.errorText.visibility = View.GONE
         binding.buffering.visibility = View.VISIBLE
         val attempt = reconnectAttempts
+        val gen = playGeneration
         lifecycleScope.launch {
-            // Un lien de portail expire : on en redemande un frais avant de rejouer.
-            if (repo.store.sourceMode == Store.MODE_STALKER && attempt >= 2) {
-                repo.renewStalkerSession()
+            try {
+                // Un lien de portail expire : on en redemande un frais avant de rejouer.
+                if (repo.store.sourceMode == Store.MODE_STALKER && attempt >= 2) {
+                    repo.renewStalkerSession()
+                }
+                val channel = current
+                val film = directMode && episodeNumber <= 0
+                val fresh = when {
+                    episodeNumber > 0 ->
+                        repo.resolveEpisode(episodeCmd, episodeNumber)
+                    film -> if (episodeCmd.isNotBlank()) repo.resolveVod(episodeCmd)
+                        else repo.resolveVodById(vodId)
+                    channel != null -> repo.streamUrl(channel)
+                    else -> ""
+                }
+                // Une lecture plus récente a démarré entre-temps : ne pas écraser.
+                if (gen != playGeneration) return@launch
+                if (directMode && dvrSourceUrl.isNotBlank()) dvrFailedUrls.add(dvrSourceUrl)
+                playUrl(fresh.ifBlank { currentUrl }, resume = directMode)
+            } finally {
+                reconnectInFlight = false
             }
-            val channel = current
-            val film = directMode && episodeNumber <= 0
-            val fresh = when {
-                episodeNumber > 0 ->
-                    repo.resolveEpisode(episodeCmd, episodeNumber)
-                film -> if (episodeCmd.isNotBlank()) repo.resolveVod(episodeCmd)
-                    else repo.resolveVodById(vodId)
-                channel != null -> repo.streamUrl(channel)
-                else -> ""
-            }
-            if (directMode && dvrSourceUrl.isNotBlank()) dvrFailedUrls.add(dvrSourceUrl)
-            playUrl(fresh.ifBlank { currentUrl }, resume = directMode)
         }
     }
 
@@ -1281,8 +1298,11 @@ class PlayerActivity : AppCompatActivity() {
                     return
                 }
                 // Cache Popcorn muet ou en erreur : on repasse sur l'adresse
-                // d'origine au lieu d'afficher une erreur.
-                if (!popcornFallbackDone && popcornSourceUrl.isNotBlank() &&
+                // d'origine au lieu d'afficher une erreur. Pas de repli sur une
+                // erreur survenue dans les 2 premières secondes : la session
+                // vient de démarrer et un simple hoquet ne doit pas jeter le cache.
+                val justStarted = System.currentTimeMillis() - playStartedAt < 2_000L
+                if (!popcornFallbackDone && !justStarted && popcornSourceUrl.isNotBlank() &&
                     PopcornProxy.isRunning() && !popcornRecovering
                 ) {
                     val popStatus = httpStatus(error)
@@ -1477,6 +1497,7 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(reconnectHealthy)
         val store = repo.store
         if (!store.reconnectAuto || currentUrl.isBlank()) return
+        if (reconnectInFlight) return
         reconnectTotal++
         val host = runCatching { URL(currentUrl).host.orEmpty() }.getOrDefault("")
         val now = System.currentTimeMillis()
@@ -2581,6 +2602,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playUrl(url: String, resume: Boolean = false) {
+        playGeneration++
+        // Une relance déjà programmée par l'ancienne lecture ne doit pas
+        // repartir par-dessus celle-ci.
+        handler.removeCallbacks(reconnectNow)
         // « popcorn://vod:<id> » : lecture du seul cache « Prêt ce soir », hors-ligne.
         val cacheSentinel = url.startsWith("popcorn://")
         val sourceUrl = if (cacheSentinel) "" else url
@@ -2624,6 +2649,7 @@ class PlayerActivity : AppCompatActivity() {
         stallLastPosition = 0L
         stallLastMove = System.currentTimeMillis()
         stallHold = false
+        bufferingStart = 0L
         var resolvedVodId = vodId
         var found = OfflineDownloads.getDownload(this, vodId)
         if (found == null) {

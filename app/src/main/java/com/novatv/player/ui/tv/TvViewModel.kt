@@ -56,7 +56,11 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Default) {
                     val s = _state.value
                     val groups = repo.groups(s.channels)
-                    val key = if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
+                    val saved = repo.store.tvGroup
+                    val wanted = if (s.selectedGroupKey == "all" && saved.isNotBlank()) saved
+                    else s.selectedGroupKey
+                    val key = if (groups.any { it.key == wanted }) wanted
+                    else if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
                     else groups.firstOrNull()?.key ?: "all"
                     _state.value = s.copy(
                         groups = groups,
@@ -74,6 +78,20 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                 TimingLog.log(
                     "tv: affichage immédiat en ${System.currentTimeMillis() - t0} ms · " +
                         "${current.channels.size} chaînes · groupe=${_state.value.selectedGroupKey} · " +
+                        repo.channelsDiagnostics()
+                )
+                return@launch
+            }
+            // Chaînes déjà en mémoire pour l'IPTV active : l'écran s'affiche
+            // tout de suite, sans « Chargement des chaînes… » ni relecture disque.
+            if (repo.loadedForActivePlaylist() && repo.hasChannels) {
+                withContext(Dispatchers.Default) {
+                    val channels = channelsForTv(repo.visibleChannels())
+                    publish(channels)
+                }
+                TimingLog.log(
+                    "tv: affichage immédiat depuis la mémoire en ${System.currentTimeMillis() - t0} ms · " +
+                        "${_state.value.channels.size} chaînes · groupe=${_state.value.selectedGroupKey} · " +
                         repo.channelsDiagnostics()
                 )
                 return@launch
@@ -226,7 +244,12 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val groups = repo.groups(channels)
         // Garde la catégorie choisie si elle existe encore, sinon « Toutes ».
-        val key = if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
+        // À la première ouverture, reprend la dernière catégorie utilisée.
+        val saved = repo.store.tvGroup
+        val wanted = if (s.selectedGroupKey == "all" && saved.isNotBlank()) saved
+        else s.selectedGroupKey
+        val key = if (groups.any { it.key == wanted }) wanted
+        else if (groups.any { it.key == s.selectedGroupKey }) s.selectedGroupKey
         else groups.firstOrNull()?.key ?: "all"
         val selected = filterChannels(channels, key)
         _state.value = s.copy(
@@ -305,6 +328,7 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectGroup(key: String) {
         val s = _state.value
+        repo.store.tvGroup = key
         _state.value = s.copy(
             selectedGroupKey = key,
             selectedChannels = filterChannels(s.channels, key)

@@ -123,6 +123,37 @@ fun HomeScreen(
     }
     val choices = ALL_WALL_SECTIONS
     var showPicker = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Chaîne à retirer du rail « Chaînes récentes » : confirmation avant suppression.
+    var pendingRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
+    pendingRemove?.let { (removeId, removeName) ->
+        AlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text("Retirer cette chaîne ?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (removeName.isBlank()) "Cette chaîne sera retirée du rail Chaînes récentes."
+                    else "« $removeName » sera retirée du rail Chaînes récentes."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRemove = null
+                        onRecentChannelRemove(removeId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HomeColors.Accent)
+                ) {
+                    Text("Retirer", color = HomeColors.White)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { pendingRemove = null }) {
+                    Text("Annuler")
+                }
+            },
+            containerColor = HomeColors.CardBg
+        )
+    }
     if (showPicker.value) {
         AlertDialog(
             onDismissRequest = { showPicker.value = false },
@@ -357,7 +388,10 @@ fun HomeScreen(
                         rail = shown,
                         onCardClick = onCardClick,
                         onAction = onMix,
-                        onRemoveChannel = if (shown.id == "recent_channels") onRecentChannelRemove else null
+                        onRemoveChannel = if (shown.id == "recent_channels") { id ->
+                            val name = shown.cards.firstOrNull { it.channel?.id == id }?.title.orEmpty()
+                            pendingRemove = id to name
+                        } else null
                     )
                 }
                 item(key = "rail_rotating_movies") {
