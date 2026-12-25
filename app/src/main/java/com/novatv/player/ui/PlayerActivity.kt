@@ -3656,13 +3656,6 @@ class PlayerActivity : AppCompatActivity() {
         number: Int = episodeNumber,
         id: String = vodId
     ): String? {
-        // Le jeton de session Stalker expire : on rouvre toujours la session
-        // avant de demander un lien, comme le fait la relance manuelle qui,
-        // elle, réussit. Sans cela le portail renvoie un lien vide et la
-        // lecture se fige.
-        if (repo.store.sourceMode == Store.MODE_STALKER) {
-            runCatching { kotlinx.coroutines.runBlocking { repo.renewStalkerSession() } }
-        }
         fun fetch(): String = runCatching {
             kotlinx.coroutines.runBlocking {
                 when {
@@ -3674,6 +3667,9 @@ class PlayerActivity : AppCompatActivity() {
             }
         }.getOrNull().orEmpty()
         var fresh = fetch()
+        // Si le lien est vide (session expirée), on rouvre la session puis on
+        // redemande. Le @Volatile sur stalkerSession rend ce renouvellement
+        // visible au thread de téléchargement.
         if (fresh.isBlank() && repo.store.sourceMode == Store.MODE_STALKER) {
             runCatching { kotlinx.coroutines.runBlocking { repo.renewStalkerSession() } }
             fresh = fetch()
