@@ -42,6 +42,15 @@ class HomeActivity : ComponentActivity() {
             // les rangées tout de suite.
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                 vm.refreshIfNewSlot()
+                // Retour de l'écran TV ou d'un autre écran : si le direct de
+                // l'accueil est vide alors que les chaînes sont maintenant
+                // disponibles (playlist téléchargée entre-temps), on recharge.
+                val live = stateHolder.value.rails.firstOrNull { it.id == "live" }
+                if (!stateHolder.value.loading && stateHolder.value.hasSource &&
+                    live?.cards.isNullOrEmpty()
+                ) {
+                    vm.load()
+                }
                 onPauseOrDispose { }
             }
             MaterialTheme {

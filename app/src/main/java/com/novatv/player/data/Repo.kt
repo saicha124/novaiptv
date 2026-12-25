@@ -959,11 +959,7 @@ class Repo(context: Context) {
             channelsForCache.clear()
             // Sélection légère pour l'accueil : on la calcule et on la persiste
             // pendant le refresh, pour que l'accueil ne relise jamais les 7068.
-            val homeSelection = (HomeRailBuilder.frenchLiveChannels(list).take(25) +
-                HomeRailBuilder.sportChannels(list)).distinctBy { it.id }
-                .ifEmpty {
-                    list.filter { HomeRailBuilder.isDisplayableChannel(it) }.take(30)
-                }
+            val homeSelection = homeSelectionFrom(list)
             homeChannels = homeSelection
             homeChannelsOwner = playlistId
             runCatching { store.saveHomeChannels(homeSelection, playlistId) }
@@ -1675,32 +1671,55 @@ class Repo(context: Context) {
      * l'écran d'accueil. Retombe sur le filtrage de la liste complète une seule
      * fois si le cache léger n'existe pas encore.
      */
+    /**
+     * Sélection de chaînes de l'accueil : françaises en direct, sport, puis
+     * repli sur les premières chaînes affichables, puis sur les premières
+     * chaînes tout court. Jamais vide dès que la playlist contient une chaîne.
+     */
+    private fun homeSelectionFrom(list: List<Channel>): List<Channel> {
+        if (list.isEmpty()) return emptyList()
+        val picked = runCatching {
+            (HomeRailBuilder.frenchLiveChannels(list).take(25) +
+                HomeRailBuilder.sportChannels(list)).distinctBy { it.id }
+        }.getOrDefault(emptyList())
+        return picked
+            .ifEmpty {
+                runCatching {
+                    list.filter { HomeRailBuilder.isDisplayableChannel(it) }.take(30)
+                }.getOrDefault(emptyList())
+            }
+            .ifEmpty { list.take(30) }
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            .ifEmpty { list.filter { it.id.isNotBlank() && it.name.isNotBlank() }.take(30) }
+    }
+
     fun homeChannels(): List<Channel> {
         val playlistId = store.activePlaylistId
         if (homeChannels.isNotEmpty() && homeChannelsOwner == playlistId) return homeChannels
-        val cached = if (playlistId.isBlank()) store.loadHomeChannels()
-        else store.loadHomeChannelsForPlaylist(playlistId)
+        // La liste complète en mémoire est la seule source fiable : le petit
+        // cache d'accueil peut être ancien, incomplet ou d'une autre version.
+        // On la charge depuis le disque si besoin, puis on la filtre (léger).
+        if (!loadedForActivePlaylist() || channels.isEmpty()) {
+            runCatching { loadFromCache() }
+        }
+        val filtered = runCatching { homeSelectionFrom(channels) }.getOrDefault(emptyList())
+        if (filtered.isNotEmpty()) {
+            homeChannels = filtered
+            homeChannelsOwner = playlistId
+            runCatching { store.saveHomeChannels(filtered, playlistId) }
+            return filtered
+        }
+        // Liste complète indisponible : repli sur la sélection légère du disque.
+        val cached = runCatching {
+            if (playlistId.isBlank()) store.loadHomeChannels()
+            else store.loadHomeChannelsForPlaylist(playlistId)
+        }.getOrDefault(emptyList())
         if (cached.isNotEmpty()) {
             homeChannels = cached
             homeChannelsOwner = playlistId
             return cached
         }
-        // Repli unique : on lit la liste complète, on filtre, puis on garde la
-        // sélection légère pour les lancements suivants.
-        if (!loadedForActivePlaylist()) {
-            runCatching { loadFromCache() }
-        }
-        val filtered = (HomeRailBuilder.frenchLiveChannels(channels).take(25) +
-            HomeRailBuilder.sportChannels(channels)).distinctBy { it.id }
-            .ifEmpty {
-                channels.filter { HomeRailBuilder.isDisplayableChannel(it) }.take(30)
-            }
-        if (filtered.isNotEmpty()) {
-            runCatching { store.saveHomeChannels(filtered, playlistId) }
-            homeChannels = filtered
-            homeChannelsOwner = playlistId
-        }
-        return filtered
+        return emptyList()
     }
 
     /** Filtre des contenus adultes, à la demande des réglages. */

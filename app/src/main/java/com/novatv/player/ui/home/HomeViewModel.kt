@@ -246,7 +246,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             val liveRails = withContext(Dispatchers.Default) {
-                HomeRailBuilder.liveRails(liveInput)
+                runCatching { HomeRailBuilder.liveRails(liveInput) }.getOrElse { err ->
+                    TimingLog.log("accueil: erreur rangées direct · ${err.message}")
+                    emptyList()
+                }
             }
             liveCache = liveRails
             _state.value = HomeUiState(

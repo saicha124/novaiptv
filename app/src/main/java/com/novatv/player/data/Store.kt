@@ -754,7 +754,7 @@ class Store(context: Context) {
             .remove(pk(hostStateKey("modes", id)))
             .remove(pk(hostStateKey("source", id)))
             .apply()
-        listOf("channels2", "epg2", "vod_movie", "vod_series")
+        listOf("channels2", "homechannels", "epg2", "vod_movie", "vod_series")
             .forEach { base -> runCatching { File(dir, "${base}_$id.json").delete() } }
         dir.listFiles()
             ?.filter { it.name.startsWith("vodcat_") && it.name.endsWith("_$id.json") }
@@ -2081,7 +2081,7 @@ class Store(context: Context) {
     }
 
     fun clearCache() {
-        listOf("channels2.json", "epg2.json", "vod_movie.json", "vod_series.json", "epg.xml")
+        listOf("channels2.json", "homechannels.json", "epg2.json", "vod_movie.json", "vod_series.json", "epg.xml")
             .forEach { name -> runCatching { File(dir, cacheFile(name)).delete() } }
         deleteVodCategories()
     }
@@ -2092,7 +2092,7 @@ class Store(context: Context) {
      */
     fun clearCacheForPlaylist(id: String) {
         val pid = id.trim()
-        listOf("channels2.json", "epg2.json", "vod_movie.json", "vod_series.json", "epg.xml")
+        listOf("channels2.json", "homechannels.json", "epg2.json", "vod_movie.json", "vod_series.json", "epg.xml")
             .forEach { name -> runCatching { File(dir, cacheFile(name, pid)).delete() } }
         dir.listFiles()
             ?.filter { it.name.startsWith("vodcat_") && it.name.endsWith("_${pid}.json") }
