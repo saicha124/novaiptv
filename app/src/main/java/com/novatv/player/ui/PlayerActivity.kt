@@ -2780,7 +2780,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             // Le buffer choisi dans les réglages plafonne aussi l'avance disque
             // du cache Popcorn (0 = automatique, pas de plafond supplémentaire).
-            PopcornProxy.setDiskAheadCap(repo.store.bufferLevel)
+            PopcornProxy.setDiskAheadCap(bufferSeconds())
             val popcorn = PopcornProxy.start(
                 this,
                 playbackUrl,

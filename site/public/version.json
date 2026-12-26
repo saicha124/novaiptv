@@ -1,7 +1,7 @@
 {
-  "versionCode": 453,
-  "versionName": "2.13.355",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.355.apk",
-  "changelog": "2.13.355 : fin des boucles de liens invalides, Prêt ce soir jusqu'au film entier, buffer qui plafonne l'avance disque, badge Soirée.",
+  "versionCode": 454,
+  "versionName": "2.13.356",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.356.apk",
+  "changelog": "2.13.356 : le buffer choisi (30, 60, 90 ou 120 s) plafonne l'avance disque du cache Popcorn en secondes.",
   "minSdk": 21
 }
