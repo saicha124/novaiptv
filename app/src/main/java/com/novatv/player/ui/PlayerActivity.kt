@@ -186,6 +186,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val LIVE_RETARD_MAX_MS = 120_000L
         /** Retard maximal proposé au départ (réglage : 0 à 90 s + marge DVR). */
         private const val START_RETARD_MAX_MS = 105_000L
+        /** Sans nouvelle avance pendant ce délai, la lecture démarre sans attendre. */
+        private const val START_LEAD_STALL_MS = 6_000L
         private const val ACTION_PIP_PLAY = "com.novatv.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REW = "com.novatv.player.PIP_REWIND"
     }
@@ -640,6 +642,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Film/série : attente de l'avance de départ avant la première image. */
     private var startLeadHold = false
     private var startLeadSince = 0L
+    /** Plus grande avance vue pendant l'attente de départ, et début du palier. */
+    private var startLeadLastAheadMs = 0L
+    private var startLeadStallSince = 0L
     /** Adresse d'origine du film, gardée pour le repli hors du cache Popcorn. */
     private var popcornSourceUrl = ""
     private var popcornOfflinePlayback = false
@@ -2871,6 +2876,8 @@ class PlayerActivity : AppCompatActivity() {
                     " · «$streamLabel»"
             )
             startLeadSince = if (startLeadHold) System.currentTimeMillis() else 0L
+            startLeadLastAheadMs = 0L
+            startLeadStallSince = startLeadSince
             lightTrackApplied = false
             // Film/série avec cache disque : les N secondes d'image descendent
             // d'abord dans le cache, puis le lecteur démarre. La lecture relit
@@ -3636,6 +3643,7 @@ class PlayerActivity : AppCompatActivity() {
         // L'attente de départ a déjà eu lieu : l'image revient tout de suite.
         startLeadHold = false
         startLeadSince = 0L
+        startLeadStallSince = 0L
         startLeadDone = true
         binding.buffering.visibility = View.VISIBLE
         runCatching {
@@ -5006,13 +5014,24 @@ class PlayerActivity : AppCompatActivity() {
         val exoAhead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
         val diskAhead = if (popcornActive) PopcornProxy.cachedAheadSeconds() * 1000L else 0L
         val ahead = maxOf(exoAhead, diskAhead)
-        val waited = System.currentTimeMillis() - startLeadSince
+        val now = System.currentTimeMillis()
+        val waited = now - startLeadSince
+        // Sortie rapide : si l'avance n'augmente plus (cachée à 0 après une
+        // reprise Popcorn, serveur muet…), on démarre au lieu d'attendre
+        // jusqu'à 70 s devant l'affiche.
+        if (ahead > startLeadLastAheadMs) {
+            startLeadLastAheadMs = ahead
+            startLeadStallSince = now
+        } else if (startLeadStallSince == 0L) {
+            startLeadStallSince = startLeadSince
+        }
+        val stalled = startLeadStallSince > 0L && now - startLeadStallSince >= START_LEAD_STALL_MS
         // Auto Soirée élastique : si la ligne dépasse largement le bitrate vidéo
         // (>= 1,25×) et qu'on a déjà >= 15 s d'avance, inutile d'attendre 60-90 s.
         val fastEnough = popcornActive && repo.store.autoEveningRetard &&
             !repo.store.hasRetardOverride(currentRetardKey()) &&
             ahead >= 15_000L && PopcornProxy.buffer.ratio() >= 1.25
-        if (!fastEnough && ahead < startLeadMs() && waited < startLeadWaitMs()) {
+        if (!fastEnough && !stalled && ahead < startLeadMs() && waited < startLeadWaitMs()) {
             if (directMode && vodPoster.isNotBlank() && !firstFrameLogged) {
                 if (binding.bufferingImage.drawable == null) showPreloadLogo()
                 binding.bufferingImage.visibility = View.VISIBLE
@@ -5035,7 +5054,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         TimingLog.log(
             "lecture: départ avec ${ahead / 1000}s d'avance (attente ${waited / 1000}s)" +
-                (if (ahead < startLeadMs()) " · avance incomplète, réseau lent" else "") +
+                (if (stalled && ahead < startLeadMs()) " · aucune avance en ${START_LEAD_STALL_MS / 1000}s, départ direct"
+                else if (ahead < startLeadMs()) " · avance incomplète, réseau lent" else "") +
                 " · «$streamLabel»"
         )
     }
