@@ -159,7 +159,8 @@ object LiveDvr {
 
     /** État de la session courante, ou null si aucun tampon local ne tourne. */
     fun status(): Status? {
-        val s = sessions[currentSessionId] ?: return null
+        val id = currentSessionId ?: return null
+        val s = sessions[id] ?: return null
         val rate = if (s.rateBytesPerSec > 0L) s.rateBytesPerSec else (BYTES_PER_SEC / 2L)
         val aheadBytes = (s.writePos - s.consumerPos).coerceAtLeast(0L)
         val aheadSec = aheadBytes.toDouble() / rate.coerceAtLeast(1L).toDouble()
