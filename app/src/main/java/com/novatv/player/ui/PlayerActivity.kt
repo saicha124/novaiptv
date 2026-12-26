@@ -1116,6 +1116,9 @@ class PlayerActivity : AppCompatActivity() {
         builtAudioMode = modeFor(current, audio = true)
         val renderers = AudioRenderersFactory(this, repo.store.audioPassthrough).apply {
             setEnableDecoderFallback(true)
+            // Évite de jeter les premières images pendant le décodage initial en
+            // rafale (tampon de 30-55 s sur la Mi Box S) : 10 s de marge.
+            setAllowedVideoJoiningTimeMs(10_000L)
             forceEnableMediaCodecAsynchronousQueueing()
             setMediaCodecSelector(DecoderSelector(builtVideoMode, builtAudioMode))
         }
@@ -1175,6 +1178,26 @@ class PlayerActivity : AppCompatActivity() {
                             " · pos=${(player?.currentPosition ?: 0L) / 1000}s · «$streamLabel»"
                     )
                 }
+            }
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializationDurationMs: Long
+            ) {
+                TimingLog.log(
+                    "mediacodec: décodeur vidéo=$decoderName · init=${initializationDurationMs}ms" +
+                        " · «$streamLabel»"
+                )
+            }
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializationDurationMs: Long
+            ) {
+                TimingLog.log(
+                    "audio: décodeur=$decoderName · init=${initializationDurationMs}ms" +
+                        " · «$streamLabel»"
+                )
             }
             override fun onAudioUnderrun(
                 eventTime: AnalyticsListener.EventTime,
