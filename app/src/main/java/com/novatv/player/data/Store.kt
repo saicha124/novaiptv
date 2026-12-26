@@ -1139,7 +1139,15 @@ class Store(context: Context) {
     /** 0 = petit, 1 = moyen, 2 = grand, 3 = très grand. */
     var bufferLevel: Int
         get() = int("bufferLevel", 1)
-        set(value) = putInt("bufferLevel", value)
+        set(value) {
+            putInt("bufferLevel", value)
+            // Choix manuel : le budget mémoire ne doit plus réduire ce tampon.
+            putBool("bufferExplicit", true)
+        }
+
+    /** Vrai si l'utilisateur a choisi lui-même le buffer anti-coupure. */
+    val bufferExplicit: Boolean
+        get() = bool("bufferExplicit", false)
 
     var autoFrameRate: Boolean
         get() = bool("autoFrameRate")
@@ -1244,7 +1252,7 @@ class Store(context: Context) {
 
     /** Vrai si l'utilisateur a choisi lui-même le retard global. */
     val startRetardExplicit: Boolean
-        get() = bool(START_RETARD_EXPLICIT_KEY, false)
+        get() = bool(START_RETARD_EXPLICIT_KEY, false) || int(START_RETARD_KEY, -1) >= 0
 
     /** Retard personnalisé par chaîne / film / série (clé = id). */
     private fun loadRetardMap(): MutableMap<String, Int> {

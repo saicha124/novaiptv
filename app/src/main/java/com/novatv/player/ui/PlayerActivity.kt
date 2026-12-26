@@ -2852,13 +2852,19 @@ class PlayerActivity : AppCompatActivity() {
             // sauvegardée au lieu d'attendre 10-20 s à pos=0 puis de subir un 401
             // sur le saut Range tardif.
             val resumeTargetMs = if (directMode && pendingSeek > 0L) pendingSeek else 0L
+            // Reprise d'un film avec cache Popcorn disque : le préchargement
+            // part de la position de reprise, donc le retard choisi s'applique
+            // aussi (il ne dépend pas d'un saut Range tardif sur le serveur).
+            val popcornResume = resumeTargetMs > 0L &&
+                popcornSourceUrl.isNotBlank() && PopcornProxy.isRunning()
             startLeadHold = (startRetard || prebufferBonusMs() > 0L) && directMode && !startLeadDone &&
-                resumeTargetMs == 0L &&
+                (resumeTargetMs == 0L || popcornResume) &&
                 downloaded == null && liveResumeDelayMs == 0L && dvrLocalUrl.isBlank()
             TimingLog.log(
                 "lecture: retard de ${startRetardMs() / 1000}s au départ " +
                     (when {
-                        resumeTargetMs > 0L -> "ignoré (reprise directe à ${resumeTargetMs / 1000}s)"
+                        resumeTargetMs > 0L && !popcornResume ->
+                            "ignoré (reprise directe à ${resumeTargetMs / 1000}s)"
                         startRetard -> "actif"
                         else -> "coupé par le réglage"
                     }) +
@@ -3361,7 +3367,7 @@ class PlayerActivity : AppCompatActivity() {
         val evening = repo.store.eveningMode || isEveningHours()
         val plan = reservePlan()
         val speed = player?.playbackParameters?.speed ?: (if (evening) 0.90f else 1f)
-        return "tampon=${bufferSeconds()}s · réserve=${plan.appliedSec}s" +
+        return "tampon=${bufferSeconds()}s · retard=${effectiveRetardSec()}s · réserve=${plan.appliedSec}s" +
             (if (plan.memoryLimited) " (limitée par la mémoire, ${plan.wantedSec} s demandés)" else "") +
             " · départ=${plan.startSec}s · avance max=${plan.maxSec}s" +
             " · budget=${plan.budgetBytes / (1024 * 1024)} Mo" +
@@ -3405,8 +3411,13 @@ class PlayerActivity : AppCompatActivity() {
         }
         // Budget mémoire : 60 % du tas en mode normal (permet d'approcher les
         // 120 s demandés sur une box à 224 Mo), 25 % en mode mémoire limitée.
-        val rawHeapBudget = if (lowEnd) (Runtime.getRuntime().maxMemory() / 4)
-        else (Runtime.getRuntime().maxMemory() * 3 / 5)
+        // Un buffer choisi dans les réglages (60, 90, 120 s) passe avant ce
+        // plafond : le journal montrait 60 s demandés mais 53 s appliqués.
+        val rawHeapBudget = if (lowEnd && !repo.store.bufferExplicit) {
+            Runtime.getRuntime().maxMemory() / 4
+        } else {
+            Runtime.getRuntime().maxMemory() * 3 / 5
+        }
         val heapBudget = rawHeapBudget.coerceIn(48L * 1024 * 1024, 180L * 1024 * 1024)
         val maxBytes = minOf(wantedSec * BYTES_PER_SECOND, heapBudget)
         val appliedSec = (maxBytes / BYTES_PER_SECOND).toInt().coerceIn(20, wantedSec)

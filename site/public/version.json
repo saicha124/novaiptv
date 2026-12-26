@@ -1,7 +1,7 @@
 {
-  "versionCode": 450,
-  "versionName": "2.13.352",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.352.apk",
-  "changelog": "2.13.352 : version de l application dans l en-tete du journal, buffer anti-coupure et retard accepté appliqués aux films et au direct.",
+  "versionCode": 451,
+  "versionName": "2.13.353",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.353.apk",
+  "changelog": "2.13.353 : retard choisi respecte le soir, buffer 60 s non reduit par le budget memoire, retard applique a la reprise d un film, retard ecrit dans le journal.",
   "minSdk": 21
 }
