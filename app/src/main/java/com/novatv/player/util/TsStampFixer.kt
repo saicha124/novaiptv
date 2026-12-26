@@ -178,18 +178,12 @@ class TsStampFixer(private val sessionId: String) {
                 }
             }
 
-            // Avance de la sortie : temps réel si dérive, sinon cadence source.
-            val step = if (drifty) {
-                val wallMs = if (lastWallMs > 0L) (now - lastWallMs) else 0L
-                if (wallMs in 1L..200L) {
-                    (wallMs * 90L).coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
-                } else {
-                    nominalStep
-                }
-            } else {
-                nominalStep
-            }
-            if (lastWallMs == 0L || now - lastWallMs >= 5L) lastWallMs = now
+            // Avance de la sortie : temps réel (cadence nominale, 25 i/s) si
+            // dérive, sinon cadence source (préserve l'ordre des B-frames).
+            // On ne suit PAS la cadence d'arrivée : les images arrivent 1,7×
+            // plus vite, ce qui ferait jouer le flux trop vite et viderait
+            // le tampon.
+            val step = if (drifty) STEP else nominalStep
 
             if (outPts < 0L) outPts = pts
             else outPts = norm(outPts + step)

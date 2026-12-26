@@ -1,7 +1,7 @@
 {
-  "versionCode": 461,
-  "versionName": "2.13.363",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.363.apk",
-  "changelog": "2.13.363 : continuite PTS a travers les reconnexions amont, suppression du conflit de derive.",
+  "versionCode": 462,
+  "versionName": "2.13.364",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.364.apk",
+  "changelog": "2.13.364 : cadence de sortie fixee a la cadence nominale (25 i/s) en cas de derive, au lieu de suivre la cadence d arrivee (1,7x), pour ne plus vider le tampon.",
   "minSdk": 21
 }
