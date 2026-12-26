@@ -59,22 +59,14 @@ class TsStampFixer(private val sessionId: String) {
     }
 
     fun reset() {
+        // On garde l'horloge de sortie (outPts/shift) et l'état de dérive
+        // pour que le flux reste continu à travers une reconnexion amont.
         carryLen = 0
         aligned = false
         outStart = 0
         outLen = 0
-        lastRefRaw = -1L
-        outPts = -1L
-        shift = 0L
         packets = 0L
         lastLogAt = 0L
-        streamStartMs = 0L
-        totalFrames = 0L
-        nominalStep = STEP
-        lastWallMs = 0L
-        drifty = false
-        normalDeltaSum = 0L
-        normalDeltaCount = 0
     }
 
     fun feed(buf: ByteArray, off: Int, len: Int) {
@@ -152,16 +144,6 @@ class TsStampFixer(private val sessionId: String) {
             val now = System.currentTimeMillis()
             if (streamStartMs == 0L) streamStartMs = now
             totalFrames++
-            if (totalFrames >= LEARN_AFTER && totalFrames % LEARN_AFTER == 0L) {
-                val spanMs = now - streamStartMs
-                if (spanMs > 0L) {
-                    val avg = (spanMs * TICK / totalFrames / 1000L).coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
-                    nominalStep = avg
-                }
-                // Dérive : cadence moyenne hors de la plage 25 i/s.
-                val avgMs = if (totalFrames > 0L) (now - streamStartMs) / totalFrames else 0L
-                drifty = avgMs < 30L || avgMs > 50L
-            }
 
             if (lastRefRaw >= 0L) {
                 val rawDelta = wrapDelta(pts, lastRefRaw)

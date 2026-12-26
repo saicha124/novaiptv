@@ -1,7 +1,7 @@
 {
-  "versionCode": 460,
-  "versionName": "2.13.362",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.362.apk",
-  "changelog": "2.13.362 : correction du bug 10x dans la plage de cadence saine (3000-5000 ticks) et suppression du bloc if vide.",
+  "versionCode": 461,
+  "versionName": "2.13.363",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.363.apk",
+  "changelog": "2.13.363 : continuite PTS a travers les reconnexions amont, suppression du conflit de derive.",
   "minSdk": 21
 }
