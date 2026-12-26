@@ -43,6 +43,12 @@ class TsStampFixer(private val sessionId: String) {
     private var drifty = true
     private var normalDeltaSum = 0L
     private var normalDeltaCount = 0
+    // Budget cumulé en mode dérive : la sortie ne peut pas avancer plus
+    // vite que le temps réel écoulé depuis l'ancre, même si une rafale
+    // d'images arrive dans la même milliseconde.
+    private var anchorWallMs = 0L
+    private var anchorOutPts = 0L
+    private var hasAnchor = false
 
     private companion object {
         const val MOD = 1L shl 33
@@ -68,6 +74,9 @@ class TsStampFixer(private val sessionId: String) {
         packets = 0L
         lastLogAt = 0L
         lastWallMs = 0L
+        anchorWallMs = 0L
+        anchorOutPts = 0L
+        hasAnchor = false
     }
 
     fun feed(buf: ByteArray, off: Int, len: Int) {
@@ -170,8 +179,10 @@ class TsStampFixer(private val sessionId: String) {
                         if (avgDelta in 3_000L..5_000L) {
                             nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
                             drifty = false
+                            hasAnchor = false
                         } else {
                             drifty = true
+                            hasAnchor = false
                         }
                         normalDeltaSum = 0
                         normalDeltaCount = 0
@@ -184,20 +195,34 @@ class TsStampFixer(private val sessionId: String) {
             // reçues : sinon un flux qui arrive 1,7× plus vite jouerait 1,7×
             // trop vite et viderait le tampon. En mode sain, on garde la
             // cadence source pour préserver l'ordre des B-frames.
+            if (outPts < 0L) outPts = pts
+
             val step = if (drifty) {
-                if (lastWallMs <= 0L) {
-                    STEP
+                if (!hasAnchor) {
+                    anchorWallMs = now
+                    anchorOutPts = outPts
+                    hasAnchor = true
+                    0L
                 } else {
-                    val deltaMs = (now - lastWallMs).coerceIn(1L, 200L)
-                    (deltaMs * TICK / 1000L).coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+                    val elapsedMs = (now - anchorWallMs).coerceAtLeast(0L)
+                    val budgetTicks = elapsedMs * TICK / 1000L
+                    val usedTicks = norm(outPts - anchorOutPts)
+                    val remaining = (budgetTicks - usedTicks).coerceAtLeast(0L)
+                    val desired = if (lastWallMs <= 0L) {
+                        STEP
+                    } else {
+                        val deltaMs = (now - lastWallMs).coerceIn(1L, 200L)
+                        deltaMs * TICK / 1000L
+                    }
+                    desired.coerceIn(0L, MAX_FRAME_TICKS).coerceAtMost(remaining)
                 }
             } else {
+                hasAnchor = false
                 nominalStep
             }
             lastWallMs = now
 
-            if (outPts < 0L) outPts = pts
-            else outPts = norm(outPts + step)
+            if (step > 0L) outPts = norm(outPts + step)
             shift = norm(outPts - pts)
             lastRefRaw = pts
         }

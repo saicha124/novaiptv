@@ -4031,8 +4031,9 @@ class PlayerActivity : AppCompatActivity() {
             // depuis 10 s) ne justifie pas de reprendre à 1,00× : on garde le
             // ralentissement pour éviter les coupures en chaîne.
             val stalled = refillStillSince > 0L && now - refillStillSince >= 10_000L
-            val tooLong = now - refillSince >= 60_000L
-            if (enough || tooLong) {
+            // On ne reprend jamais à 1,00× sur un blocage amont : on garde le
+            // ralentissement tant que la réserve n'est pas réellement reconstituée.
+            if (enough) {
                 refillHold = false
                 refillCooldownUntil = now + 20_000L
                 exo.playbackParameters = PlaybackParameters(refillSpeed)
