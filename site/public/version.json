@@ -1,7 +1,7 @@
 {
-  "versionCode": 471,
-  "versionName": "2.13.373",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.373.apk",
-  "changelog": "2.13.373 : PTS de sortie strictement croissants et espacés dans TsStampFixer (jamais dupliqués), même en mode dérive et en rafale ; journal des collisions de PTS.",
+  "versionCode": 472,
+  "versionName": "2.13.374",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.374.apk",
+  "changelog": "2.13.374 : garde TsStampFixer liee a la duree d'image apprise (espacement minimal), abandon d'image sous depassement de budget de derive, journal des quasi-doublons, test JVM avec rafales synthetiques ; tests EveningShield mis a jour pour le plancher 0.90x.",
   "minSdk": 21
 }
