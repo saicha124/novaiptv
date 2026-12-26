@@ -1094,7 +1094,8 @@ object LiveDvr {
                 val deadline = System.currentTimeMillis() + delayMs + FIRST_FRAME_WAIT_MS
                 while (session.active && !session.finished &&
                     System.currentTimeMillis() < deadline &&
-                    limitAt(session, System.currentTimeMillis() - delayMs) <= 0L
+                    (limitAt(session, System.currentTimeMillis() - delayMs) <= 0L ||
+                        System.currentTimeMillis() - session.config.createdAt < delayMs)
                 ) {
                     waitSignal(session, POLL_MS)
                 }

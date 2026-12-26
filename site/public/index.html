@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-         <title>NovaTV 2.13.318 — Télécommande web</title>
+         <title>NovaTV 2.13.361 — Télécommande web</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -60,10 +60,10 @@
 <body>
 <main>
   <span class="badge">Android TV · Mi Box S · téléphone</span>
-                <h1>NovaTV 2.13.318</h1>
-      <p class="lead">versionCode 416, minSdk 21, cible Android 14. 2.13.318 : code de récupération Popcorn simplifié et nettoyé (révision), pour que les films et séries démarrent.</p>
-          <a class="dl" href="/NovaTV-2.13.318.apk" download>⬇ Télécharger l'APK (15.1 Mo)</a>
-        <div class="meta"><span>NovaTV-2.13.318.apk</span><span>15828794 octets</span></div>
+                                 <h1>NovaTV 2.13.361</h1>
+      <p class="lead">versionCode 459, minSdk 21, cible Android 14. 2.13.361 : direct INFOSPORT+ : l horloge de sortie est cadencee sur le temps reel quand la cadence source derive (cadence moyenne hors de la plage 25 i/s), pour ne plus vider le tampon ni geler ; l attente initiale de 40 s est garantie (temps ecoule depuis le debut de session) ; les sauts de 6 s sont toujours absorbes. 2.13.360 : direct INFOSPORT+ : les sauts d horodatage du flux (PTS) sont recales dans le tampon local, ce qui supprime le gel d 1 s et le saut de quelques secondes dans le direct ; la vitesse adaptative ne repasse plus en boucle à 0,92× toutes les 3 s et ne redescend plus sous 0,90× au départ ; le ralentissement temporaire du départ n écrase plus la vitesse adaptative, et les 30 s de mesure se comptent après la première image. 2.13.359 : direct LiveDvr (INFOSPORT+) : la vitesse adaptative s active dès que l avance tombe sous 20 s après 30 s de lecture (au lieu de 10 s), avant que la réserve ne fonde. 2.13.358 : direct lent ou coupé souvent : la vitesse adaptative s active aussi quand l avance tombe sous 10 s après 30 s de lecture, même si la réserve de départ a dépassé 30 s (journal 17 : la détection ne s activait jamais, 54 gels en 10 min). 2.13.357 : direct à fenêtre courte (INFOSPORT+) : la vitesse de lecture s ajuste par paliers pour garder de l avance au lieu de tomber à zéro, et la reconnexion après une fin de flux normale ne renouvelle plus le lien (trou plus court). 2.13.356 : le buffer choisi (30, 60, 90 ou 120 s) plafonne l avance disque du cache Popcorn en secondes (la 2.13.355 utilisait par erreur le numéro du réglage 0-3). 2.13.355 : fin des essais en boucle quand le portail renvoie un lien invalide (127.0.0.1 ou localhost), message clair à la place. Prêt ce soir télécharge tout le film quand la place le permet (jusqu à 800 Mo sur la box, 1,2 Go sur clé USB). Le buffer choisi plafonne aussi l avance disque du film, et le journal sépare avance mémoire et avance disque. Badge Soirée à l écran avec la vitesse appliquée et le retard. 2.13.354 : si aucune avance n arrive en 6 s pendant l attente de départ d un film, la lecture démarre tout de suite au lieu d attendre jusqu à 70 s. 2.13.353 : le retard choisi dans les réglages n est plus remplacé par 60 s le soir (choix manuel prioritaire), le buffer 60 s ou plus n est plus réduit par le budget mémoire, et le retard s applique aussi à la reprise d un film. 2.13.352 : la version de l application est écrite dans l en-tête du journal (démarrage et copie automatique). Le buffer anti-coupure et le retard accepté sont pris en compte pour les films et pour le direct, y compris le retard propre à un film ou une chaîne. 2.13.351 : APK reconstruit avec le code réel (rejet 127.0.0.1:1, renouvellement rapide, repli direct). 2.13.347 : renouvellement de session seulement si le lien est vide. 2.13.346 : le lien frais est redemandé correctement (session renouvelée avant), plus de figeage à 1949 s. 2.13.345 : confirmation avant de retirer une chaîne récente, écran TV affiché tout de suite depuis la mémoire avec sa catégorie, flux qui ne relance plus en boucle sans image. 2.13.344 : le buffer et le retard choisis dans les réglages sont toujours appliqués (30 s ne devient plus 60 s, plus de relèvement forcé le soir). 2.13.343 : rail « Chaînes récentes » sur l'accueil avec retrait d'une chaîne, retour au bouquet de la chaîne regardée, écran TV instantané sans rechargement, gel d'image corrigé. 2.13.342 : traces au démarrage de l'accueil et de l'écran TV, écran TV qui relit le cache disque si la liste est vide et téléchargement de playlist sans chevauchement. 2.13.341 : l'accueil recalcule les chaînes TV à chaque lancement et se recharge au retour de l'écran TV. 2.13.340 : le direct et le cache Popcorn renouvellent le lien expiré sans couper la lecture. 2.13.339 : accueil charge les chaînes TV avec les playlists, affiche disparaît dès la première image. 2.13.338 : journal streaming écrit dans Download dès le démarrage, téléchargement sans cache disque, log des erreurs de téléchargement.</p>
+          <a class="dl" href="/NovaTV-2.13.361.apk" download>⬇ Télécharger l'APK (15.3 Mo)</a>
+        <div class="meta"><span>NovaTV-2.13.361.apk</span><span>16032739 octets</span></div>
 
   <a class="dl alt" href="https://github.com/saicha124/novaiptv" target="_blank">⬇ Code source sur GitHub</a>
   <div class="meta"><span>Dépôt GitHub</span><span>saicha124/novaiptv</span></div>
@@ -74,7 +74,177 @@
   <h2>Installer sur la Mi Box S</h2>
   <ol>
     <li>Ouvre l'application <strong>Downloader</strong> (orange) sur la box.</li>
-    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.318.apk</code></li>
+    <li>Saisis l'URL : <code>novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.361.apk</code></li>
+
+  <h2>Nouveautés 2.13.361</h2>
+  <ul>
+    <li><strong>Direct INFOSPORT+ : horloge cadencée sur le temps réel.</strong> Le flux source avance environ 1,7× plus vite que le temps réel et saute de 6 s toutes les quelques secondes. Le tampon local cadence maintenant la sortie sur le temps réel quand la cadence source dérive, pour ne plus vider le tampon ni geler ; les sauts sont absorbés et la cadence source saine (B-frames) est conservée.</li>
+    <li><strong>Attente initiale garantie.</strong> La lecture attend maintenant les 40 s demandées (temps écoulé depuis le début de session), même si le tampon se remplit plus vite.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.360</h2>
+  <ul>
+    <li><strong>Direct INFOSPORT+ : fin du gel de 1 s et du saut de quelques secondes.</strong> Le fournisseur recolle son direct sans fermer la connexion : les horodatages du flux sautent alors de plusieurs secondes, en avant ou en arrière. Le lecteur suivait ces sauts (image qui saute, gel autour du raccord, avance du tampon fausse). Le tampon local recale maintenant les horodatages pour que la suite reste continue ; le journal affiche « dvr: horodatage TS corrigé · saut …s » à chaque raccord.</li>
+    <li><strong>Vitesse adaptative corrigée.</strong> Elle repassait à 0,90× puis 0,92× en boucle toutes les 3 s et ne pouvait jamais rester au-dessus de 0,90×. Elle part maintenant à 0,90×, monte par paliers jusqu'à 0,95× quand l'avance dépasse 20 s et redescend quand l'avance fond. Les 30 s de mesure se comptent après la première image, plus pendant le remplissage du tampon.</li>
+    <li><strong>Plus de retour forcé à 1,00×.</strong> Le ralentissement temporaire du démarrage sur le direct ne remet plus la vitesse à 1,00× au bout de 30 s quand le tampon local est actif.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.359</h2>
+  <ul>
+    <li><strong>Direct LiveDvr (INFOSPORT+) : ralentissement plus tôt.</strong> Quand le fournisseur coupe le flux souvent, la vitesse adaptative (0,95× à 0,72×) s'active maintenant dès que l'avance tombe sous 20 s après 30 s de lecture, au lieu de 10 s. Elle prend le relais avant que la réserve ne soit vide, donc moins de gels.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.358</h2>
+  <ul>
+    <li><strong>Direct coupé souvent (INFOSPORT+) : fin des gels répétés.</strong> Quand le fournisseur ferme le flux toutes les 5 à 20 s, la réserve du départ (50 s) fondait et la vitesse oscillait entre 1,00× et 0,80× : l'image se gelait toutes les 10 s. La vitesse adaptative (0,95× à 0,72×) s'active maintenant dès que l'avance tombe sous 10 s après 30 s de lecture, même si la réserve de départ a dépassé 30 s.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.357</h2>
+  <ul>
+    <li><strong>Direct INFOSPORT+ : moins de gel et de ralentissements.</strong> Sur un direct dont le flux fournit un peu moins vite que le temps réel, la vitesse baissait à 0,90× puis l'avance tombait à zéro : image figée, reprise, puis ralentissement. La vitesse s'ajuste maintenant par petits paliers (0,95× à 0,72×) pour garder de l'avance sans jamais repartir d'un coup à 1,00×.</li>
+    <li><strong>Reconnexion plus rapide sur le direct.</strong> Quand le fournisseur ferme normalement la connexion (« flux terminé »), le lien n'est plus redemandé avant de se reconnecter : il n'est renouvelé qu'en cas de refus. Le trou dure environ 1 s au lieu de 2 s.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.356</h2>
+  <ul>
+    <li><strong>Correction du plafond disque.</strong> Le buffer choisi dans les réglages (30, 60, 90 ou 120 s) plafonne l'avance écrite par le cache Popcorn en secondes. La 2.13.355 passait par erreur le numéro du réglage (0 à 3), donc le plafond était trop petit.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.355</h2>
+  <ul>
+    <li><strong>Plus de boucle sur un lien mort.</strong> Quand le portail renvoie 127.0.0.1 ou localhost après renouvellement, l'application arrête après deux essais et affiche « Flux indisponible » au lieu de relancer le film sans fin.</li>
+    <li><strong>Prêt ce soir plus complet.</strong> Le pré-téléchargement va jusqu'à la fin du film quand la place le permet : jusqu'à 800 Mo sur le stockage de la box, 1,2 Go sur une clé USB.</li>
+    <li><strong>Le buffer choisi pilote aussi le disque.</strong> « Buffer anti-coupure » à 60 s ou 120 s plafonne l'avance écrite par le cache Popcorn. Le journal sépare maintenant l'avance mémoire et l'avance disque (disque=Xs).</li>
+    <li><strong>Badge Soirée.</strong> Pendant la lecture de 18 h à minuit, un petit badge affiche le mode Soirée, la vitesse appliquée (Éco 0.90×…) et le retard accepté.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.354</h2>
+  <ul>
+    <li><strong>Plus d'attente bloquée sur un film.</strong> Si aucune avance n'arrive pendant 6 s au départ (cache Popcorn bloqué à 0 après une reprise, serveur muet), la lecture démarre sans attendre le délai complet de 70 s.</li>
+    <li><strong>Journal.</strong> La ligne de départ indique « aucune avance en 6s, départ direct ».</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.353</h2>
+  <ul>
+    <li><strong>Retard choisi respecté le soir.</strong> Entre 18 h et minuit, le « Retard Auto Soirée » remplaçait le 10 s choisi dans les réglages par 60 s. Un choix manuel n'est plus jamais relevé.</li>
+    <li><strong>Buffer 60 s appliqué.</strong> Sur une box à mémoire limitée, le budget mémoire réduisait 60 s à 53 s. Le buffer choisi dans les réglages est maintenant appliqué tel quel.</li>
+    <li><strong>Retard appliqué aussi à la reprise d'un film.</strong> Un film repris à une position sauvegardée attend maintenant le retard choisi avant la première image.</li>
+    <li><strong>Journal plus clair.</strong> Chaque ligne de lecture indique le retard choisi : <code>tampon=60s · retard=10s · réserve=60s</code>.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.346</h2>
+  <ul>
+    <li><strong>Lien frais redemandé correctement.</strong> Le journal montrait « popcorn: lien non renouvelé » puis un figeage à 1949 s. La demande de lien frais renouvelle maintenant la session Stalker avant d'appeler le portail, et fige les identifiants du titre au moment du démarrage, pour que le bon lien soit obtenu depuis le thread de téléchargement. La lecture repart sans relancer toute la session en boucle.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.345</h2>
+  <ul>
+    <li><strong>Confirmation avant de retirer une chaîne récente.</strong> Le bouton ✕ du rail « Chaînes récentes » demande maintenant confirmation (« Retirer » ou « Annuler ») avant de supprimer la chaîne du rail et de l'historique.</li>
+    <li><strong>Écran TV affiché tout de suite.</strong> Quand les chaînes sont déjà en mémoire pour l'IPTV active, l'écran TV s'ouvre directement sur sa catégorie, sans « Chargement des chaînes… » ni relecture du disque. La dernière catégorie choisie est mémorisée.</li>
+    <li><strong>Flux : fin des relances en boucle.</strong> Le journal montrait plusieurs relances lancées en même temps : chaque demande de lien frais invalidait celui de la relance précédente et le film restait en chargement sans image. Une seule relance tourne maintenant à la fois, l'horloge de surveillance repart à chaque nouveau départ et le cache Popcorn n'est plus abandonné sur une erreur des 2 premières secondes.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.344</h2>
+  <ul>
+    <li><strong>Buffer 30 s appliqué pour de vrai.</strong> Dans les réglages, choisir « 30 s » enregistrait 60 s à la place. Le choix est maintenant gardé tel quel.</li>
+    <li><strong>Le choix manuel gagne le soir.</strong> Entre 18 h et minuit, le tampon n'est plus étendu de force à 90 s et le retard n'est plus relevé à 60 s quand tu as choisi 20 ou 30 s. Le mode soirée ne s'applique plus que si tu l'actives dans les réglages.</li>
+    <li><strong>Retard 20 s respecté.</strong> Le départ du direct suit le retard choisi (20 s, 30 s…) au lieu d'un minimum forcé de 20 à 60 s le soir.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.343</h2>
+  <ul>
+    <li><strong>Rail « Chaînes récentes » sur l'accueil.</strong> Les dernières chaînes regardées s'affichent sur l'accueil. Le bouton ✕ sur une vignette retire la chaîne de ce rail et de l'historique.</li>
+    <li><strong>Retour au bouquet de la chaîne.</strong> Après une chaîne, Retour ramène à l'écran TV sur le bouquet de cette chaîne (y compris si on a zappé vers une autre chaîne dans le lecteur).</li>
+    <li><strong>Écran TV affiché tout de suite.</strong> Quand les chaînes sont déjà en mémoire, l'écran TV réaffiche la liste et le bouquet sans écran « Chargement des chaînes… » ni nouvelle déduplication des 6 000 chaînes.</li>
+    <li><strong>Gel d'image avec son corrigé.</strong> Le ralentissement de réserve n'est plus relâché au bout de 2,5 s : il reste actif jusqu'à ce que l'avance revienne (10 s), ce qui évite la boucle image figée puis relance rapide.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.342</h2>
+  <ul>
+    <li><strong>Traces au démarrage de l'accueil et de l'écran TV.</strong> Le journal indique l'état des chaînes à chaque étape : playlist active, cache mémoire, cache disque, lecture du cache, téléchargement et publication à l'écran. En cas de problème, exporter le journal (Réglages) montre où les chaînes s'arrêtent.</li>
+    <li><strong>Écran TV : relecture du cache disque.</strong> Si la liste est vide après la première lecture (par exemple quand l'accueil charge le cache en même temps), l'écran TV relit le fichier des chaînes avant de lancer un téléchargement.</li>
+    <li><strong>Lecture du cache sans course.</strong> L'accueil et l'écran TV ne lisent plus le cache des chaînes en même temps, et un seul téléchargement de playlist peut tourner à la fois.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.341</h2>
+  <ul>
+    <li><strong>Chaînes TV chargées sur l'accueil dès le lancement.</strong> L'accueil recalcule la sélection de chaînes à partir de la liste complète au lieu de se fier à un petit cache qui pouvait être vide ou ancien. Si la playlist contient des chaînes, le direct de l'accueil n'est plus vide.</li>
+    <li><strong>Accueil rechargé au retour de l'écran TV.</strong> Si le direct était vide et que les chaînes sont téléchargées entre-temps, l'accueil se met à jour dès qu'on revient dessus, sans relancer l'application.</li>
+    <li><strong>Cache vidé proprement.</strong> Vider le cache d'une IPTV efface aussi la sélection de chaînes de l'accueil, pour ne jamais garder une ancienne sélection.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.340</h2>
+  <ul>
+    <li><strong>Vider le cache d'un film ou d'une série.</strong> Un appui long sur le bouton « Prêt ce soir » ouvre un menu : lire depuis le cache, vider le cache (taille en Mo) ou retirer le titre de la file nocturne.</li>
+    <li><strong>Arrêter la préparation.</strong> Un appui sur le bouton pendant la préparation l'arrête tout de suite. Les Mo déjà écrits restent lisibles.</li>
+    <li><strong>Lire ce qui est déjà téléchargé.</strong> Dès que le cache contient des octets, la lecture passe par le cache en premier, même avec Internet.</li>
+    <li><strong>Direct TV avec 60 s de tampon.</strong> Le temps d'attente de la première image suit maintenant le retard choisi (retard + réserve DVR + marge), au lieu d'une limite fixe de 60 s. Le direct ne s'arrête plus en boucle avant la première image.</li>
+    <li><strong>Affiche et barre de progression.</strong> Le film ou la série garde son affiche derrière la barre de progression pendant le démarrage. L'affiche et la barre disparaissent dès que la première image arrive.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.336</h2>
+  <ul>
+    <li><strong>Lecture hors-ligne « Prêt ce soir ».</strong> La fiche d'un film ou d'une série propose de préparer le titre pour ce soir : la vidéo est mise en cache sur l'appareil et se lit sans réseau (bouton « Prêt ce soir »).</li>
+    <li><strong>Cache fiable.</strong> Les métadonnées du cache (<code>meta.json</code>) sont écrites de façon atomique, sans effacer l'état « soirée ». Les métadonnées sont mises à jour pendant la lecture en ligne. Le descripteur de lecture n'est plus fermé plusieurs fois.</li>
+    <li><strong>Soirée 18h-00h plus fluide.</strong> Qualité plus légère privilégiée (HEVC, 720p, HD), pré-buffer de départ +10 s, profil CDN mémorisé par hôte (workers, multi-socket, rafale) et démarrage adaptatif selon le débit prévu.</li>
+    <li><strong>Épisode suivant.</strong> Le préchargement de l'épisode suivant garde 100 Mo sur une clé USB, 24 Mo sinon.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.335</h2>
+  <ul>
+    <li><strong>Nouveau lien avant le redémarrage du tampon DVR.</strong> Quand tu changes le retard pendant un direct, l'application redemande maintenant un lien frais pour toutes les chaînes, y compris les chaînes non-Stalker. Le repli sur l'ancien lien est supprimé.</li>
+    <li><strong>Annulation propre.</strong> Si le lien frais est vide, le redémarrage est annulé et une entrée est ajoutée au journal. Le lecteur ne rouvre plus le tampon avec un lien expiré.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.334</h2>
+  <ul>
+    <li><strong>Journal de lecture : emplacement affiché.</strong> Réglages → Diagnostic &amp; Logs de streaming → « Où est le journal ? » affiche le chemin réel du fichier (Download public si le droit est accordé, sinon le dossier Download de l'application). La copie publique dans Download est écrite dès l'accord du droit de stockage.</li>
+    <li><strong>Journal de lecture de nouveau dans Download.</strong> Sur Android 6 à 9 (box Android 8/9), le droit d'écriture est redemandé dès le choix du profil, avant tout écran d'accueil ou TV. Le fichier <code>Download/NovaTV-journal-streaming.txt</code> est ainsi réécrit comme avant toutes les 30 s et à la sortie de l'application.</li>
+    <li><strong>Action « Exporter le journal » rétablie.</strong> Réglages → Diagnostic &amp; Logs de streaming : écrit un fichier daté dans Download et propose le partage.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.332</h2>
+  <ul>
+    <li><strong>Sélecteur d'IPTV sur l'écran TV.</strong> La carte « Playlist » affiche maintenant le nom de l'IPTV active. Un clic ouvre la liste de toutes les playlists IPTV enregistrées : la source active est cochée, un clic bascule directement sur une autre IPTV, et la corbeille de chaque ligne supprime la playlist après confirmation. Le bouton « Gérer les IPTV » ouvre l'écran des sources.</li>
+    <li><strong>Chaînes et catégories affichées tout de suite.</strong> L'écran TV télécharge les chaînes sans attendre le guide EPG : les catégories et la liste des chaînes apparaissent dès que la playlist est lue, au lieu de rester sur « Aucune chaîne ».</li>
+    <li><strong>Playlist active rétablie.</strong> Si des IPTV sont enregistrées mais qu'aucune n'est active, la première est activée automatiquement. Au retour des écrans Playlists ou Réglages, l'écran TV relit les playlists et les chaînes.</li>
+    <li><strong>Compteur par catégorie.</strong> Chaque bouquet affiche le nombre de chaînes qu'il contient.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.331</h2>
+  <ul>
+    <li><strong>Version GitHub main.</strong> APK construit depuis le code de GitHub <code>main</code> (versionCode 429), avec les dernières améliorations de flux : Striping 3x Range, planificateur nocturne 03h-11h, profil horaire CDN, Happy Eyeballs TCP, PID continu, resynchro TS 0x47, pré-connexion et failover proxy.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.328</h2>
+  <ul>
+    <li><strong>Style de l'écran TV partout.</strong> Les cartes, tuiles, puces, lignes de réglages et programmes prennent le même contour cyan de 2 dp et le même fond bleuté au focus que l'écran TV, sur tous les écrans.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.327</h2>
+  <ul>
+    <li><strong>Accès direct à l'écran TV.</strong> Un clic sur « TV » depuis l'accueil ou le menu ouvre tout de suite l'écran TV moderne (bouquets, chaînes, guide et programmes), sans passer par l'ancien écran.</li>
+    <li><strong>Mini-player vidéo fonctionnel.</strong> Le mini-player de l'écran TV lit maintenant la chaîne sélectionnée en vrai (muet par défaut). Il libère le lecteur dès que l'application passe en arrière-plan et le recrée au retour.</li>
+    <li><strong>Chaînes au démarrage.</strong> Si le cache est vide, l'écran TV télécharge les chaînes depuis la source IPTV active.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.326</h2>
+  <ul>
+    <li><strong>Sélection visible à la télécommande.</strong> Le contour bleu de focus s'affiche maintenant sur les cartes, le menu principal, les boutons et les réglages.</li>
+    <li><strong>Accueil et menu.</strong> Le focus démarre sur l'entrée « Accueil » ou « TV » du menu. Le menu se replie et se redéploie correctement quand on passe dans le contenu. Le bouton Retour ramène le focus sur le menu.</li>
+    <li><strong>Réglages.</strong> Le focus démarre sur « Ajouter une playlist IPTV ». Chaque ligne et chaque choix garde un contour net.</li>
+    <li><strong>Gestion IPTV.</strong> Le focus démarre sur la première playlist. Les boutons Actualiser, Renommer, Modifier, Vider le cache et Supprimer sont accessibles avec la flèche droite. Chaque icône prend un contour et un fond quand la télécommande la sélectionne.</li>
+    <li><strong>TV en direct.</strong> Les lignes de chaînes, les bouquets, l'aperçu et les favoris affichent leur focus au bon moment.</li>
+  </ul>
+
+  <h2>Nouveautés 2.13.325</h2>
+  <ul>
+    <li><strong>Gel de l'application corrigé.</strong> App.kt ne se fige plus à 72 s.</li>
+    <li><strong>Cache instantané.</strong> Les catégories VOD et l'accueil s'affichent tout de suite avec le cache.</li>
+    <li><strong>Anti-DPI Chrome 124.</strong> Correction via vionix_native.</li>
+    <li><strong>Flood LiveDvr arrêté.</strong> Plus de rafale d'erreurs 503/401 et plus de boucle Popcorn.</li>
+    <li><strong>Boucle HTTP 401 Popcorn corrigée (2.13.324).</strong> Le socket amont est annulé, la reprise est directe sans attente (pos=0) avec une grâce anti-gel de 40 s.</li>
+  </ul>
 
   <h2>Nouveautés 2.13.318</h2>
   <ul>
@@ -1547,9 +1717,8 @@
   </ul>
 
   <div class="hash">
-    APK — SHA-256 : ec742716429ba7b34e6000ddee6af3f4d5b835a046fced1c1289417648e74eb6<br>
-    Sources — SHA-256 : fc7aef990bd9a608f9b40636910ea9e88b9e98af44e5521f76db219ce16bd56b<br>
-    Projet Android — SHA-256 : 171aa35af6dd9993e8b91dd82e1e0e2f7e5088669f52e97d546bf6e94c28c577<br>
+    APK — SHA-256 : 471a870fca88c32a05d97ad7e03ebcaf375d989e8f5bb110950b0c1fa4678cc4<br>
+    Projet Android (ZIP GitHub main) — SHA-256 : 01d26622a9cbf40771bebd95772066b9e69722c70dae9d20d708c63e1a9d18d7<br>
     Le ZIP du projet contient l'application et ses fichiers de compilation ; le dossier <code>site/</code> de cette page est uniquement dans le dépôt GitHub.
   </div>
 </main>

@@ -1,7 +1,7 @@
 {
-  "versionCode": 454,
-  "versionName": "2.13.356",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.356.apk",
-  "changelog": "2.13.356 : le buffer choisi (30, 60, 90 ou 120 s) plafonne l'avance disque du cache Popcorn en secondes.",
+  "versionCode": 459,
+  "versionName": "2.13.361",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.361.apk",
+  "changelog": "2.13.361 : direct INFOSPORT+ : l'horloge de sortie est cadencee sur le temps reel quand la cadence source derive, pour ne plus vider le tampon ni geler ; l'attente initiale de 40 s est garantie (temps ecoule) ; les sauts de 6 s sont absorbes.",
   "minSdk": 21
 }

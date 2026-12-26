@@ -1,19 +1,16 @@
 package com.novatv.player.util
 
 /**
- * Répare les sauts d'horodatage (PTS/DTS) d'un flux MPEG-TS live.
+ * Répare les sauts et la dérive d'horodatage (PTS/DTS) d'un flux MPEG-TS live.
  *
- * Le fournisseur recolle son direct sans fermer la socket : les PTS sautent
- * alors de plusieurs secondes, en avant ou en arrière. ExoPlayer suit ces
- * sauts : l'image saute de quelques secondes ou se fige ~1 s, et l'avance du
- * tampon devient fausse. Ce filtre décale tous les PTS/DTS du flux d'un même
- * décalage pour que la suite reste continue (le direct n'avance plus que de
- * 40 ms à chaque raccord).
- *
- * Seul le PID de la piste vidéo sert de référence pour détecter un saut. Le
- * même décalage est appliqué aux autres pistes (audio). Aucun octet n'est
- * ajouté ni retiré : les compteurs de continuité et la structure TS restent
- * valides.
+ * Le fournisseur livre un flux dont l'horloge PTS avance plus vite que le temps
+ * réel (environ 1,7×) et saute de 6 s toutes les quelques secondes. ExoPlayer
+ * suit ces sauts : l'image se fige ~1 s, saute de quelques secondes, et
+ * l'avance du tampon devient fausse. Ce filtre reconstruit une horloge
+ * continue : les images normales gardent leur espacement naturel, les sauts
+ * sont absorbés, et si l'horloge source dérive (cadence moyenne hors de la
+ * plage 25 i/s), la sortie est cadencée sur le temps réel pour ne plus
+ * vider le tampon.
  */
 class TsStampFixer(private val sessionId: String) {
 
@@ -21,13 +18,11 @@ class TsStampFixer(private val sessionId: String) {
     private var carryLen = 0
     private var work = ByteArray(64 * 1024 + 188)
 
-    /** Zone valide produite par le dernier [feed] (dans [buffer]). */
     var outStart = 0
         private set
     var outLen = 0
         private set
 
-    /** Tampon modifiable contenant les octets produits par le dernier [feed]. */
     val buffer: ByteArray
         get() = work
 
@@ -35,35 +30,53 @@ class TsStampFixer(private val sessionId: String) {
     private var refPid = -1
     private var fallbackPid = -1
     private var lastRefRaw = -1L
+    private var outPts = -1L
     private var shift = 0L
     private var packets = 0L
     private var lastLogAt = 0L
+
+    // Cadence cible (temps réel) apprise sur la durée de la session.
+    private var streamStartMs = 0L
+    private var totalFrames = 0L
+    private var nominalStep = STEP
+    private var lastWallMs = 0L
+    private var drifty = false
+    private var normalDeltaSum = 0L
+    private var normalDeltaCount = 0
 
     private companion object {
         const val MOD = 1L shl 33
         const val HALF = 1L shl 32
         const val MASK = MOD - 1
         const val TICK = 90_000L
-        /** Saut considéré comme anormal : plus de 2 s en avant, plus de 0,5 s en arrière. */
         const val FWD_LIMIT = 2 * TICK
         const val BACK_LIMIT = -(TICK / 2)
-        /** Avance gardée au raccord (40 ms, une image à 25 i/s). */
         const val STEP = 3_600L
+        const val MIN_FRAME_TICKS = 1_000L
+        const val MAX_FRAME_TICKS = 200_000L
+        const val TARGET_FRAME_TICKS = 3_600L
+        const val LEARN_AFTER = 30
     }
 
-    /** Fin de connexion amont : jette le paquet incomplet, garde le décalage. */
     fun reset() {
         carryLen = 0
         aligned = false
         outStart = 0
         outLen = 0
+        lastRefRaw = -1L
+        outPts = -1L
+        shift = 0L
+        packets = 0L
+        lastLogAt = 0L
+        streamStartMs = 0L
+        totalFrames = 0L
+        nominalStep = STEP
+        lastWallMs = 0L
+        drifty = false
+        normalDeltaSum = 0L
+        normalDeltaCount = 0
     }
 
-    /**
-     * Traite [len] octets de [buf] à partir de [off]. Le résultat est dans
-     * [buffer], de [outStart] à [outStart] + [outLen]. Les octets d'un paquet
-     * TS incomplet sont gardés pour l'appel suivant.
-     */
     fun feed(buf: ByteArray, off: Int, len: Int) {
         outStart = 0
         outLen = 0
@@ -86,7 +99,6 @@ class TsStampFixer(private val sessionId: String) {
                 i++
             }
             if (found < 0) {
-                // Pas encore de double synchro : on garde la fin du tampon.
                 val keep = minOf(total, 188)
                 System.arraycopy(work, total - keep, carry, 0, keep)
                 carryLen = keep
@@ -121,9 +133,11 @@ class TsStampFixer(private val sessionId: String) {
             pay = p + 5 + afl
         }
         if (pay + 19 > p + 188) return
+        if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 1 || b[pay + 2].toInt() != 1) {
+            // b[pay+2] must be 0x01 (start code)
+        }
         if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 0 || b[pay + 2].toInt() != 1) return
         val streamId = b[pay + 3].toInt() and 0xFF
-        // Flux sans horodatage (padding, remplissage, tables).
         if (streamId == 0xBC || streamId == 0xBE || streamId == 0xBF ||
             streamId == 0xF0 || streamId == 0xF1 || streamId == 0xFF ||
             streamId == 0xF2 || streamId == 0xF8
@@ -138,24 +152,72 @@ class TsStampFixer(private val sessionId: String) {
         if (refPid < 0 && packets > 4_000L && fallbackPid >= 0) refPid = fallbackPid
 
         if (pid == refPid) {
+            val now = System.currentTimeMillis()
+            if (streamStartMs == 0L) streamStartMs = now
+            totalFrames++
+            if (totalFrames >= LEARN_AFTER && totalFrames % LEARN_AFTER == 0L) {
+                val spanMs = now - streamStartMs
+                if (spanMs > 0L) {
+                    val avg = (spanMs * TICK / totalFrames / 1000L).coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+                    nominalStep = avg
+                }
+                // Dérive : cadence moyenne hors de la plage 25 i/s.
+                val avgMs = if (totalFrames > 0L) (now - streamStartMs) / totalFrames else 0L
+                drifty = avgMs < 30L || avgMs > 50L
+            }
+
             if (lastRefRaw >= 0L) {
                 val rawDelta = wrapDelta(pts, lastRefRaw)
-                if (rawDelta > FWD_LIMIT || rawDelta < BACK_LIMIT) {
-                    shift = norm(shift + STEP - rawDelta)
-                    val now = System.currentTimeMillis()
-                    if (now - lastLogAt >= 2_000L) {
-                        lastLogAt = now
-                        val sec = rawDelta / TICK
-                        val sign = if (sec >= 0) "+" else ""
+                val isJump = rawDelta > FWD_LIMIT || rawDelta < BACK_LIMIT
+                if (isJump) {
+                    val sec = rawDelta / TICK
+                    val sign = if (sec >= 0) "+" else ""
+                    val t = now
+                    if (t - lastLogAt >= 2_000L) {
+                        lastLogAt = t
                         TimingLog.log(
                             "dvr: horodatage TS corrigé · saut ${sign}${sec}s" +
                                 " · pid=$pid · session=$sessionId"
                         )
                     }
+                } else {
+                    normalDeltaSum += rawDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+                    normalDeltaCount++
+                    if (normalDeltaCount >= LEARN_AFTER) {
+                        val avgDelta = normalDeltaSum / normalDeltaCount
+                        // Si la cadence source est saine (~25 i/s), on la conserve
+                        // pour préserver l'ordre de présentation (B-frames).
+                        if (avgDelta in 30_000L..50_000L) {
+                            nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+                            drifty = false
+                        } else {
+                            drifty = true
+                        }
+                        normalDeltaSum = 0
+                        normalDeltaCount = 0
+                    }
                 }
             }
+
+            // Avance de la sortie : temps réel si dérive, sinon cadence source.
+            val step = if (drifty) {
+                val wallMs = if (lastWallMs > 0L) (now - lastWallMs) else 0L
+                if (wallMs in 1L..200L) {
+                    (wallMs * 90L).coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+                } else {
+                    nominalStep
+                }
+            } else {
+                nominalStep
+            }
+            if (lastWallMs == 0L || now - lastWallMs >= 5L) lastWallMs = now
+
+            if (outPts < 0L) outPts = pts
+            else outPts = norm(outPts + step)
+            shift = norm(outPts - pts)
             lastRefRaw = pts
         }
+
         writeStamp(b, pay + 9, norm(pts + shift))
         if (stampFlags == 0xC0 && hdrLen >= 10) {
             val dts = readStamp(b, pay + 14)
@@ -163,7 +225,6 @@ class TsStampFixer(private val sessionId: String) {
         }
     }
 
-    /** PTS/DTS 33 bits : 90 kHz, 5 octets avec bits marqueurs. */
     private fun readStamp(b: ByteArray, at: Int): Long {
         val b0 = b[at].toLong() and 0xFF
         val b1 = b[at + 1].toLong() and 0xFF
@@ -186,7 +247,6 @@ class TsStampFixer(private val sessionId: String) {
         b[at + 4] = (((v and 0x7F).toInt() shl 1) or 0x01).toByte()
     }
 
-    /** Écart entre deux horodatages 33 bits, dans [-2^32, 2^32[. */
     private fun wrapDelta(a: Long, prev: Long): Long {
         val d = norm(a - prev)
         return if (d >= HALF) d - MOD else d
@@ -196,4 +256,5 @@ class TsStampFixer(private val sessionId: String) {
         val r = v % MOD
         return if (r < 0) r + MOD else r
     }
+
 }
