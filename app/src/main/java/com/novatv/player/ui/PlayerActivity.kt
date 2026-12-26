@@ -3999,11 +3999,11 @@ class PlayerActivity : AppCompatActivity() {
         // Direct amorti par LiveDvr : même si la rafale de départ a donné plus
         // de 30 s d'avance, un fournisseur qui coupe le flux toutes les 5 à
         // 20 s fait fondre cette avance jusqu'à 0 (journal 17 : 54 gels en
-        // 10 min). Si l'avance tombe sous 10 s après 30 s de lecture, on
-        // passe aussi en vitesse adaptative.
+        // 10 min). Si l'avance tombe sous 20 s après 30 s de lecture, on
+        // passe aussi en vitesse adaptative, avant que la réserve ne fonde.
         val liveBuffered = directMode || dvrLocalUrl.isNotBlank()
         if (!shortWindow && now - playStartedAt >= 30_000L &&
-            (windowAheadMax in 1 until 30_000L || (liveBuffered && ahead < 10_000L))
+            (windowAheadMax in 1 until 30_000L || (liveBuffered && ahead < 20_000L))
         ) {
             shortWindow = true
             refillHold = false
