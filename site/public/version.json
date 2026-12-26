@@ -1,7 +1,7 @@
 {
-  "versionCode": 463,
-  "versionName": "2.13.365",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.365.apk",
-  "changelog": "2.13.365 : plus de marque de discontinuite sur les flux TS (l horloge reste continue), le tampon absorbe les coupures amont sans figer l image.",
+  "versionCode": 464,
+  "versionName": "2.13.366",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.366.apk",
+  "changelog": "2.13.366 : cadence de sortie sur temps reel en mode derive (plus de lecture 1.7x), refill ne reprend qu avec une reserve suffisante.",
   "minSdk": 21
 }

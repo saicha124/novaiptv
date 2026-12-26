@@ -4025,14 +4025,14 @@ class PlayerActivity : AppCompatActivity() {
             val growing = exo.bufferedPosition > refillLastBuffered
             if (growing) refillStillSince = now
             refillLastBuffered = exo.bufferedPosition
-            val enough = ahead >= minOf(10_000L, reserveMs / 2)
-            // Aucune donnée nouvelle depuis 10 s : le serveur est réellement
-            // bloqué. Avant, on relâchait le ralentissement au bout de 2,5 s
-            // alors que l'avance était encore à 0-1 s : la lecture repartait
-            // à 1,00× et l'image se figeait aussitôt (coupures répétées).
+            val enough = ahead >= minOf(15_000L, reserveMs / 2).coerceAtLeast(10_000L)
+            // On ne reprend la vitesse normale que quand la réserve est
+            // réellement reconstituée. Un serveur bloqué (pas de données
+            // depuis 10 s) ne justifie pas de reprendre à 1,00× : on garde le
+            // ralentissement pour éviter les coupures en chaîne.
             val stalled = refillStillSince > 0L && now - refillStillSince >= 10_000L
-            val tooLong = now - refillSince >= 20_000L
-            if (enough || stalled || tooLong) {
+            val tooLong = now - refillSince >= 60_000L
+            if (enough || tooLong) {
                 refillHold = false
                 refillCooldownUntil = now + 20_000L
                 exo.playbackParameters = PlaybackParameters(refillSpeed)

@@ -40,7 +40,7 @@ class TsStampFixer(private val sessionId: String) {
     private var totalFrames = 0L
     private var nominalStep = STEP
     private var lastWallMs = 0L
-    private var drifty = false
+    private var drifty = true
     private var normalDeltaSum = 0L
     private var normalDeltaCount = 0
 
@@ -67,6 +67,7 @@ class TsStampFixer(private val sessionId: String) {
         outLen = 0
         packets = 0L
         lastLogAt = 0L
+        lastWallMs = 0L
     }
 
     fun feed(buf: ByteArray, off: Int, len: Int) {
@@ -178,12 +179,22 @@ class TsStampFixer(private val sessionId: String) {
                 }
             }
 
-            // Avance de la sortie : temps réel (cadence nominale, 25 i/s) si
-            // dérive, sinon cadence source (préserve l'ordre des B-frames).
-            // On ne suit PAS la cadence d'arrivée : les images arrivent 1,7×
-            // plus vite, ce qui ferait jouer le flux trop vite et viderait
-            // le tampon.
-            val step = if (drifty) STEP else nominalStep
+            // Avance de la sortie. En mode dérive, on cadence sur le temps
+            // réel (delta depuis la dernière image), pas sur le nombre d'images
+            // reçues : sinon un flux qui arrive 1,7× plus vite jouerait 1,7×
+            // trop vite et viderait le tampon. En mode sain, on garde la
+            // cadence source pour préserver l'ordre des B-frames.
+            val step = if (drifty) {
+                if (lastWallMs <= 0L) {
+                    STEP
+                } else {
+                    val deltaMs = (now - lastWallMs).coerceIn(1L, 200L)
+                    (deltaMs * TICK / 1000L).coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+                }
+            } else {
+                nominalStep
+            }
+            lastWallMs = now
 
             if (outPts < 0L) outPts = pts
             else outPts = norm(outPts + step)
