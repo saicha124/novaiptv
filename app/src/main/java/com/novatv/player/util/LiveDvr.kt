@@ -840,9 +840,16 @@ object LiveDvr {
             totalReconnects++
             val waitMs = backoffMs(attempt)
             session.downloadError = "reconnexion $attempt dans ${waitMs / 1000}s"
-            // Marque la coupure : le lecteur aligne une reprise propre et ne
-            // voit pas un trou d'horodatage au milieu d'un paquet.
-            session.discontinuityAt = session.writePos
+            // Pour un flux MPEG-TS, l'horloge de sortie reste continue
+            // (TsStampFixer garde outPts/shift) : pas de marque de
+            // discontinuité, pour que le tampon absorbe la coupure amont sans
+            // que le lecteur ne s'arrête ni ne vide son buffer. Pour les autres
+            // types de flux, on garde l'ancien comportement.
+            if (!isTs(session)) {
+                session.discontinuityAt = session.writePos
+            } else {
+                session.discontinuityAt = -1L
+            }
             // Le flux amont repart à un paquet neuf : jette le reliquat.
             session.tsFixer.reset()
             TimingLog.log(

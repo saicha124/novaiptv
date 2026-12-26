@@ -1,7 +1,7 @@
 {
-  "versionCode": 462,
-  "versionName": "2.13.364",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.364.apk",
-  "changelog": "2.13.364 : cadence de sortie fixee a la cadence nominale (25 i/s) en cas de derive, au lieu de suivre la cadence d arrivee (1,7x), pour ne plus vider le tampon.",
+  "versionCode": 463,
+  "versionName": "2.13.365",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.365.apk",
+  "changelog": "2.13.365 : plus de marque de discontinuite sur les flux TS (l horloge reste continue), le tampon absorbe les coupures amont sans figer l image.",
   "minSdk": 21
 }
