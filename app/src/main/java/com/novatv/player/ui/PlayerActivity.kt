@@ -277,6 +277,8 @@ class PlayerActivity : AppCompatActivity() {
     /** Journal de lecture : titre en cours, début et dernière mesure périodique. */
     private var streamLabel = ""
     private var playStartedAt = 0L
+    /** Instant de la première image : la fenêtre se mesure à partir de là. */
+    private var firstFrameAt = 0L
     private var lastStreamLog = 0L
     private var firstFrameLogged = false
     /** Dernière image réellement décodée, capturée à la première image rendue. */
@@ -1028,6 +1030,7 @@ class PlayerActivity : AppCompatActivity() {
         guardDisabled = false
         shortWindow = false
         shortWindowLogged = false
+        firstFrameAt = 0L
         // Une seule source de vérité pour la réserve : tout ce qui suit lit
         // `plan` au lieu de recalculer.
         val plan = reservePlan()
@@ -1424,6 +1427,7 @@ class PlayerActivity : AppCompatActivity() {
                 stallLastPosition = player?.currentPosition ?: 0L
                 stallLastMove = System.currentTimeMillis()
                 stallHold = false
+                if (firstFrameAt == 0L) firstFrameAt = System.currentTimeMillis()
                 if (!firstFrameLogged && playStartedAt > 0L) {
                     firstFrameLogged = true
                     startLeadDone = true
@@ -2834,6 +2838,7 @@ class PlayerActivity : AppCompatActivity() {
             playStartedAt = System.currentTimeMillis()
             lastStreamLog = playStartedAt
             firstFrameLogged = false
+            firstFrameAt = 0L
             netBadgeUntil = playStartedAt + 10_000L
             bufferTraceDone = false
             bufferTraceMax = 0
@@ -4002,11 +4007,19 @@ class PlayerActivity : AppCompatActivity() {
         // 10 min). Si l'avance tombe sous 20 s après 30 s de lecture, on
         // passe aussi en vitesse adaptative, avant que la réserve ne fonde.
         val liveBuffered = directMode || dvrLocalUrl.isNotBlank()
-        if (!shortWindow && now - playStartedAt >= 30_000L &&
+        // Les 30 s se comptent après la première image : le remplissage du
+        // tampon DVR (30 à 40 s avant l'image) ne compte pas comme du jeu.
+        val playedMs = if (firstFrameAt > 0L) now - firstFrameAt else 0L
+        if (!shortWindow && playedMs >= 30_000L &&
             (windowAheadMax in 1 until 30_000L || (liveBuffered && ahead < 20_000L))
         ) {
             shortWindow = true
             refillHold = false
+            lastShortSpeedAt = now
+            // Point de départ du ralentissement continu : 0,90×.
+            if (exo.playbackParameters.speed > 0.90f) {
+                exo.playbackParameters = PlaybackParameters(0.90f, 1.0f)
+            }
         }
         if (refillHold) {
             val growing = exo.bufferedPosition > refillLastBuffered
@@ -4051,10 +4064,7 @@ class PlayerActivity : AppCompatActivity() {
                 // par paliers quand l'avance fond, et on la remonte quand elle
                 // se reconstitue, sans jamais repasser à 1,00× d'un coup.
                 val cur = exo.playbackParameters.speed
-                if (cur > 0.91f) {
-                    lastShortSpeedAt = now
-                    exo.playbackParameters = PlaybackParameters(0.90f, 1.0f)
-                } else if (now - lastShortSpeedAt >= 2_000L) {
+                if (now - lastShortSpeedAt >= 3_000L) {
                     val aheadSec = ahead / 1000L
                     val target = when {
                         aheadSec < 6 -> (cur - 0.04f).coerceAtLeast(0.72f)
@@ -4749,11 +4759,20 @@ class PlayerActivity : AppCompatActivity() {
         if (want < 2_000L) return
         if (!exo.isCurrentMediaItemSeekable) {
             // Pas de fenêtre : on ralentit pour accumuler une petite marge locale.
-            if (startRetardMs() > 0L) {
+            // Avec le tampon DVR local, le retard est déjà tenu par l'anneau et
+            // la vitesse adaptative s'en charge : pas de ralentissement temporaire
+            // qui écraserait ensuite la vitesse choisie par un retour à 1,00×.
+            if (startRetardMs() > 0L && dvrLocalUrl.isBlank()) {
                 val prev = exo.playbackParameters.speed
                 exo.playbackParameters = PlaybackParameters(0.90f)
                 handler.postDelayed(
-                    { exo.playbackParameters = PlaybackParameters(prev) },
+                    {
+                        if (!shortWindow && !refillHold &&
+                            exo.playbackParameters.speed == 0.90f
+                        ) {
+                            exo.playbackParameters = PlaybackParameters(prev)
+                        }
+                    },
                     startRetardMs()
                 )
             }

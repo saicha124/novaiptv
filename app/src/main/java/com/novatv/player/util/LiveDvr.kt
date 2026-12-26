@@ -114,6 +114,8 @@ object LiveDvr {
         @Volatile var upstreamUrl: String = config.upstreamUrl
     ) {
         val signal = Object()
+        /** Réparation des sauts d'horodatage PTS/DTS du direct (MPEG-TS). */
+        val tsFixer = TsStampFixer(config.id)
         val anchorOffsets = LongArray(ANCHOR_COUNT) { -1L }
         val anchorTimes = LongArray(ANCHOR_COUNT)
         @Volatile var anchorIndex = 0
@@ -735,7 +737,19 @@ object LiveDvr {
                                     "dvr: amont rétabli · session=${session.config.id}"
                                 )
                             }
-                            ringWrite(session, chunk, writeOff, writeLen)
+                            if (isTs(session)) {
+                                // Recale les PTS/DTS pour que le lecteur ne voie pas
+                                // les sauts d'horodatage du fournisseur.
+                                session.tsFixer.feed(chunk, writeOff, writeLen)
+                                if (session.tsFixer.outLen > 0) {
+                                    ringWrite(
+                                        session, session.tsFixer.buffer,
+                                        session.tsFixer.outStart, session.tsFixer.outLen
+                                    )
+                                }
+                            } else {
+                                ringWrite(session, chunk, writeOff, writeLen)
+                            }
                             session.lastWriteAt = now
                             gotBytes = true
                             everBytes = true
@@ -829,6 +843,8 @@ object LiveDvr {
             // Marque la coupure : le lecteur aligne une reprise propre et ne
             // voit pas un trou d'horodatage au milieu d'un paquet.
             session.discontinuityAt = session.writePos
+            // Le flux amont repart à un paquet neuf : jette le reliquat.
+            session.tsFixer.reset()
             TimingLog.log(
                 "dvr: reconnexion amont · essai $attempt dans ${waitMs / 1000}s" +
                     " · session=${session.config.id}"
