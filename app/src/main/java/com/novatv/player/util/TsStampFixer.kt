@@ -133,9 +133,6 @@ class TsStampFixer(private val sessionId: String) {
             pay = p + 5 + afl
         }
         if (pay + 19 > p + 188) return
-        if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 1 || b[pay + 2].toInt() != 1) {
-            // b[pay+2] must be 0x01 (start code)
-        }
         if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 0 || b[pay + 2].toInt() != 1) return
         val streamId = b[pay + 3].toInt() and 0xFF
         if (streamId == 0xBC || streamId == 0xBE || streamId == 0xBF ||
@@ -187,7 +184,7 @@ class TsStampFixer(private val sessionId: String) {
                         val avgDelta = normalDeltaSum / normalDeltaCount
                         // Si la cadence source est saine (~25 i/s), on la conserve
                         // pour préserver l'ordre de présentation (B-frames).
-                        if (avgDelta in 30_000L..50_000L) {
+                        if (avgDelta in 3_000L..5_000L) {
                             nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
                             drifty = false
                         } else {
