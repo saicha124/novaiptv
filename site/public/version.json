@@ -1,7 +1,7 @@
 {
-  "versionCode": 472,
-  "versionName": "2.13.374",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.374.apk",
-  "changelog": "2.13.374 : garde TsStampFixer liee a la duree d'image apprise (espacement minimal), abandon d'image sous depassement de budget de derive, journal des quasi-doublons, test JVM avec rafales synthetiques ; tests EveningShield mis a jour pour le plancher 0.90x.",
+  "versionCode": 473,
+  "versionName": "2.13.375",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.375.apk",
+  "changelog": "2.13.375 : correction du plantage au demarrage du lecteur (NullPointerException dans LiveDvr.status() quand aucune session DVR n'est encore active).",
   "minSdk": 21
 }
