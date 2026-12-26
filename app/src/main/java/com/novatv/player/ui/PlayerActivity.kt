@@ -1619,12 +1619,28 @@ class PlayerActivity : AppCompatActivity() {
                 // Pas de cmd exploitable : le refus vient du jeu d'en-têtes.
                 repo.nextMediaMode(host)
             }
+            val usable = if (fresh.isNotBlank() && isReservedUrl(fresh)) {
+                TimingLog.log("lecture: lien frais réservé ignoré · ${fresh.take(60)}")
+                ""
+            } else fresh
             TimingLog.log(
                 "lecture: lien frais " +
-                    (if (fresh.isNotBlank()) "obtenu" else "indisponible") +
+                    (if (usable.isNotBlank()) "obtenu" else "indisponible") +
                     " (essai $attempt) · «$streamLabel»"
             )
-            playUrl(fresh.ifBlank { currentUrl }, resume = directMode)
+            if (usable.isBlank() && attempt >= 2) {
+                // Deux liens frais invalides de suite : on arrête au lieu de
+                // rejouer une adresse morte en boucle.
+                binding.buffering.visibility = View.GONE
+                binding.errorText.text =
+                    "Flux indisponible\nLe portail n'a pas donné de lien valide.\nRessayez plus tard ou changez de source."
+                binding.errorText.visibility = View.VISIBLE
+                TimingLog.log(
+                    "lecture: lien frais indisponible · arrêt des essais ($attempt) · «$streamLabel»"
+                )
+                return@launch
+            }
+            playUrl(usable.ifBlank { currentUrl }, resume = directMode)
         }
         return true
     }
@@ -2762,6 +2778,9 @@ class PlayerActivity : AppCompatActivity() {
             val popcornRefresh: (() -> String?)? = if (offlineCacheOnly) null else {
                 { freshVodLinkBlocking(capturedCmd, capturedNumber, capturedId) }
             }
+            // Le buffer choisi dans les réglages plafonne aussi l'avance disque
+            // du cache Popcorn (0 = automatique, pas de plafond supplémentaire).
+            PopcornProxy.setDiskAheadCap(repo.store.bufferLevel)
             val popcorn = PopcornProxy.start(
                 this,
                 playbackUrl,
@@ -3329,8 +3348,10 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         TimingLog.log(
-            "tampon: +${elapsed / 1000}s avance=${aheadSec}s · max=${bufferTraceMax}s" +
-                " · coupures=${rebufferCount} · «$streamLabel»"
+            "tampon: +${elapsed / 1000}s avance=${aheadSec}s" +
+                (if (directMode && PopcornProxy.isRunning())
+                    " · disque=${PopcornProxy.cachedAheadSeconds()}s" else "") +
+                " · max=${bufferTraceMax}s · coupures=${rebufferCount} · «$streamLabel»"
         )
         // La réserve se remplit vite au début : échantillonnage serré, puis large.
         nextBufferSampleAt = now + if (elapsed < 30_000L) 2_000L else 10_000L
@@ -3379,6 +3400,8 @@ class PlayerActivity : AppCompatActivity() {
             " · départ=${plan.startSec}s · avance max=${plan.maxSec}s" +
             " · budget=${plan.budgetBytes / (1024 * 1024)} Mo" +
             " · fenêtre=${windowAheadMax / 1000}s" +
+            (if (directMode && PopcornProxy.isRunning())
+                " · disque=${PopcornProxy.cachedAheadSeconds()}s" else "") +
             " · vitesse=${formatSpeed(speed)}" +
             " · soirée=$evening · réseau=${networkLabel()}"
     }
@@ -3492,6 +3515,15 @@ class PlayerActivity : AppCompatActivity() {
      * du bouclier du soir. Rien ne s'affiche pendant la lecture normale.
      */
     private fun updatePopcorn(exo: ExoPlayer) {
+        // Badge soirée : mode, vitesse appliquée et retard accepté.
+        if (eveningShield.active) {
+            val spd = eveningShield.speed
+            val eco = if (spd < 0.999f) " · Éco ${formatSpeed(spd)}" else " · ${formatSpeed(spd)}"
+            binding.eveningBadge.text = "Soirée$eco · retard ${effectiveRetardSec()}s"
+            binding.eveningBadge.visibility = View.VISIBLE
+        } else {
+            binding.eveningBadge.visibility = View.GONE
+        }
         // Repli automatique : le proxy ne livre plus d'octets depuis quelques
         // secondes ou renvoie une erreur. Le film repart tout seul sur son
         // adresse d'origine, sans relancer la lecture à la main.
@@ -3709,19 +3741,18 @@ class PlayerActivity : AppCompatActivity() {
         // Un lien qui pointe encore sur une adresse réservée (127.0.0.1:1, localhost)
         // n'est pas un vrai flux : on le traite comme vide pour déclencher le
         // repli direct plutôt que de rejouer l'adresse morte.
-        if (fresh.isNotBlank()) {
-            val host = runCatching { java.net.URL(fresh).host }.getOrNull().orEmpty()
-                .lowercase(java.util.Locale.ROOT)
-            if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0") {
-                TimingLog.log("popcorn: lien réservé ignoré · $host")
-                fresh = ""
-            }
+        if (fresh.isNotBlank() && isReservedUrl(fresh)) {
+            TimingLog.log("popcorn: lien réservé ignoré · ${fresh.take(60)}")
+            fresh = ""
         }
         TimingLog.log(
             "popcorn: lien frais ${if (fresh.isBlank()) "vide" else "obtenu"} · ${fresh.take(60)}"
         )
         return fresh.ifBlank { null }
     }
+
+    /** Vrai si l'adresse pointe sur la machine elle-même (127.0.0.1, localhost…). */
+    private fun isReservedUrl(url: String): Boolean = PopcornProxy.isLoopbackUrl(url)
 
     /**
      * Le lien de stockage du cache Popcorn a expiré (401/403) : on vide le
@@ -3736,11 +3767,16 @@ class PlayerActivity : AppCompatActivity() {
                 if (repo.store.sourceMode == Store.MODE_STALKER) {
                     runCatching { repo.renewStalkerSession() }
                 }
-                val fresh = when {
+                var fresh = when {
                     episodeNumber > 0 -> repo.resolveEpisode(episodeCmd, episodeNumber)
                     episodeCmd.isNotBlank() -> repo.resolveVod(episodeCmd)
                     vodId.isNotBlank() -> repo.resolveVodById(vodId)
                     else -> ""
+                }
+                // Portail qui renvoie 127.0.0.1 / localhost : ce n'est pas un flux.
+                if (fresh.isNotBlank() && isReservedUrl(fresh)) {
+                    TimingLog.log("popcorn: lien frais réservé ignoré · ${fresh.take(60)}")
+                    fresh = ""
                 }
                 if (fresh.isBlank()) {
                     // Pas de lien frais : on ne rejoue pas l'URL expirée.
@@ -4823,8 +4859,9 @@ class PlayerActivity : AppCompatActivity() {
     private var liveFallbackTriedIds = HashSet<String>()
 
     /**
-     * Lance (ou annule) un pré-téléchargement « Préparer pour ce soir » de 300 Mo
-     * dans le cache Popcorn (USB si branché, sinon eMMC).
+     * Lance (ou annule) un pré-téléchargement « Préparer pour ce soir » du film
+     * entier quand la place le permet, dans le cache Popcorn (USB si branché,
+     * sinon eMMC).
      */
     private fun startEveningPrepFromPlayer() {
         if (eveningPrepRunning) {
@@ -4837,14 +4874,14 @@ class PlayerActivity : AppCompatActivity() {
         val key = if (vodId.isNotBlank()) "vod:$vodId" else url
         if (url.isBlank() || key.isBlank()) return
         eveningPrepRunning = true
-        Toast.makeText(this, "Préparation soirée lancée (300 Mo)…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Préparation soirée lancée (tout le film si la place le permet)…", Toast.LENGTH_SHORT).show()
         val durationNow = (player?.duration ?: 0L).coerceAtLeast(0L) / 1000.0
         lifecycleScope.launch(Dispatchers.IO) {
             val saved = PopcornProxy.prepareForEvening(
                 context = this@PlayerActivity,
                 url = url,
                 cacheKey = key,
-                targetBytes = 300L * 1024L * 1024L,
+                targetBytes = Long.MAX_VALUE,
                 title = streamLabel,
                 vodId = vodId,
                 cmd = episodeCmd,

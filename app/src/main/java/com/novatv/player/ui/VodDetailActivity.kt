@@ -473,7 +473,7 @@ class VodDetailActivity : AppCompatActivity() {
         details?.url?.takeIf { it.isNotBlank() }?.let { PreconnectHelper.warmUrl(it) }
         val queueSize = repo.store.eveningPrepQueue().size
         val options = mutableListOf(
-            "Préparer maintenant (300 Mo)",
+            "Préparer maintenant (tout le film si la place le permet)",
             "Planifier cette nuit (03h–11h · Wi-Fi)"
         )
         if (queueSize > 0) {
@@ -497,7 +497,7 @@ class VodDetailActivity : AppCompatActivity() {
                                 cmd = (target?.cmd ?: current.cmd).orEmpty(),
                                 episodeNumber = target?.number ?: 0,
                                 directUrl = if (target == null) details?.url.orEmpty() else "",
-                                targetBytes = 350L * 1024L * 1024L
+                                targetBytes = Long.MAX_VALUE
                             )
                         )
                         EveningPrepScheduler.schedule(this@VodDetailActivity)
@@ -524,7 +524,7 @@ class VodDetailActivity : AppCompatActivity() {
         keyId: String
     ) {
         preparingEvening = true
-        binding.btnPrepareEvening.text = "Arrêter (0/300 Mo)"
+        binding.btnPrepareEvening.text = "Arrêter (0 Mo)"
         lifecycleScope.launch {
             val url = if (target != null) {
                 repo.episodeUrl(target)
@@ -548,7 +548,7 @@ class VodDetailActivity : AppCompatActivity() {
                     context = this@VodDetailActivity,
                     url = url,
                     cacheKey = "vod:$keyId",
-                    targetBytes = 300L * 1024L * 1024L,
+                    targetBytes = Long.MAX_VALUE,
                     title = prepTitle,
                     vodId = keyId,
                     cmd = (target?.cmd ?: current.cmd).orEmpty(),

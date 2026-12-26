@@ -17,7 +17,8 @@ data class EveningPrepItem(
     val cmd: String = "",
     val episodeNumber: Int = 0,
     val directUrl: String = "",
-    val targetBytes: Long = 350L * 1024L * 1024L
+    /** Long.MAX_VALUE = tout le film dans la limite du quota du support. */
+    val targetBytes: Long = Long.MAX_VALUE
 )
 
 /**

@@ -142,7 +142,14 @@ object PopcornProxy {
     @Volatile private var downloadFailures = 0
     /** Vrai si le téléchargement est en pause volontaire car le cache disque est plein. */
     @Volatile var bufferFullPaused: Boolean = false
+    /** Plafond de l'avance disque en secondes (buffer choisi) ; 0 = quota du cache. */
+    @Volatile var diskAheadCapSec: Int = 0
         private set
+
+    /** Règle le plafond d'avance disque depuis le lecteur (0 = quota du cache). */
+    fun setDiskAheadCap(seconds: Int) {
+        diskAheadCapSec = seconds.coerceAtLeast(0)
+    }
     /** Vrai si le serveur ignore les plages : on arrête le téléchargement pour ne pas écraser le cache. */
     @Volatile private var rangeIgnored = false
     @Volatile var lastHttpStatus = 0
@@ -193,6 +200,27 @@ object PopcornProxy {
             return if (bytes > 0L) (bytes * 8.0 / 3_500_000.0).toInt().coerceAtLeast(0) else 0
         }
         return (cachedAheadBytes() * 8.0 / bitrate).toInt().coerceAtLeast(0)
+    }
+
+    /** Vrai si l'adresse pointe sur la machine elle-même (pas un vrai flux). */
+    fun isLoopbackUrl(url: String): Boolean {
+        val host = runCatching { java.net.URL(url).host }.getOrNull().orEmpty()
+            .lowercase(java.util.Locale.ROOT)
+        return host == "127.0.0.1" || host == "localhost" || host == "::1" ||
+            host == "0.0.0.0" || host.endsWith(".localhost")
+    }
+
+    /**
+     * Avance disque maximale devant la lecture : le buffer choisi dans les
+     * réglages (secondes converties avec le débit du film) s'il est réglé,
+     * sinon le quota du cache.
+     */
+    private fun aheadLimitBytes(cache: VodBlockCache): Long {
+        val capSec = diskAheadCapSec
+        if (capSec <= 0) return cache.maxCacheBytes
+        val bitrate = buffer.effectiveVideoBitrateBps.takeIf { it > 0.0 } ?: 3_500_000.0
+        val capBytes = (capSec * bitrate / 8.0).toLong().coerceAtLeast(8L * 1024L * 1024L)
+        return minOf(cache.maxCacheBytes, capBytes)
     }
 
     /**
@@ -725,16 +753,31 @@ object PopcornProxy {
         downOffset = offset
         var currentUrl = url
         var linkRefreshTries = 0
+        var failedRefreshes = 0
         while (!stopped && downloadGen.get() == myGen) {
             if (needsFreshLink) {
                 needsFreshLink = false
                 val provider = refreshProvider
                 val fresh = runCatching { provider?.invoke() }.getOrNull()
-                if (!fresh.isNullOrBlank()) {
+                if (!fresh.isNullOrBlank() && !isLoopbackUrl(fresh)) {
                     currentUrl = fresh
+                    failedRefreshes = 0
                     TimingLog.log("popcorn: lien renouvelé · «$sessionTitle»")
                 } else {
-                    TimingLog.log("popcorn: lien non renouvelé · «$sessionTitle»")
+                    // Portail sans lien valide (vide ou 127.0.0.1) : deux essais
+                    // suffisent, puis on s'arrête pour laisser le repli ou le
+                    // message clair au lecteur au lieu de boucler.
+                    failedRefreshes++
+                    TimingLog.log(
+                        "popcorn: lien non renouvelé ($failedRefreshes/2) · «$sessionTitle»"
+                    )
+                    if (failedRefreshes >= 2) {
+                        lastUpstreamError = "lien frais indisponible"
+                        authFailed = true
+                        downloadFailures = maxOf(downloadFailures, FALLBACK_FAILURES)
+                        finished = true
+                        return
+                    }
                 }
             }
             if (rangeIgnored) {
@@ -743,7 +786,7 @@ object PopcornProxy {
                 return
             }
             val blockCache = cache ?: return
-            val maxAhead = blockCache.maxCacheBytes
+            val maxAhead = aheadLimitBytes(blockCache)
             val anchor = maxOf(viewerOffset, 0L)
             if (offset - anchor >= maxAhead) {
                 bufferFullPaused = true
@@ -1125,7 +1168,7 @@ object PopcornProxy {
         if (cachedAheadSeconds() >= 150) return
         if (boostJob?.isActive == true) return
         val blockCache = cache ?: return
-        val maxAhead = minOf(140L * 1024L * 1024L, blockCache.maxCacheBytes / 2)
+        val maxAhead = minOf(140L * 1024L * 1024L, aheadLimitBytes(blockCache) / 2)
         val current = scope ?: return
         val workerCount = maxBoostWorkers.coerceIn(1, 3)
         val leadAhead = if (cachedAheadSeconds() < 30) 1L else 2L
@@ -1401,9 +1444,11 @@ object PopcornProxy {
     }
 
     /**
-     * « Préparer pour ce soir » : pré-télécharge 250–500 Mo (plafonné au quota
-     * disque du support — clé USB jusqu'à 1,2 Go ou eMMC Mi Box S 350 Mo) en
-     * micro-bursts Range afin de lire sans aucune coupure entre 18h et 00h.
+     * « Préparer pour ce soir » : pré-télécharge le film en entier quand la
+     * place disque le permet (plafonné au quota du support : clé USB jusqu'à
+     * 1,2 Go, eMMC Mi Box S jusqu'à 800 Mo) en micro-bursts Range afin de lire
+     * sans aucune coupure entre 18h et 00h. Avec [targetBytes] = Long.MAX_VALUE,
+     * l'objectif devient la taille réelle du film dès que le serveur l'annonce.
      * Écrit meta.json (taille, type, extension, titre, VOD, cmd, affiche).
      */
     fun prepareForEvening(
@@ -1422,7 +1467,7 @@ object PopcornProxy {
         val app = context.applicationContext as? App ?: return 0L
         eveningPrepCancel = false
         val prepCache = VodBlockCache.forUrl(context, cacheKey, 0L)
-        val goal = targetBytes.coerceIn(64L * 1024L * 1024L, prepCache.maxCacheBytes)
+        var goal = targetBytes.coerceIn(64L * 1024L * 1024L, prepCache.maxCacheBytes)
         val already = prepCache.getAvailableBytesFrom(0L)
         val nowAtStart = System.currentTimeMillis()
         val keepTitle = title.ifBlank { prepCache.meta.title }
@@ -1496,6 +1541,8 @@ object PopcornProxy {
                     if (crTotal > 0L) {
                         total = crTotal
                         prepCache.totalBytes = crTotal
+                        // Film entier quand la place le permet (sinon le quota).
+                        goal = minOf(crTotal, prepCache.maxCacheBytes)
                     }
                     if (resp.code == 200 && offset > 0L) {
                         // Serveur sans support Range : inutile d'écraser le début.

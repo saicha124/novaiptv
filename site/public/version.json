@@ -1,7 +1,7 @@
 {
-  "versionCode": 452,
-  "versionName": "2.13.354",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.354.apk",
-  "changelog": "2.13.354 : sortie rapide si aucune avance n arrive en 6 s pendant l attente de depart d un film.",
+  "versionCode": 453,
+  "versionName": "2.13.355",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.355.apk",
+  "changelog": "2.13.355 : fin des boucles de liens invalides, Prêt ce soir jusqu'au film entier, buffer qui plafonne l'avance disque, badge Soirée.",
   "minSdk": 21
 }

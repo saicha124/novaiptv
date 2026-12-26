@@ -78,7 +78,7 @@ class VodBlockCache(
             return !base.startsWith(context.applicationContext.cacheDir.absolutePath)
         }
 
-        /** Quota dynamique : adapté à la Mi Box S (350 Mo en eMMC interne, jusqu'à 1,2 Go sur clé USB). */
+        /** Quota dynamique : adapté à la Mi Box S (jusqu'à 800 Mo en eMMC interne, 1,2 Go sur clé USB). */
         fun quota(context: Context, targetDir: File = context.cacheDir): Long {
             val path = if (targetDir.exists()) targetDir.absolutePath else context.cacheDir.absolutePath
             val free = runCatching { StatFs(path).availableBytes }
@@ -88,7 +88,7 @@ class VodBlockCache(
             val lowRam = am?.isLowRamDevice == true || (Runtime.getRuntime().maxMemory() / (1024L * 1024L)) in 1..256
             val maxAllowed = when {
                 isUsb -> 1200L * 1024L * 1024L
-                lowRam -> 350L * 1024L * 1024L
+                lowRam -> 800L * 1024L * 1024L
                 else -> MAX_LEAD_BYTES
             }
             if (free <= 0L) return MIN_CACHE_BYTES

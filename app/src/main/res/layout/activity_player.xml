@@ -101,6 +101,24 @@
         android:textSize="15sp"
         android:visibility="gone" />
 
+    <!-- Badge soirée : mode, vitesse appliquée et retard accepté. -->
+    <TextView
+        android:id="@+id/eveningBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginTop="10dp"
+        android:layout_marginLeft="14dp"
+        android:alpha="0.85"
+        android:background="@drawable/bg_zap"
+        android:paddingLeft="10dp"
+        android:paddingTop="4dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="4dp"
+        android:textColor="@color/textDim"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
     <!-- Indicateur réseau discret : prévient d'une connexion faible avant la coupure. -->
     <TextView
         android:id="@+id/netBadge"
