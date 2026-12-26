@@ -23,6 +23,11 @@ class TsStampFixer(private val sessionId: String) {
     var outLen = 0
         private set
 
+    /** Dernier PTS de sortie émis (pour tests et diagnostics). */
+    val lastOutputPts: Long get() = lastOutPtsEmitted
+    /** Nombre d'images abandonnées pour respecter le budget de dérive. */
+    val droppedCount: Long get() = droppedFrames
+
     val buffer: ByteArray
         get() = work
 
@@ -32,6 +37,11 @@ class TsStampFixer(private val sessionId: String) {
     private var lastRefRaw = -1L
     private var outPts = -1L
     private var lastOutPtsEmitted = -1L
+    private var nearDupLogAt = 0L
+    private var dropLogAt = 0L
+    private var droppedFrames = 0L
+    private var dropCurrent = false
+    private var nullCc = 0
     private var dupCount = 0
     private var dupLogAt = 0L
     private var shift = 0L
@@ -82,6 +92,11 @@ class TsStampFixer(private val sessionId: String) {
         dupLogAt = 0L
         anchorOutPts = 0L
         hasAnchor = false
+        nearDupLogAt = 0L
+        dropLogAt = 0L
+        droppedFrames = 0L
+        dropCurrent = false
+        nullCc = 0
     }
 
     fun feed(buf: ByteArray, off: Int, len: Int) {
@@ -132,6 +147,11 @@ class TsStampFixer(private val sessionId: String) {
     private fun processPacket(b: ByteArray, p: Int) {
         val pusi = (b[p + 1].toInt() and 0x40) != 0
         val afc = (b[p + 3].toInt() shr 4) and 0x03
+        val pidEarly = ((b[p + 1].toInt() and 0x1F) shl 8) or (b[p + 2].toInt() and 0xFF)
+        if (!pusi && pidEarly == refPid && dropCurrent) {
+            nullPacket(b, p)
+            return
+        }
         if (!pusi || (afc and 1) == 0) return
         val pid = ((b[p + 1].toInt() and 0x1F) shl 8) or (b[p + 2].toInt() and 0xFF)
         var pay = p + 4
@@ -156,6 +176,7 @@ class TsStampFixer(private val sessionId: String) {
         if (refPid < 0 && packets > 4_000L && fallbackPid >= 0) refPid = fallbackPid
 
         if (pid == refPid) {
+            dropCurrent = false
             val now = System.currentTimeMillis()
             if (streamStartMs == 0L) streamStartMs = now
             totalFrames++
@@ -179,8 +200,6 @@ class TsStampFixer(private val sessionId: String) {
                     normalDeltaCount++
                     if (normalDeltaCount >= LEARN_AFTER) {
                         val avgDelta = normalDeltaSum / normalDeltaCount
-                        // Si la cadence source est saine (~25 i/s), on la conserve
-                        // pour préserver l'ordre de présentation (B-frames).
                         if (avgDelta in 3_000L..5_000L) {
                             nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
                             drifty = false
@@ -195,46 +214,59 @@ class TsStampFixer(private val sessionId: String) {
                 }
             }
 
-            // Avance de la sortie. En mode dérive, on cadence sur le temps
-            // réel (delta depuis la dernière image), pas sur le nombre d'images
-            // reçues : sinon un flux qui arrive 1,7× plus vite jouerait 1,7×
-            // trop vite et viderait le tampon. En mode sain, on garde la
-            // cadence source pour préserver l'ordre des B-frames.
+            val minSpacing = nominalStep.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+
             if (outPts < 0L) outPts = pts
 
+            var budgetTicks = 0L
+            var usedTicks = 0L
+            var anchoredThisFrame = false
             val step = if (drifty) {
                 if (!hasAnchor) {
                     anchorWallMs = now
                     anchorOutPts = outPts
                     hasAnchor = true
+                    anchoredThisFrame = true
                     0L
                 } else {
                     val elapsedMs = (now - anchorWallMs).coerceAtLeast(0L)
-                    val budgetTicks = elapsedMs * TICK / 1000L
-                    val usedTicks = norm(outPts - anchorOutPts)
-                    // Marge de 2 s pour absorber les rafales sans rattrapage
-                    // brutal : la sortie avance d'un pas tant qu'elle ne prend
-                    // pas plus de 2 s d'avance sur le temps réel.
+                    budgetTicks = elapsedMs * TICK / 1000L
+                    usedTicks = norm(outPts - anchorOutPts)
                     val remaining = budgetTicks - usedTicks + 2 * TICK
-                    if (remaining >= STEP) STEP else 0L
+                    if (remaining >= minSpacing) minSpacing else 0L
                 }
             } else {
                 hasAnchor = false
-                nominalStep
+                minSpacing
             }
             lastWallMs = now
 
-            // Garantit des PTS de sortie strictement croissants et espacés :
-            // jamais dupliqués, même en mode dérive ou en rafale. Un pas
-            // minimal (MIN_FRAME_TICKS) est forcé si le candidat ne prend pas
-            // au moins cet écart par rapport au dernier PTS émis.
+            // Pas d'avance possible sans dépasser le budget de dérive : on
+            // abandonne l'image (paquets nuls) plutôt que de créer un doublon
+            // ou de forcer un pas qui passerait outre le budget.
+            if (step <= 0L && drifty && hasAnchor && !anchoredThisFrame) {
+                dropCurrent = true
+                droppedFrames++
+                val t = now
+                if (dropLogAt == 0L || t - dropLogAt >= 2_000L) {
+                    TimingLog.log(
+                        "ts: image abandonnée (budget dérive) · count=$droppedFrames" +
+                            " · pid=$pid · session=$sessionId"
+                    )
+                    dropLogAt = t
+                }
+                nullPacket(b, p)
+                lastRefRaw = pts
+                return
+            }
+
             var newOutPts = if (step > 0L) norm(outPts + step) else outPts
             if (lastOutPtsEmitted >= 0L) {
                 val delta = wrapDelta(newOutPts, lastOutPtsEmitted)
-                if (delta < MIN_FRAME_TICKS) {
+                if (delta < minSpacing) {
+                    val t = now
                     if (delta <= 0L) {
                         dupCount++
-                        val t = now
                         if (dupLogAt == 0L || t - dupLogAt >= 2_000L) {
                             TimingLog.log(
                                 "ts: PTS de sortie dupliqué · count=$dupCount" +
@@ -243,8 +275,35 @@ class TsStampFixer(private val sessionId: String) {
                             dupLogAt = t
                             dupCount = 0
                         }
+                    } else {
+                        if (nearDupLogAt == 0L || t - nearDupLogAt >= 2_000L) {
+                            TimingLog.log(
+                                "ts: quasi-doublon PTS · delta=${delta}ticks" +
+                                    " · pid=$pid · session=$sessionId"
+                            )
+                            nearDupLogAt = t
+                        }
                     }
-                    newOutPts = norm(lastOutPtsEmitted + MIN_FRAME_TICKS)
+                    val candidate = norm(lastOutPtsEmitted + minSpacing)
+                                            val candidateLead = if (drifty && hasAnchor && !anchoredThisFrame) wrapDelta(candidate, anchorOutPts) else 0L
+                    val budgetOk = !drifty || !hasAnchor || anchoredThisFrame || candidateLead <= budgetTicks + 2 * TICK
+                    if (budgetOk) {
+                        newOutPts = candidate
+                    } else {
+                        dropCurrent = true
+                        droppedFrames++
+                        val t2 = now
+                        if (dropLogAt == 0L || t2 - dropLogAt >= 2_000L) {
+                            TimingLog.log(
+                                "ts: image abandonnée (budget dérive) · count=$droppedFrames" +
+                                    " · pid=$pid · session=$sessionId"
+                            )
+                            dropLogAt = t2
+                        }
+                        nullPacket(b, p)
+                        lastRefRaw = pts
+                        return
+                    }
                 }
             }
             outPts = newOutPts
@@ -258,6 +317,16 @@ class TsStampFixer(private val sessionId: String) {
             val dts = readStamp(b, pay + 14)
             writeStamp(b, pay + 14, norm(dts + shift))
         }
+    }
+
+    /** Remplace un paquet par un paquet nul (PID 0x1FFF) pour abandonner une image. */
+    private fun nullPacket(b: ByteArray, p: Int) {
+        b[p] = 0x47.toByte()
+        b[p + 1] = 0x1F.toByte()
+        b[p + 2] = 0xFF.toByte()
+        b[p + 3] = (0x10 or (nullCc and 0x0F)).toByte()
+        nullCc = (nullCc + 1) and 0x0F
+        for (i in p + 4 until p + 188) b[i] = 0xFF.toByte()
     }
 
     private fun readStamp(b: ByteArray, at: Int): Long {
