@@ -31,6 +31,9 @@ class TsStampFixer(private val sessionId: String) {
     private var fallbackPid = -1
     private var lastRefRaw = -1L
     private var outPts = -1L
+    private var lastOutPtsEmitted = -1L
+    private var dupCount = 0
+    private var dupLogAt = 0L
     private var shift = 0L
     private var packets = 0L
     private var lastLogAt = 0L
@@ -75,6 +78,8 @@ class TsStampFixer(private val sessionId: String) {
         lastLogAt = 0L
         lastWallMs = 0L
         anchorWallMs = 0L
+        dupCount = 0
+        dupLogAt = 0L
         anchorOutPts = 0L
         hasAnchor = false
     }
@@ -219,7 +224,31 @@ class TsStampFixer(private val sessionId: String) {
             }
             lastWallMs = now
 
-            if (step > 0L) outPts = norm(outPts + step)
+            // Garantit des PTS de sortie strictement croissants et espacés :
+            // jamais dupliqués, même en mode dérive ou en rafale. Un pas
+            // minimal (MIN_FRAME_TICKS) est forcé si le candidat ne prend pas
+            // au moins cet écart par rapport au dernier PTS émis.
+            var newOutPts = if (step > 0L) norm(outPts + step) else outPts
+            if (lastOutPtsEmitted >= 0L) {
+                val delta = wrapDelta(newOutPts, lastOutPtsEmitted)
+                if (delta < MIN_FRAME_TICKS) {
+                    if (delta <= 0L) {
+                        dupCount++
+                        val t = now
+                        if (dupLogAt == 0L || t - dupLogAt >= 2_000L) {
+                            TimingLog.log(
+                                "ts: PTS de sortie dupliqué · count=$dupCount" +
+                                    " · pid=$pid · session=$sessionId"
+                            )
+                            dupLogAt = t
+                            dupCount = 0
+                        }
+                    }
+                    newOutPts = norm(lastOutPtsEmitted + MIN_FRAME_TICKS)
+                }
+            }
+            outPts = newOutPts
+            lastOutPtsEmitted = outPts
             shift = norm(outPts - pts)
             lastRefRaw = pts
         }

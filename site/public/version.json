@@ -1,7 +1,7 @@
 {
-  "versionCode": 470,
-  "versionName": "2.13.372",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.372.apk",
-  "changelog": "2.13.372 : MediaCodec joining time 10s pour éviter les images perdues au démarrage, diagnostics décodeur.",
+  "versionCode": 471,
+  "versionName": "2.13.373",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.373.apk",
+  "changelog": "2.13.373 : PTS de sortie strictement croissants et espacés dans TsStampFixer (jamais dupliqués), même en mode dérive et en rafale ; journal des collisions de PTS.",
   "minSdk": 21
 }
