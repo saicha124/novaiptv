@@ -37,7 +37,12 @@ class AudioRenderersFactory(
                 if (device.supportsEncoding(encoding)) encodings.add(encoding)
             }
         }
-        val capabilities = AudioCapabilities(encodings.toIntArray(), device.maxChannelCount)
+        // Downmix stéréo quand le passthrough est désactivé ou que la sortie
+        // ne supporte pas plus de canaux : évite les coupures audio sur une TV
+        // stéréo recevant un flux multicanal.
+        val maxChannels = if (passthrough) device.maxChannelCount
+        else minOf(device.maxChannelCount, 2).coerceAtLeast(1)
+        val capabilities = AudioCapabilities(encodings.toIntArray(), maxChannels)
         return DefaultAudioSink.Builder(context)
             .setAudioCapabilities(capabilities)
             .setEnableFloatOutput(enableFloatOutput)

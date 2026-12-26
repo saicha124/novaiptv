@@ -1,7 +1,7 @@
 {
-  "versionCode": 465,
-  "versionName": "2.13.367",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.367.apk",
-  "changelog": "2.13.367 : cadence derive bornee par le temps reel (anti-rafale), refillHold reste ralenti si l amont bloque.",
+  "versionCode": 466,
+  "versionName": "2.13.368",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.368.apk",
+  "changelog": "2.13.368 : lecture a 1.00x sans ralentissement artificiel, cadence TS lisse sans rafale, DVR toujours actif sur le direct, downmix stereo audio, diagnostics MediaCodec.",
   "minSdk": 21
 }

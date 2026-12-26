@@ -2711,11 +2711,12 @@ class PlayerActivity : AppCompatActivity() {
         }
         val chosenRetard = effectiveRetardSec()
         val liveDvr = !directMode && downloaded == null && !LiveDvr.isHls(url) &&
-            (chosenRetard > 0 || eveningActive) && url !in dvrFailedUrls
+            url !in dvrFailedUrls
         val filmDvr = directMode && downloaded == null && !LiveDvr.isHls(url) &&
             !repo.store.vodCache && chosenRetard > 0 && url !in dvrFailedUrls
-        val dvrDelay = if (liveDvr && eveningActive && !repo.store.startRetardExplicit)
-            maxOf(chosenRetard, 20) else chosenRetard
+        val dvrDelay = if (liveDvr) maxOf(chosenRetard, 10)
+        else if (filmDvr && eveningActive && !repo.store.startRetardExplicit) maxOf(chosenRetard, 20)
+        else chosenRetard
         updateRetardLabel()
         if ((filmDvr || liveDvr) && dvrDelay > 0) {
             // Direct : le serveur coupe le flux après ~1 min et refuse l'ancien
@@ -3384,12 +3385,23 @@ class PlayerActivity : AppCompatActivity() {
     private fun logStreamHealth() {
         val exo = player ?: return
         val buffered = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        val vf = exo.videoFormat
+        val af = exo.audioFormat
+        val vdc = exo.videoDecoderCounters
+        val adc = exo.audioDecoderCounters
         TimingLog.log(
             "lecture: «$streamLabel» état=${playerStateName(exo.playbackState)}" +
                 " · pos=${exo.currentPosition / 1000}s" +
                 " · avance=${buffered / 1000}s" +
                 " · débit=${if (estimatedBitsPerSec > 0L) formatBitrate(estimatedBitsPerSec) else "?"}" +
                 " · ${streamConfigLabel()}"
+        )
+        TimingLog.log(
+            "dec: vidéo=${vf?.sampleMimeType ?: "?"} ${vf?.width ?: 0}x${vf?.height ?: 0}" +
+                " @${vf?.frameRate ?: 0f} · décodé=${vdc?.renderedOutputBufferCount ?: 0}" +
+                " · perdu=${vdc?.droppedBufferCount ?: 0}" +
+                " · audio=${af?.sampleMimeType ?: "?"} ${af?.channelCount ?: 0}ch" +
+                " · underrun=${adc?.skippedOutputBufferCount ?: 0}"
         )
     }
 
@@ -3570,22 +3582,15 @@ class PlayerActivity : AppCompatActivity() {
                         .let { if (it > 0.0) it else estimatedBitsPerSec.toDouble() }
                     val videoMbps = if (videoBps > 0.0) videoBps / 1_000_000.0 else 3.5
                     val deficit = dvr.rateMbps > 0.0 && dvr.rateMbps < videoMbps * 0.95
-                    val next = eveningShield.onTick(
+                    // Pas de ralentissement artificiel sur le direct : la vitesse
+                    // reste à 1,00×, le tampon DVR absorbe les variations.
+                    eveningShield.onTick(
                         totalAhead,
                         deficit,
                         dvr.stalled,
                         rebufferCount,
                         smoothMode = repo.store.smoothPidSpeed
                     )
-                    if (next != null) {
-                        refillSpeed = next
-                        exo.playbackParameters = PlaybackParameters(next)
-                        TimingLog.log(
-                            "lecture: bouclier soirée DIRECT à ${formatSpeed(next)}" +
-                                " · avance=${totalAhead.toInt()}s · débit=${"%.1f".format(dvr.rateMbps)} Mbit/s" +
-                                " · «$streamLabel»"
-                        )
-                    }
                 }
             }
             return
@@ -3990,6 +3995,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun bufferSafety(exo: ExoPlayer) {
         if (directMode && catchupProgram != null) return
         if (exo.playbackState != Player.STATE_READY) return
+        // Live (chaînes IPTV) : aucune modification de vitesse. La lecture
+        // reste à 1,00× ; le tampon et le DVR absorbent les variations.
+        if (!directMode) return
         val now = System.currentTimeMillis()
         val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
         val reserveMs = reservePlan().appliedSec.coerceAtLeast(1) * 1000L
@@ -4763,24 +4771,9 @@ class PlayerActivity : AppCompatActivity() {
             // Avec le tampon DVR local, le retard est déjà tenu par l'anneau et
             // la vitesse adaptative s'en charge : pas de ralentissement temporaire
             // qui écraserait ensuite la vitesse choisie par un retour à 1,00×.
-            if (startRetardMs() > 0L && dvrLocalUrl.isBlank()) {
-                val prev = exo.playbackParameters.speed
-                exo.playbackParameters = PlaybackParameters(0.90f)
-                handler.postDelayed(
-                    {
-                        if (!shortWindow && !refillHold &&
-                            exo.playbackParameters.speed == 0.90f
-                        ) {
-                            exo.playbackParameters = PlaybackParameters(prev)
-                        }
-                    },
-                    startRetardMs()
-                )
-            }
-            TimingLog.log(
+                        TimingLog.log(
                 "lecture: direct non déplaçable · retard de ${want / 1000}s non appliqué" +
-                    " · ralentissement temporaire" +
-                    " · «$streamLabel»"
+                " · vitesse maintenue à 1,00× · «$streamLabel»"
             )
             return
         }

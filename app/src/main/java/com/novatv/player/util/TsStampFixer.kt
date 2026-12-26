@@ -207,14 +207,11 @@ class TsStampFixer(private val sessionId: String) {
                     val elapsedMs = (now - anchorWallMs).coerceAtLeast(0L)
                     val budgetTicks = elapsedMs * TICK / 1000L
                     val usedTicks = norm(outPts - anchorOutPts)
-                    val remaining = (budgetTicks - usedTicks).coerceAtLeast(0L)
-                    val desired = if (lastWallMs <= 0L) {
-                        STEP
-                    } else {
-                        val deltaMs = (now - lastWallMs).coerceIn(1L, 200L)
-                        deltaMs * TICK / 1000L
-                    }
-                    desired.coerceIn(0L, MAX_FRAME_TICKS).coerceAtMost(remaining)
+                    // Marge de 2 s pour absorber les rafales sans rattrapage
+                    // brutal : la sortie avance d'un pas tant qu'elle ne prend
+                    // pas plus de 2 s d'avance sur le temps réel.
+                    val remaining = budgetTicks - usedTicks + 2 * TICK
+                    if (remaining >= STEP) STEP else 0L
                 }
             } else {
                 hasAnchor = false
