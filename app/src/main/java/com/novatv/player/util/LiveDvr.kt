@@ -609,6 +609,7 @@ object LiveDvr {
         var fatal = false
         var spaceRetries = 0
         var needsFreshUrl = false
+        var lastCutWasEof = false
         var authFails = 0
 
         while (session.active && session.writerGeneration == myGen) {
@@ -769,6 +770,7 @@ object LiveDvr {
                 if (session.active) {
                     val msg = e.message ?: e.javaClass.simpleName
                     session.downloadError = msg
+                    if (msg == "flux terminé") lastCutWasEof = true
                     // Disque plein : on libère d'abord les caches jetables
                     // puis on retente. On n'abandonne en lecture directe
                     // qu'après plusieurs échecs consécutifs.
@@ -814,7 +816,11 @@ object LiveDvr {
             // Le serveur coupe le flux au bout d'environ une minute et refuse
             // l'ancien lien (401) : on redemande un lien frais avant de se
             // reconnecter, sans arrêter la session ni vider l'anneau.
-            if (session.config.refreshUrl != null) needsFreshUrl = true
+            // Fin de flux normale (le fournisseur ferme la connexion) : le lien
+            // reste valide. On reconnecte tout de suite et on ne renouvelle le
+            // lien qu'en cas de refus (401/403), pour raccourcir le trou.
+            if (session.config.refreshUrl != null && !lastCutWasEof) needsFreshUrl = true
+            lastCutWasEof = false
             attempt++
             session.reconnects++
             totalReconnects++

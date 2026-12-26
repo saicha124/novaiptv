@@ -271,6 +271,8 @@ class PlayerActivity : AppCompatActivity() {
     private var guardDisabled = false
     private var shortWindow = false
     private var shortWindowLogged = false
+    /** Dernier ajustement de vitesse en fenêtre courte (anti-oscillation). */
+    private var lastShortSpeedAt = 0L
 
     /** Journal de lecture : titre en cours, début et dernière mesure périodique. */
     private var streamLabel = ""
@@ -4036,9 +4038,31 @@ class PlayerActivity : AppCompatActivity() {
             // (et au direct lorsqu'il est amorti par LiveDvr, où un retard est accepté).
             val safeSlow = directMode || dvrLocalUrl.isNotBlank()
             if (safeSlow && !repo.store.ecoMode) {
+                // Vitesse adaptative : sur un direct, la source fournit parfois
+                // un peu moins que le temps réel. Un 0,90× fixe ne suffit pas :
+                // l'avance tombe à 0 et l'image se fige. On baisse la vitesse
+                // par paliers quand l'avance fond, et on la remonte quand elle
+                // se reconstitue, sans jamais repasser à 1,00× d'un coup.
                 val cur = exo.playbackParameters.speed
                 if (cur > 0.91f) {
+                    lastShortSpeedAt = now
                     exo.playbackParameters = PlaybackParameters(0.90f, 1.0f)
+                } else if (now - lastShortSpeedAt >= 2_000L) {
+                    val aheadSec = ahead / 1000L
+                    val target = when {
+                        aheadSec < 6 -> (cur - 0.04f).coerceAtLeast(0.72f)
+                        aheadSec < 12 -> (cur - 0.02f).coerceAtLeast(0.76f)
+                        aheadSec > 20 -> (cur + 0.02f).coerceAtMost(0.95f)
+                        else -> cur
+                    }
+                    if (target != cur) {
+                        lastShortSpeedAt = now
+                        exo.playbackParameters = PlaybackParameters(target, 1.0f)
+                        TimingLog.log(
+                            "lecture: vitesse ajustée à ${formatSpeed(target)}" +
+                                " · avance=${aheadSec}s · «$streamLabel»"
+                        )
+                    }
                 }
             }
             return
