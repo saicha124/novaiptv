@@ -1176,6 +1176,18 @@ class PlayerActivity : AppCompatActivity() {
                     )
                 }
             }
+            override fun onAudioUnderrun(
+                eventTime: AnalyticsListener.EventTime,
+                bufferSize: Int,
+                bufferSizeMs: Long,
+                elapsedSinceLastFeedMs: Long
+            ) {
+                TimingLog.log(
+                    "audio: underrun · buffer=$bufferSize octets (${bufferSizeMs}ms)" +
+                        " · depuis dernier alimentation=${elapsedSinceLastFeedMs}ms" +
+                        " · pos=${(player?.currentPosition ?: 0L) / 1000}s · «$streamLabel»"
+                )
+            }
         })
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {

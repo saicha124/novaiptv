@@ -1,7 +1,7 @@
 {
-  "versionCode": 468,
-  "versionName": "2.13.370",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.370.apk",
-  "changelog": "2.13.370 : isolation du catalogue pendant la lecture, instrumentation MediaCodec (images perdues), garde-fou accueil.",
+  "versionCode": 469,
+  "versionName": "2.13.371",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.371.apk",
+  "changelog": "2.13.371 : diagnostics images perdues et underruns audio, audit MediaCodec/audio/TS/DVR.",
   "minSdk": 21
 }
