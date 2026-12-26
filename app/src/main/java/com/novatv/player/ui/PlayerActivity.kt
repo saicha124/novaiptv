@@ -3992,6 +3992,22 @@ class PlayerActivity : AppCompatActivity() {
         // ce flux. Elle mesure la « fenêtre » réellement disponible (un direct
         // HLS à 3 segments ne peut pas donner 30 s d'avance).
         if (ahead > windowAheadMax) windowAheadMax = ahead
+        // Détection d'une fenêtre courte : après 30 s de lecture, si l'avance
+        // maximale n'a jamais dépassé 30 s, le flux ne fournit pas plus. On
+        // passe alors en ralentissement continu à 0,90× pour maximiser le
+        // tampon disponible et éviter les coupures.
+        // Direct amorti par LiveDvr : même si la rafale de départ a donné plus
+        // de 30 s d'avance, un fournisseur qui coupe le flux toutes les 5 à
+        // 20 s fait fondre cette avance jusqu'à 0 (journal 17 : 54 gels en
+        // 10 min). Si l'avance tombe sous 10 s après 30 s de lecture, on
+        // passe aussi en vitesse adaptative.
+        val liveBuffered = directMode || dvrLocalUrl.isNotBlank()
+        if (!shortWindow && now - playStartedAt >= 30_000L &&
+            (windowAheadMax in 1 until 30_000L || (liveBuffered && ahead < 10_000L))
+        ) {
+            shortWindow = true
+            refillHold = false
+        }
         if (refillHold) {
             val growing = exo.bufferedPosition > refillLastBuffered
             if (growing) refillStillSince = now
@@ -4016,15 +4032,6 @@ class PlayerActivity : AppCompatActivity() {
                 )
             }
             return
-        }
-        // Détection d'une fenêtre courte : après 30 s de lecture, si l'avance
-        // maximale n'a jamais dépassé 30 s, le flux ne fournit pas plus. On
-        // passe alors en ralentissement continu à 0,90× pour maximiser le
-        // tampon disponible et éviter les coupures.
-        if (!shortWindow && now - playStartedAt >= 30_000L &&
-            windowAheadMax in 1 until 30_000L
-        ) {
-            shortWindow = true
         }
         if (shortWindow) {
             if (!shortWindowLogged) {
