@@ -1,7 +1,7 @@
 {
-  "versionCode": 447,
-  "versionName": "2.13.349",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.349.apk",
-  "changelog": "2.13.349 : lien frais redemande correctement, session rouvree rapidement (URL memorisee), repli direct sur play/live.php et play/movie.php quand le portail renvoie 127.0.0.1:1.",
+  "versionCode": 450,
+  "versionName": "2.13.352",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.352.apk",
+  "changelog": "2.13.352 : version de l application dans l en-tete du journal, buffer anti-coupure et retard accepté appliqués aux films et au direct.",
   "minSdk": 21
 }

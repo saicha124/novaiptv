@@ -3397,9 +3397,11 @@ class PlayerActivity : AppCompatActivity() {
         // reste plafonné à 25 % du tas.
         val evening = repo.store.eveningMode && !repo.store.ecoMode
         var wantedSec = if (evening) maxOf(bufferSec, 90) else bufferSec
-        // Le retard accepté de 40 s demande au moins 40 s de réserve en direct.
-        if (!directMode && repo.store.startRetardSec > 0) {
-            wantedSec = maxOf(wantedSec, repo.store.startRetardSec)
+        // Le retard accepté (global ou propre au film / à la chaîne) demande
+        // au moins la même réserve, en film comme en direct.
+        val acceptedRetard = effectiveRetardSec()
+        if (acceptedRetard > 0) {
+            wantedSec = maxOf(wantedSec, acceptedRetard)
         }
         // Budget mémoire : 60 % du tas en mode normal (permet d'approcher les
         // 120 s demandés sur une box à 224 Mo), 25 % en mode mémoire limitée.

@@ -69,9 +69,14 @@ object TimingLog {
     @Volatile
     private var app: Context? = null
 
+    /** Version installée (nom + code), écrite dans l'en-tête du journal. */
+    @Volatile
+    private var appVersion: String = "?"
+
     /** À appeler une fois au démarrage de l'application. */
     fun install(context: Context) {
         app = context.applicationContext
+        appVersion = versionLabel(context.applicationContext)
         launchAt = System.currentTimeMillis()
         // Une nouvelle session commence : la copie Download de la précédente
         // recule d'un cran, seules les trois dernières sessions sont gardées.
@@ -81,7 +86,7 @@ object TimingLog {
         // Crée la copie Download tout de suite, pour qu'elle soit trouvable
         // même si l'application est fermée avant les 30 s habituelles.
         runCatching { flushMirror(context.applicationContext) }
-        log("app: démarrage (${deviceLabel()})")
+        log("app: démarrage · NovaTV $appVersion (${deviceLabel()})")
     }
 
     /**
@@ -236,7 +241,7 @@ object TimingLog {
      */
     private fun writeMirror(context: Context, journal: String) {
         val text = buildString {
-            append("NovaTV — journal de lecture (copie automatique)\n")
+            append("NovaTV ").append(appVersion).append(" — journal de lecture (copie automatique)\n")
             append(deviceLabel()).append('\n')
             append("mis à jour le ").append(fullStamp()).append('\n')
             append("Réglages → Exporter le journal produit un fichier daté, en plus de cette copie.\n\n")
@@ -483,16 +488,24 @@ object TimingLog {
 
     /** En-tête lisible : versions et appareil, utiles pour comparer deux journaux. */
     fun header(context: Context, channels: Int): String {
-        val version = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty()
         return buildString {
-            append("NovaTV ").append(version).append('\n')
+            append("NovaTV ").append(versionLabel(context)).append('\n')
             append(deviceLabel()).append('\n')
             append("chaînes en mémoire : ").append(channels).append('\n')
             append("exporté le ").append(stamp())
         }
     }
+
+    private fun versionLabel(context: Context): String = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        "${info.versionName} (code $code)"
+    }.getOrDefault("?")
 
     private fun deviceLabel(): String {
         val model = "${Build.MANUFACTURER} ${Build.MODEL}".trim()

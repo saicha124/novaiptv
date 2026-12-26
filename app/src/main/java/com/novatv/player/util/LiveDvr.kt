@@ -195,11 +195,20 @@ object LiveDvr {
         val startDelay = delaySec.coerceIn(0, 300)
         val delay = startDelay + ANTI_CUT_RESERVE_SEC
         val lowRam = repo.store.lowRamDevice
+        // Buffer anti-coupure choisi dans les réglages (30 / 60 / 90 / 120 s) :
+        // l'anneau disque garde au moins cette avance derrière le retard.
+        val bufferSec = when (repo.store.bufferLevel) {
+            0 -> 30L
+            2 -> 90L
+            3 -> 120L
+            else -> 60L
+        }
+        val marginSec = maxOf(MARGIN_SEC, bufferSec)
         // Sur Mi Box S 1ère gén (flash 8 Go / 2 Go RAM), on dimensionne l'anneau
         // à ~8 Mbit/s pour pouvoir stocker jusqu'à 1m30–2m sans saturar le disque.
         val bytesPerSecPlan = if (lowRam) 1_000_000L else BYTES_PER_SEC
         val delayBytes = (delay * bytesPerSecPlan).coerceAtMost(if (lowRam) 140L * 1024 * 1024 else 260L * 1024 * 1024)
-        val wanted = ((delay + MARGIN_SEC) * bytesPerSecPlan)
+        val wanted = ((delay + marginSec) * bytesPerSecPlan)
             .coerceAtMost(if (lowRam) 220L * 1024 * 1024 else 420L * 1024 * 1024)
 
         val dir = cacheDir(context)
