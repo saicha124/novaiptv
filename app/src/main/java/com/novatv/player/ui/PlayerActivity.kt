@@ -146,6 +146,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Vrai pendant la lecture : l'accueil et le catalogue restent en veille. */
+        @Volatile var playbackActive: Boolean = false
         const val EXTRA_CHANNEL_ID = "channel_id"
         const val EXTRA_LIST_KEY = "list_key"
         const val EXTRA_URL = "direct_url"
@@ -943,6 +945,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        playbackActive = false
         releaseStreamLocks()
         pauseBufferActive = false
         retardDialog?.dismiss()
@@ -960,6 +963,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        playbackActive = true
         acquireStreamLocks()
         handler.post(ticker)
         handler.postDelayed(stallWatchdog, WATCH_MS)
@@ -980,6 +984,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        playbackActive = false
         releaseStreamLocks()
         pauseBufferActive = false
         logSessionSummary()
@@ -1158,6 +1163,18 @@ class PlayerActivity : AppCompatActivity() {
                     loadEventInfo.loadDurationMs,
                     0
                 )
+            }
+            override fun onDroppedVideoFrames(
+                eventTime: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long
+            ) {
+                if (droppedFrames > 0) {
+                    TimingLog.log(
+                        "mediacodec: images perdues=$droppedFrames en ${elapsedMs}ms" +
+                            " · pos=${(player?.currentPosition ?: 0L) / 1000}s · «$streamLabel»"
+                    )
+                }
             }
         })
         exo.addListener(object : Player.Listener {

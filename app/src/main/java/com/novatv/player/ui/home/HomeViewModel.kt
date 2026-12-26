@@ -7,6 +7,7 @@ import com.novatv.player.App
 import com.novatv.player.data.Charts
 import com.novatv.player.data.FrenchFilter
 import com.novatv.player.data.Repo
+import com.novatv.player.ui.PlayerActivity
 import com.novatv.player.data.Synopsis
 import com.novatv.player.discovery.DiscoveryCache
 import com.novatv.player.discovery.DiscoveryConfig
@@ -386,6 +387,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         liveInput: HomeInputs,
         hidden: Set<String>
     ) {
+        if (PlayerActivity.playbackActive) {
+            TimingLog.log("accueil: remplissage portail différé (lecture en cours)")
+            return
+        }
         // Chargement ciblé : une catégorie du portail par genre, pour remplir
         // les rangées de genre sans télécharger tout le portail (borné pour Mi Box S).
         val movies = withContext(Dispatchers.IO) {
@@ -485,6 +490,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * avant les anciens. Sans réseau, le classement local récent reste affiché.
      */
     private suspend fun updatePopularity(prepared: Prepared, hidden: Set<String>) {
+        if (PlayerActivity.playbackActive) {
+            TimingLog.log("accueil: classement du moment différé (lecture en cours)")
+            return
+        }
         val t0 = System.currentTimeMillis()
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         // 1. Sources « du moment » via le worker (clé TMDB côté serveur) :
