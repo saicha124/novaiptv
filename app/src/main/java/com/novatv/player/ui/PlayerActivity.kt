@@ -1135,7 +1135,7 @@ class PlayerActivity : AppCompatActivity() {
             rebufferCount = 0,
             vodMode = directMode
         )
-        exo.playbackParameters = PlaybackParameters(shieldSpeed)
+        setSpeed(exo, shieldSpeed, "init")
         exo.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -2700,7 +2700,7 @@ class PlayerActivity : AppCompatActivity() {
                 vodMode = true,
                 predictedRatio = startRatio
             )
-            runCatching { player?.playbackParameters = PlaybackParameters(adaptiveSpeed) }
+            player?.let { runCatching { setSpeed(it, adaptiveSpeed, "bouclier soirée") } }
             if (startRatio != null && startRatio < 1.2) {
                 TimingLog.log(
                     "lecture: bouclier soirée dès la 1re seconde à ${formatSpeed(adaptiveSpeed)}" +
@@ -3426,6 +3426,35 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Vitesse de lecture appliquée, pour le journal (0.90×, 1.00×, 1.10×…). */
+    /**
+     * Point unique de réglage de la vitesse. Borne la vitesse entre 0,90× et
+     * 1,00× : ni ralentissement sous 0,90×, ni accélération artificielle.
+     * Journalise chaque changement réel.
+     */
+    private fun setSpeed(exo: ExoPlayer, speed: Float, reason: String) {
+        val prev = exo.playbackParameters.speed
+        val safe = speed.coerceIn(0.90f, 1.0f)
+        if (speed < 0.90f - 0.0001f) {
+            TimingLog.log(
+                "vitesse: demande ${formatSpeed(speed)} refusée (< 0,90×) · motif=$reason" +
+                    " · «$streamLabel»"
+            )
+        }
+        exo.playbackParameters = PlaybackParameters(safe, 1.0f)
+        if (kotlin.math.abs(prev - safe) >= 0.001f) {
+            val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L) / 1000L
+            val dvrAhead = LiveDvr.status()?.let { s ->
+                val rate = if (s.rateKBps > 0L) s.rateKBps * 1024 else 1L
+                ((s.bytesWritten - 0L) / rate).toInt()
+            } ?: 0
+            TimingLog.log(
+                "vitesse: ${formatSpeed(prev)} -> ${formatSpeed(safe)} · motif=$reason" +
+                    " · setSpeed/PlayerActivity · avance=${ahead}s · pos=${exo.currentPosition / 1000}s" +
+                    " · dvr=${dvrAhead}s · «$streamLabel»"
+            )
+        }
+    }
+
     private fun formatSpeed(speed: Float): String =
         "${String.format(java.util.Locale.US, "%.2f", speed)}×"
 
@@ -3660,7 +3689,7 @@ class PlayerActivity : AppCompatActivity() {
             )
             if (next != null) {
                 refillSpeed = next
-                exo.playbackParameters = PlaybackParameters(next)
+                setSpeed(exo, next, "bouclier soirée")
                 TimingLog.log(
                     "lecture: bouclier soirée à ${formatSpeed(next)} · avance=${(aheadSec + diskSec).toInt()}s" +
                         " · «$streamLabel»"
@@ -4024,10 +4053,9 @@ class PlayerActivity : AppCompatActivity() {
             shortWindow = true
             refillHold = false
             lastShortSpeedAt = now
-            // Point de départ du ralentissement continu : 0,90×.
-            if (exo.playbackParameters.speed > 0.90f) {
-                exo.playbackParameters = PlaybackParameters(0.90f, 1.0f)
-            }
+            // Aucun ralentissement artificiel : on garde 1,00× et on laisse le
+            // tampon se reconstituer par buffering si besoin.
+            exo.playbackParameters = PlaybackParameters(1.0f, 1.0f)
         }
         if (refillHold) {
             val growing = exo.bufferedPosition > refillLastBuffered
@@ -4044,7 +4072,8 @@ class PlayerActivity : AppCompatActivity() {
             if (enough) {
                 refillHold = false
                 refillCooldownUntil = now + 20_000L
-                exo.playbackParameters = PlaybackParameters(refillSpeed)
+                exo.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+                exo.playWhenReady = true
                 binding.buffering.visibility = View.GONE
                 TimingLog.log(
                     "lecture: " + (if (stalled && !enough) "ralentissement sans effet (fenêtre courte)"
@@ -4066,29 +4095,20 @@ class PlayerActivity : AppCompatActivity() {
             // Le ralentissement continu n'est appliqué qu'aux films/séries
             // (et au direct lorsqu'il est amorti par LiveDvr, où un retard est accepté).
             val safeSlow = directMode || dvrLocalUrl.isNotBlank()
-            if (safeSlow && !repo.store.ecoMode) {
-                // Vitesse adaptative : sur un direct, la source fournit parfois
-                // un peu moins que le temps réel. Un 0,90× fixe ne suffit pas :
-                // l'avance tombe à 0 et l'image se fige. On baisse la vitesse
-                // par paliers quand l'avance fond, et on la remonte quand elle
-                // se reconstitue, sans jamais repasser à 1,00× d'un coup.
-                val cur = exo.playbackParameters.speed
-                if (now - lastShortSpeedAt >= 3_000L) {
-                    val aheadSec = ahead / 1000L
-                    val target = when {
-                        aheadSec < 6 -> (cur - 0.04f).coerceAtLeast(0.72f)
-                        aheadSec < 12 -> (cur - 0.02f).coerceAtLeast(0.76f)
-                        aheadSec > 20 -> (cur + 0.02f).coerceAtMost(0.95f)
-                        else -> cur
-                    }
-                    if (target != cur) {
-                        lastShortSpeedAt = now
-                        exo.playbackParameters = PlaybackParameters(target, 1.0f)
-                        TimingLog.log(
-                            "lecture: vitesse ajustée à ${formatSpeed(target)}" +
-                                " · avance=${aheadSec}s · «$streamLabel»"
-                        )
-                    }
+            if (safeSlow) {
+                // Aucun ralentissement artificiel : maintien à 1,00×.
+                // Si la réserve devient trop basse, on met en buffering
+                // (pause) plutôt que de ralentir la lecture.
+                if (ahead < 10_000L && exo.isPlaying) {
+                    exo.playWhenReady = false
+                    binding.buffering.visibility = View.VISIBLE
+                    TimingLog.log(
+                        "lecture: réserve basse (${ahead / 1000}s) · buffering à 1,00×" +
+                            " · «$streamLabel»"
+                    )
+                } else if (ahead >= 15_000L && !exo.isPlaying && refillHold.not()) {
+                    exo.playWhenReady = true
+                    exo.playbackParameters = PlaybackParameters(1.0f, 1.0f)
                 }
             }
             return
@@ -4114,25 +4134,21 @@ class PlayerActivity : AppCompatActivity() {
         refillStillSince = now
         refillLastBuffered = exo.bufferedPosition
         refillSpeed = exo.playbackParameters.speed
-        // Au lieu de geler l'image (pause), on ralentit à 0,90× pour
-        // reconstruire la réserve tout en continuant à afficher : pas de
-        // freeze, pas de micro-coupure, juste un léger ralenti.
-        // Avance très basse (< 10 s) : 0,80× pour reconstruire plus vite.
-        val slowSpeed = when {
-            repo.store.ecoMode -> 1.0f
-            ahead < 10_000L -> 0.80f
-            else -> 0.90f
-        }
-        exo.playbackParameters = PlaybackParameters(slowSpeed, 1.0f)
+        // Pas de ralentissement artificiel : on met en buffering (pause) le
+        // temps de reconstituer la réserve, puis on reprend à 1,00×.
+        refillSpeed = 1.0f
+        exo.playWhenReady = false
+        exo.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+        binding.buffering.visibility = View.VISIBLE
         // L'image continue : un simple badge, pas la barre de préchargement,
         // sinon elle reste affichée par-dessus le film.
-        binding.zapBadge.text = "Réserve basse · ${formatSpeed(slowSpeed)}"
+        binding.zapBadge.text = "Réserve basse · buffering"
         binding.zapBadge.visibility = View.VISIBLE
         handler.removeCallbacks(hideZapRunnable)
         handler.postDelayed(hideZapRunnable, 4000L)
         TimingLog.log(
-            "lecture: avance basse (${ahead / 1000}s) · ralentissement à ${formatSpeed(slowSpeed)}" +
-                " pour reconstituer · vitesse précédente=${formatSpeed(refillSpeed)} · «$streamLabel»"
+            "lecture: avance basse (${ahead / 1000}s) · buffering à 1,00×" +
+                " · vitesse précédente=${formatSpeed(refillSpeed)} · «$streamLabel»"
         )
     }
 

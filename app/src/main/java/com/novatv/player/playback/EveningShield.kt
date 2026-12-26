@@ -52,10 +52,10 @@ class EveningShield {
         val base = if (deficit) (if (vodMode) 0.91 else 0.88) else 0.98
         val raw = base + kp * error + pidIntegral
         val minAllowed = when {
-            deficit && vodMode -> 0.85
-            deficit -> 0.70
+            deficit && vodMode -> 0.90
+            deficit -> 0.90
             vodMode -> 0.90
-            else -> 0.85
+            else -> 0.90
         }
         val maxAllowed = if (!deficit && !zeroSpeed && bufferedSec >= targetSec + 25.0) {
             CATCHUP_MAX_SPEED.toDouble()
@@ -64,7 +64,7 @@ class EveningShield {
         }
         val clamped = raw.coerceIn(minAllowed, maxAllowed)
         // Arrondi au centième pour éviter les micro-reconfigurations Sonic inutiles.
-        return ((clamped * 100.0).toInt() / 100f)
+        return ((clamped * 100.0).toInt() / 100f).coerceAtLeast(0.90f)
     }
 
     /** Vrai quand le mode soirée est actif (réglage + plage 18 h - 00 h). */
@@ -102,11 +102,11 @@ class EveningShield {
         pidIntegral = 0.0
         speed = when {
             !active -> NORMAL_SPEED
-            vodMode -> adaptiveStartSpeed(predictedRatio, VOD_START_SPEED, 0.85f)
-            else -> adaptiveStartSpeed(predictedRatio, START_SPEED, 0.80f)
+            vodMode -> adaptiveStartSpeed(predictedRatio, VOD_START_SPEED, 0.90f)
+            else -> adaptiveStartSpeed(predictedRatio, START_SPEED, 0.90f)
         }
         lastChangeAt = System.currentTimeMillis()
-        return speed
+        return speed.coerceAtLeast(0.90f)
     }
 
     /** Vitesse de départ adaptée dès la première seconde selon le débit prévu. */
@@ -151,7 +151,7 @@ class EveningShield {
                     else -> speed
                 }
             }
-            return if (downVod <= speed) downVod else speed
+            return (if (downVod <= speed) downVod else speed).coerceAtLeast(0.90f)
         }
         val downTarget = when {
             bufferedSec < 10.0 || (zeroSpeed && bufferedSec < 18.0) ||
@@ -178,7 +178,7 @@ class EveningShield {
                 else -> speed
             }
         }
-        return if (downTarget <= speed) downTarget else speed
+        return (if (downTarget <= speed) downTarget else speed).coerceAtLeast(0.90f)
     }
 
     /**
@@ -204,9 +204,9 @@ class EveningShield {
                 else -> 0.80f
             }
             if (restart < speed) {
-                speed = restart
+                speed = restart.coerceAtLeast(0.90f)
                 lastChangeAt = nowMs
-                return restart
+                return restart.coerceAtLeast(0.90f)
             }
         }
         val wanted = if (smoothMode) {
@@ -219,9 +219,9 @@ class EveningShield {
         val minCooldown = if (smoothMode) 4_000L else COOLDOWN_MS
         if (!criticalDrop && nowMs - lastChangeAt < minCooldown) return null
         if (smoothMode && !criticalDrop && kotlin.math.abs(wanted - speed) < 0.02f) return null
-        speed = wanted
+        speed = wanted.coerceAtLeast(0.90f)
         lastChangeAt = nowMs
-        return wanted
+        return wanted.coerceAtLeast(0.90f)
     }
 
     /** Libellé court pour l'interface (« Éco 0.90x »). */
