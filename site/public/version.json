@@ -1,7 +1,7 @@
 {
-  "versionCode": 476,
-  "versionName": "2.13.378",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.378.apk",
-  "changelog": "2.13.378 : retards sur le direct FHD : la cadence d'image apprise oscillait (pas de 1400 a 8700 ticks selon les images B et les rafales reseau) ; elle n'accepte plus qu'une cadence usuelle (1500/1800/3000/3600/3750 ticks) mesuree sur la plage des PTS d'une fenetre de 60 images, aucun pas ne change plus en cours de lecture.",
+  "versionCode": 477,
+  "versionName": "2.13.379",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.379.apk",
+  "changelog": "2.13.379 : cadence d'image stable sur le direct FHD : mesure par ecart median sur une fenetre de 96 images (doublons de PTS, images B et trous ignores), un changement de pas exige deux fenetres identiques ; fin des bascules 1500/1800 ticks et des images perdues en rafale.",
   "minSdk": 21
 }

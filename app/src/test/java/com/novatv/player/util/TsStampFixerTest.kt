@@ -233,4 +233,76 @@ class TsStampFixerTest {
         assertEquals(frame, lastDelta)
         assertEquals(0L, fixer.droppedCount)
     }
+
+    /** Même PTS répété dans deux paquets PES (image coupée en deux) :
+     *  le pas appris reste 1800 ticks (50 i/s), pas 1500. */
+    @Test
+    fun repeatedPtsInSplitPesKeepsCadence() {
+        val fixer = TsStampFixer("test")
+        val step50 = 1_800L
+        var raw = 10_000L
+        var prev = -1L
+        var lastDelta = 0L
+        repeat(120) {
+            repeat(2) {
+                feedFrame(fixer, buildPacket(videoPid, raw))
+                val out = outPts(fixer)
+                assertTrue("aucun paquet nul attendu", out >= 0L)
+                if (prev >= 0L) lastDelta = out - prev
+                prev = out
+            }
+            raw += step50
+        }
+        assertEquals("pas 50 i/s stable malgré les PTS répétés", step50, lastDelta)
+        assertEquals(0L, fixer.droppedCount)
+    }
+
+    /** Flux 50 i/s avec images B réordonnées : le pas reste 1800 ticks. */
+    @Test
+    fun reorderedPtsStream50FpsKeepsCadence() {
+        val fixer = TsStampFixer("test")
+        val step50 = 1_800L
+        val frames = ArrayList<Long>()
+        var k = 0
+        while (frames.size < 240) {
+            frames.add(10_000L + k * step50)
+            frames.add(10_000L + (k + 3) * step50)
+            frames.add(10_000L + (k + 1) * step50)
+            frames.add(10_000L + (k + 2) * step50)
+            k += 3
+        }
+        var prev = -1L
+        var lastDelta = 0L
+        for (raw in frames) {
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            val out = outPts(fixer)
+            assertTrue("aucun paquet nul attendu", out >= 0L)
+            if (prev >= 0L) lastDelta = out - prev
+            prev = out
+        }
+        assertEquals(step50, lastDelta)
+        assertEquals(0L, fixer.droppedCount)
+    }
+
+    /** Trous PTS périodiques (paquets manquants) : ils sont ignorés et
+     *  le pas appris ne change pas. */
+    @Test
+    fun periodicGapsDoNotChangeCadence() {
+        val fixer = TsStampFixer("test")
+        val step50 = 1_800L
+        var raw = 10_000L
+        var prev = -1L
+        var lastDelta = 0L
+        repeat(240) { i ->
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            val out = outPts(fixer)
+            assertTrue("aucun paquet nul attendu", out >= 0L)
+            if (prev >= 0L) lastDelta = out - prev
+            prev = out
+            raw += step50
+            if (i % 40 == 39) raw += 30_000L
+        }
+        assertEquals(step50, lastDelta)
+        assertEquals(0L, fixer.droppedCount)
+    }
 }

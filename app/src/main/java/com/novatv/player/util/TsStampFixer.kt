@@ -49,9 +49,10 @@ class TsStampFixer(private val sessionId: String) {
 
     // Cadence cible (durée d'image en ticks de 90 kHz) apprise sur la session.
     private var nominalStep = STEP
-    private var normalDeltaCount = 0
-    private var windowMinPts = -1L
-    private var windowMaxPts = -1L
+    private var window = LongArray(LEARN_WINDOW)
+    private var windowCount = 0
+    private var pendingStep = 0L
+    private var hasLearned = false
 
     private companion object {
         const val MOD = 1L shl 33
@@ -65,8 +66,10 @@ class TsStampFixer(private val sessionId: String) {
         const val MAX_FRAME_TICKS = 200_000L
         /** Cadences usuelles : 60, 50, 30, 25 et 24 i/s (±10 %). */
         val STANDARD_STEPS = longArrayOf(1_500L, 1_800L, 3_000L, 3_600L, 3_750L)
-        /** Nombre d'images d'une fenêtre d'apprentissage (≈ 0,6 à 1,2 s). */
-        const val LEARN_AFTER = 60
+        /** Nombre d'images d'une fenêtre d'apprentissage (≈ 2 à 4 s). */
+        const val LEARN_WINDOW = 96
+        /** Écart maximal retenu comme durée d'image (les sauts plus grands sont ignorés). */
+        const val MAX_LEARN_DIFF = 6_000L
     }
 
     fun reset() {
@@ -78,9 +81,8 @@ class TsStampFixer(private val sessionId: String) {
         outLen = 0
         packets = 0L
         lastLogAt = 0L
-        normalDeltaCount = 0
-        windowMinPts = -1L
-        windowMaxPts = -1L
+        windowCount = 0
+        pendingStep = 0L
         nearDupLogAt = 0L
         droppedFrames = 0L
         nullCc = 0
@@ -176,24 +178,35 @@ class TsStampFixer(private val sessionId: String) {
                         )
                     }
                 } else {
-                    // Fenêtre : plage des PTS vus (le réordonnancement B ne
-                    // change pas la plage) et nombre d'images.
-                    if (windowMinPts < 0L) {
-                        windowMinPts = pts
-                        windowMaxPts = pts
-                    } else {
-                        if (wrapDelta(pts, windowMinPts) >= HALF) windowMinPts = pts
-                        if (wrapDelta(pts, windowMaxPts) < HALF) windowMaxPts = pts
-                    }
-                    normalDeltaCount++
-                    if (normalDeltaCount >= LEARN_AFTER) {
-                        val span = wrapDelta(windowMaxPts, windowMinPts)
-                        val cadence = span / (normalDeltaCount - 1)
-                        val standard = standardFor(cadence)
-                        if (standard > 0L && standard != nominalStep) {
-                            applyStep(standard, "cadence PTS", pid, now)
+                    // Fenêtre de PTS : on trie les valeurs, on ignore les
+                    // doublons (même PTS répété dans plusieurs paquets PES) et
+                    // les grands trous, puis on prend l'écart médian. Les
+                    // images B, les doublons et les sauts ne faussent plus la
+                    // cadence.
+                    window[windowCount++] = pts
+                    if (windowCount >= LEARN_WINDOW) {
+                        val standard = standardFromWindow()
+                        if (standard > 0L) {
+                            if (!hasLearned) {
+                                hasLearned = true
+                                pendingStep = 0L
+                                if (standard != nominalStep) {
+                                    applyStep(standard, "cadence PTS", pid, now)
+                                }
+                            } else if (standard == nominalStep) {
+                                pendingStep = 0L
+                            } else if (standard == pendingStep) {
+                                // Deux fenêtres de suite donnent la même
+                                // valeur : on change de pas.
+                                pendingStep = 0L
+                                applyStep(standard, "cadence PTS", pid, now)
+                            } else {
+                                pendingStep = standard
+                            }
+                        } else {
+                            pendingStep = 0L
                         }
-                        resetLearning()
+                        windowCount = 0
                     }
                 }
             }
@@ -243,9 +256,28 @@ class TsStampFixer(private val sessionId: String) {
     }
 
     private fun resetLearning() {
-        normalDeltaCount = 0
-        windowMinPts = -1L
-        windowMaxPts = -1L
+        windowCount = 0
+        pendingStep = 0L
+    }
+
+    /** Cadence usuelle déduite de la fenêtre : écart médian des PTS triés. */
+    private fun standardFromWindow(): Long {
+        val n = windowCount
+        if (n < 8) return 0L
+        val base = window[0]
+        val rel = LongArray(n) { wrapDelta(window[it], base) }
+        rel.sort()
+        val diffs = LongArray(n - 1)
+        var dc = 0
+        for (i in 1 until n) {
+            val d = rel[i] - rel[i - 1]
+            if (d >= MIN_FRAME_TICKS && d <= MAX_LEARN_DIFF) diffs[dc++] = d
+        }
+        if (dc < n / 2) return 0L
+        val kept = diffs.copyOf(dc)
+        kept.sort()
+        val median = kept[dc / 2]
+        return standardFor(median)
     }
 
     /** Valeur usuelle la plus proche (±10 %), sinon 0. */
