@@ -43,7 +43,14 @@ class TsStampFixer(private val sessionId: String) {
     private var nearDupLogAt = 0L
     private var droppedFrames = 0L
     private var nullCc = 0
-    private var shift = 0L
+    private var baseShift = 0L
+    // Grille de sortie : PTS corrigé = anchorOut + k * pas, où k est la
+    // position de l'image dans l'ordre d'affichage (PTS source relatif à
+    // anchorRaw). L'ordre de décodage (images B) est ainsi respecté.
+    private var anchorRaw = -1L
+    private var anchorOut = -1L
+    private var lastCorrected = -1L
+    private var maxOutPts = -1L
     private var packets = 0L
     private var lastLogAt = 0L
 
@@ -86,6 +93,7 @@ class TsStampFixer(private val sessionId: String) {
         nearDupLogAt = 0L
         droppedFrames = 0L
         nullCc = 0
+        baseShift = if (anchorRaw >= 0L) norm(anchorOut - anchorRaw) else 0L
     }
 
     fun feed(buf: ByteArray, off: Int, len: Int) {
@@ -162,7 +170,13 @@ class TsStampFixer(private val sessionId: String) {
         if (pid == refPid) {
             val now = System.currentTimeMillis()
 
-            if (lastRefRaw >= 0L) {
+            if (lastRefRaw < 0L) {
+                anchorRaw = pts
+                anchorOut = pts
+                maxOutPts = pts
+                lastCorrected = pts
+                outPts = pts
+            } else {
                 val rawDelta = wrapDelta(pts, lastRefRaw)
                 val isJump = rawDelta > FWD_LIMIT || rawDelta < BACK_LIMIT
                 if (isJump) {
@@ -177,6 +191,11 @@ class TsStampFixer(private val sessionId: String) {
                                 " · pid=$pid · session=$sessionId"
                         )
                     }
+                    // Nouvelle ancre : l'image continue juste après la
+                    // dernière image sortie.
+                    anchorRaw = pts
+                    anchorOut = norm(maxOutPts + nominalStep)
+                    outPts = anchorOut
                 } else {
                     // Fenêtre de PTS : on trie les valeurs, on ignore les
                     // doublons (même PTS répété dans plusieurs paquets PES) et
@@ -191,7 +210,7 @@ class TsStampFixer(private val sessionId: String) {
                                 hasLearned = true
                                 pendingStep = 0L
                                 if (standard != nominalStep) {
-                                    applyStep(standard, "cadence PTS", pid, now)
+                                    applyStep(standard, pts, "cadence PTS", pid, now)
                                 }
                             } else if (standard == nominalStep) {
                                 pendingStep = 0L
@@ -199,7 +218,7 @@ class TsStampFixer(private val sessionId: String) {
                                 // Deux fenêtres de suite donnent la même
                                 // valeur : on change de pas.
                                 pendingStep = 0L
-                                applyStep(standard, "cadence PTS", pid, now)
+                                applyStep(standard, pts, "cadence PTS", pid, now)
                             } else {
                                 pendingStep = standard
                             }
@@ -208,44 +227,61 @@ class TsStampFixer(private val sessionId: String) {
                         }
                         windowCount = 0
                     }
+                    if (rawDelta == 0L) {
+                        // Même PTS que le paquet précédent (PES répété) : il
+                        // occupe quand même un créneau distinct.
+                        anchorOut = norm(anchorOut + nominalStep)
+                    }
+                    if (!hasLearned) {
+                        // Avant l'apprentissage, on garde les PTS source en
+                        // ordre d'affichage (décalés des seuls sauts).
+                        baseShift = norm(anchorOut - anchorRaw)
+                        outPts = norm(pts + baseShift)
+                    } else {
+                        // Position dans l'ordre d'affichage (PTS source), pas
+                        // dans l'ordre de décodage : les images B gardent leur
+                        // place et le lecteur ne les jette plus.
+                        val cells = Math.round(wrapDelta(pts, anchorRaw).toDouble() / nominalStep)
+                        outPts = norm(anchorOut + cells * nominalStep)
+                    }
                 }
             }
-
-            val minSpacing = nominalStep.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
-
-            if (outPts < 0L) outPts = pts
-
-            // Chaque image avance d'un pas plein : aucun pas nul, aucun PTS
-            // dupliqué et aucune image abandonnée.
-            val candidate = norm(outPts + minSpacing)
-            if (lastOutPtsEmitted >= 0L && wrapDelta(candidate, lastOutPtsEmitted) < minSpacing) {
-                if (nearDupLogAt == 0L || now - nearDupLogAt >= 2_000L) {
-                    TimingLog.log(
-                        "ts: quasi-doublon PTS · delta=${wrapDelta(candidate, lastOutPtsEmitted)}ticks" +
-                            " · pid=$pid · session=$sessionId"
-                    )
-                    nearDupLogAt = now
-                }
-                outPts = norm(lastOutPtsEmitted + minSpacing)
-            } else {
-                outPts = candidate
-            }
-            lastOutPtsEmitted = outPts
-            shift = norm(outPts - pts)
             lastRefRaw = pts
+            lastCorrected = outPts
+            if (wrapDelta(outPts, maxOutPts) > 0) maxOutPts = outPts
+            lastOutPtsEmitted = outPts
+            baseShift = norm(anchorOut - anchorRaw)
         }
 
-        writeStamp(b, pay + 9, norm(pts + shift))
-        if (stampFlags == 0xC0 && hdrLen >= 10) {
-            val dts = readStamp(b, pay + 14)
-            writeStamp(b, pay + 14, norm(dts + shift))
+        if (pid == refPid) {
+            writeStamp(b, pay + 9, outPts)
+            if (stampFlags == 0xC0 && hdrLen >= 10) {
+                val dts = readStamp(b, pay + 14)
+                val dCells = Math.round(wrapDelta(dts, anchorRaw).toDouble() / nominalStep)
+                writeStamp(b, pay + 14, norm(anchorOut + dCells * nominalStep))
+            }
+        } else {
+            writeStamp(b, pay + 9, norm(pts + baseShift))
+            if (stampFlags == 0xC0 && hdrLen >= 10) {
+                val dts = readStamp(b, pay + 14)
+                writeStamp(b, pay + 14, norm(dts + baseShift))
+            }
         }
     }
 
-    private fun applyStep(step: Long, source: String, pid: Int, now: Long) {
+    private fun applyStep(step: Long, pts: Long, source: String, pid: Int, now: Long) {
         val v = step.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
         if (v == nominalStep) return
         nominalStep = v
+        // Nouvelle grille à partir de l'image précédente : la cadre courant
+        // avance d'un pas du nouveau pas, sans trou.
+        if (lastRefRaw >= 0L) {
+            val d = wrapDelta(pts, lastRefRaw)
+            val cellsFromPrev = Math.round(d.toDouble() / v)
+            anchorRaw = lastRefRaw
+            anchorOut = norm(lastCorrected + v - cellsFromPrev * v)
+            baseShift = norm(anchorOut - anchorRaw)
+        }
         if (now - lastLogAt >= 2_000L) {
             lastLogAt = now
             TimingLog.log(

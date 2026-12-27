@@ -200,9 +200,9 @@ class TsStampFixerTest {
         assertEquals("pas 50 i/s appris", step50, lastDelta)
     }
 
-    /** Flux 25 i/s avec images B (PTS réordonnés, deltas bruts irréguliers :
-     *  environ +6900 puis négatifs). Le pas appris reste 3600 ticks et
-     *  l'espacement de sortie est régulier, sans aucun abandon. */
+    /** Flux 25 i/s avec images B (PTS réordonnés, ordre IPBB) : en ordre
+     *  d'affichage les PTS de sortie restent strictement croissants et
+     *  espacés de 3600 ticks, sans aucun abandon. */
     @Test
     fun reorderedPtsStreamKeepsStandardStep() {
         val fixer = TsStampFixer("test")
@@ -216,22 +216,32 @@ class TsStampFixerTest {
             frames.add(10_000L + (k + 2) * frame)
             k += 3
         }
-        var prev = -1L
-        var lastDelta = 0L
+        // PTS de sortie indexé par PTS source, puis trié en ordre d'affichage.
+        val outByRaw = HashMap<Long, Long>()
         for (raw in frames) {
             feedFrame(fixer, buildPacket(videoPid, raw))
             val out = outPts(fixer)
             assertTrue("aucun paquet nul attendu", out >= 0L)
+            outByRaw[raw] = out
+        }
+        val sorted = outByRaw.keys.sorted()
+        var prev = -1L
+        var lastDelta = 0L
+        for (raw in sorted) {
+            val out = outByRaw.getValue(raw)
             if (prev >= 0L) {
                 val delta = out - prev
-                assertTrue("PTS strictement croissant", delta > 0L)
-                assertEquals("espacement régulier", frame, delta)
+                assertEquals("espacement régulier en ordre d'affichage", frame, delta)
                 lastDelta = delta
             }
             prev = out
         }
         assertEquals(frame, lastDelta)
         assertEquals(0L, fixer.droppedCount)
+        // L'ordre de décodage garde ses PTS réordonnés (image B avant sa
+        // référence), comme dans le flux source.
+        val outDecode = frames.map { outByRaw.getValue(it) }
+        assertTrue("image B garde un PTS antérieur", outDecode[2] < outDecode[1])
     }
 
     /** Même PTS répété dans deux paquets PES (image coupée en deux) :
@@ -257,7 +267,8 @@ class TsStampFixerTest {
         assertEquals(0L, fixer.droppedCount)
     }
 
-    /** Flux 50 i/s avec images B réordonnées : le pas reste 1800 ticks. */
+    /** Flux 50 i/s avec images B réordonnées : en ordre d'affichage le pas
+     *  reste 1800 ticks, strictement croissant, sans trou. */
     @Test
     fun reorderedPtsStream50FpsKeepsCadence() {
         val fixer = TsStampFixer("test")
@@ -271,38 +282,67 @@ class TsStampFixerTest {
             frames.add(10_000L + (k + 2) * step50)
             k += 3
         }
-        var prev = -1L
-        var lastDelta = 0L
+        val outByRaw = HashMap<Long, Long>()
         for (raw in frames) {
             feedFrame(fixer, buildPacket(videoPid, raw))
             val out = outPts(fixer)
             assertTrue("aucun paquet nul attendu", out >= 0L)
-            if (prev >= 0L) lastDelta = out - prev
+            outByRaw[raw] = out
+        }
+        val sorted = outByRaw.keys.sorted()
+        var prev = -1L
+        var lastDelta = 0L
+        for (raw in sorted) {
+            val out = outByRaw.getValue(raw)
+            if (prev >= 0L) {
+                val delta = out - prev
+                assertTrue("PTS strictement croissant en ordre d'affichage", delta > 0L)
+                lastDelta = delta
+            }
             prev = out
         }
-        assertEquals(step50, lastDelta)
+        assertEquals("pas 50 i/s en ordre d'affichage", step50, lastDelta)
+        // Les 60 dernières images (après apprentissage) sont espacées de 1800.
+        val tail = sorted.takeLast(60).map { outByRaw.getValue(it) }
+        for (i in 1 until tail.size) {
+            assertEquals(step50, tail[i] - tail[i - 1])
+        }
         assertEquals(0L, fixer.droppedCount)
     }
 
-    /** Trous PTS périodiques (paquets manquants) : ils sont ignorés et
-     *  le pas appris ne change pas. */
+    /** Trous PTS périodiques (paquets manquants) : ils sont ignorés pour
+     *  l'apprentissage et l'espacement garde la durée réelle (pas de trou
+     *  dans le temps). */
     @Test
     fun periodicGapsDoNotChangeCadence() {
         val fixer = TsStampFixer("test")
         val step50 = 1_800L
         var raw = 10_000L
-        var prev = -1L
-        var lastDelta = 0L
+        val outs = ArrayList<Long>()
         repeat(240) { i ->
             feedFrame(fixer, buildPacket(videoPid, raw))
             val out = outPts(fixer)
             assertTrue("aucun paquet nul attendu", out >= 0L)
-            if (prev >= 0L) lastDelta = out - prev
-            prev = out
+            outs.add(out)
             raw += step50
             if (i % 40 == 39) raw += 30_000L
         }
-        assertEquals(step50, lastDelta)
+        // Après apprentissage (96 images) : 1800 sans trou, 18 pas avec le trou.
+        var normal = 0L
+        for (i in 1 until outs.size) {
+            val delta = outs[i] - outs[i - 1]
+            assertTrue("PTS strictement croissant", delta > 0L)
+            if (i >= 100) {
+                assertTrue("multiple du pas appris", delta % step50 == 0L)
+                if (i % 40 != 0) {
+                    assertEquals(step50, delta)
+                    normal = delta
+                } else {
+                    assertTrue("trou conservé (≈ 18 pas)", delta >= 17L * step50)
+                }
+            }
+        }
+        assertEquals(step50, normal)
         assertEquals(0L, fixer.droppedCount)
     }
 }
