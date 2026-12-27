@@ -1,7 +1,7 @@
 {
-  "versionCode": 475,
-  "versionName": "2.13.377",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.377.apk",
-  "changelog": "2.13.377 : ralenti sur le direct FHD (INFOSPORT+, TF1) : plus aucune image abandonnee (le filtre PTS gardait une image sur deux a cause des rafales de prechargement) ; cadence d'image apprise sur le PTS reel et corrigee seulement si l'horloge source derive vraiment.",
+  "versionCode": 476,
+  "versionName": "2.13.378",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.378.apk",
+  "changelog": "2.13.378 : retards sur le direct FHD : la cadence d'image apprise oscillait (pas de 1400 a 8700 ticks selon les images B et les rafales reseau) ; elle n'accepte plus qu'une cadence usuelle (1500/1800/3000/3600/3750 ticks) mesuree sur la plage des PTS d'une fenetre de 60 images, aucun pas ne change plus en cours de lecture.",
   "minSdk": 21
 }

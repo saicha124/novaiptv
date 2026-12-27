@@ -10,9 +10,10 @@ package com.novatv.player.util
  * Ce filtre reconstruit une horloge de sortie continue : chaque image vidéo
  * avance d'un pas plein (la durée d'image apprise), les sauts sont absorbés
  * et aucune image n'est abandonnée. Le pas vient de la cadence PTS réelle
- * (25 i/s = 3600 ticks, 50 i/s = 1800 ticks...) ; si l'horloge source est
- * décalée par rapport au temps réel, le pas est calé sur la durée réelle
- * mesurée sur une fenêtre assez longue pour ignorer les rafales réseau.
+ * (25 i/s = 3600 ticks, 50 i/s = 1800 ticks...). L'apprentissage n'accepte
+ * qu'une cadence usuelle, estimée sur la plage des PTS d'une fenêtre : les
+ * images B réordonnent les PTS et les rafales réseau faussent le temps réel,
+ * donc ni le delta image par image ni l'horloge murale ne sont utilisés.
  */
 class TsStampFixer(private val sessionId: String) {
 
@@ -48,12 +49,9 @@ class TsStampFixer(private val sessionId: String) {
 
     // Cadence cible (durée d'image en ticks de 90 kHz) apprise sur la session.
     private var nominalStep = STEP
-    private var normalDeltaSum = 0L
     private var normalDeltaCount = 0
-    private var normalDeltaMin = Long.MAX_VALUE
-    private var normalDeltaMax = 0L
-    private var windowStartWallMs = 0L
-    private var lastRefWallMs = 0L
+    private var windowMinPts = -1L
+    private var windowMaxPts = -1L
 
     private companion object {
         const val MOD = 1L shl 33
@@ -65,13 +63,9 @@ class TsStampFixer(private val sessionId: String) {
         const val STEP = 3_600L
         const val MIN_FRAME_TICKS = 1_000L
         const val MAX_FRAME_TICKS = 200_000L
-        /** Durée d'image maximale acceptée comme cadence (10 i/s). */
-        const val MAX_LEARNED_STEP = 9_000L
         /** Cadences usuelles : 60, 50, 30, 25 et 24 i/s (±10 %). */
         val STANDARD_STEPS = longArrayOf(1_500L, 1_800L, 3_000L, 3_600L, 3_750L)
-        /** Apprentissage immédiat d'une cadence usuelle (≈ 0,2 s à 50 i/s). */
-        const val FAST_LEARN_AFTER = 10
-        /** Fenêtre longue pour comparer l'horloge PTS au temps réel. */
+        /** Nombre d'images d'une fenêtre d'apprentissage (≈ 0,6 à 1,2 s). */
         const val LEARN_AFTER = 60
     }
 
@@ -84,12 +78,9 @@ class TsStampFixer(private val sessionId: String) {
         outLen = 0
         packets = 0L
         lastLogAt = 0L
-        normalDeltaSum = 0
         normalDeltaCount = 0
-        normalDeltaMin = Long.MAX_VALUE
-        normalDeltaMax = 0L
-        windowStartWallMs = 0L
-        lastRefWallMs = 0L
+        windowMinPts = -1L
+        windowMaxPts = -1L
         nearDupLogAt = 0L
         droppedFrames = 0L
         nullCc = 0
@@ -173,6 +164,7 @@ class TsStampFixer(private val sessionId: String) {
                 val rawDelta = wrapDelta(pts, lastRefRaw)
                 val isJump = rawDelta > FWD_LIMIT || rawDelta < BACK_LIMIT
                 if (isJump) {
+                    resetLearning()
                     val sec = rawDelta / TICK
                     val sign = if (sec >= 0) "+" else ""
                     val t = now
@@ -184,45 +176,27 @@ class TsStampFixer(private val sessionId: String) {
                         )
                     }
                 } else {
-                    val wallDelta =
-                        if (lastRefWallMs > 0L) (now - lastRefWallMs).coerceIn(1L, 2_000L) else 0L
-                    if (rawDelta >= MIN_FRAME_TICKS && rawDelta <= MAX_FRAME_TICKS && wallDelta > 0L) {
-                        if (normalDeltaCount == 0) windowStartWallMs = now - wallDelta
-                        normalDeltaSum += rawDelta
-                        normalDeltaCount++
-                        if (rawDelta < normalDeltaMin) normalDeltaMin = rawDelta
-                        if (rawDelta > normalDeltaMax) normalDeltaMax = rawDelta
+                    // Fenêtre : plage des PTS vus (le réordonnancement B ne
+                    // change pas la plage) et nombre d'images.
+                    if (windowMinPts < 0L) {
+                        windowMinPts = pts
+                        windowMaxPts = pts
+                    } else {
+                        if (wrapDelta(pts, windowMinPts) >= HALF) windowMinPts = pts
+                        if (wrapDelta(pts, windowMaxPts) < HALF) windowMaxPts = pts
                     }
-                    if (normalDeltaCount >= FAST_LEARN_AFTER) {
-                        val avgDelta = normalDeltaSum / normalDeltaCount
-                        val steady = normalDeltaMax - normalDeltaMin <=
-                            maxOf(200L, avgDelta / 8)
-                        if (steady && isStandardStep(avgDelta)) {
-                            applyStep(avgDelta, "cadence PTS", pid, now)
-                            resetLearning()
-                        } else if (normalDeltaCount >= LEARN_AFTER) {
-                            val spanMs = (now - windowStartWallMs).coerceAtLeast(1L)
-                            val avgWallTicks = spanMs * TICK / (1000L * normalDeltaCount)
-                            val ratio = avgDelta.toDouble() / avgWallTicks.toDouble()
-                            val newStep = when {
-                                // Cadence usuelle : le PTS donne directement la durée d'image.
-                                avgDelta in MIN_FRAME_TICKS..MAX_LEARNED_STEP &&
-                                    isStandardStep(avgDelta) -> avgDelta
-                                // Horloge PTS décalée par rapport au temps réel :
-                                // on cale l'image sur la durée réelle mesurée.
-                                avgDelta in MIN_FRAME_TICKS..MAX_LEARNED_STEP &&
-                                    avgWallTicks in MIN_FRAME_TICKS..MAX_LEARNED_STEP &&
-                                    ratio !in 0.80..1.25 -> avgWallTicks
-                                avgDelta in MIN_FRAME_TICKS..MAX_LEARNED_STEP -> avgDelta
-                                else -> nominalStep
-                            }
-                            applyStep(newStep, if (newStep == avgWallTicks) "horloge réelle" else "cadence PTS", pid, now)
-                            resetLearning()
+                    normalDeltaCount++
+                    if (normalDeltaCount >= LEARN_AFTER) {
+                        val span = wrapDelta(windowMaxPts, windowMinPts)
+                        val cadence = span / (normalDeltaCount - 1)
+                        val standard = standardFor(cadence)
+                        if (standard > 0L && standard != nominalStep) {
+                            applyStep(standard, "cadence PTS", pid, now)
                         }
+                        resetLearning()
                     }
                 }
             }
-            lastRefWallMs = now
 
             val minSpacing = nominalStep.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
 
@@ -269,18 +243,17 @@ class TsStampFixer(private val sessionId: String) {
     }
 
     private fun resetLearning() {
-        normalDeltaSum = 0
         normalDeltaCount = 0
-        normalDeltaMin = Long.MAX_VALUE
-        normalDeltaMax = 0L
-        windowStartWallMs = 0L
+        windowMinPts = -1L
+        windowMaxPts = -1L
     }
 
-    private fun isStandardStep(v: Long): Boolean {
+    /** Valeur usuelle la plus proche (±10 %), sinon 0. */
+    private fun standardFor(v: Long): Long {
         for (s in STANDARD_STEPS) {
-            if (v >= s * 9 / 10 && v <= s * 11 / 10) return true
+            if (v >= s * 9 / 10 && v <= s * 11 / 10) return s
         }
-        return false
+        return 0L
     }
 
     private fun readStamp(b: ByteArray, at: Int): Long {

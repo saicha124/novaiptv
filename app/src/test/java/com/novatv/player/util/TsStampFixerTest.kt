@@ -199,4 +199,38 @@ class TsStampFixerTest {
         }
         assertEquals("pas 50 i/s appris", step50, lastDelta)
     }
+
+    /** Flux 25 i/s avec images B (PTS réordonnés, deltas bruts irréguliers :
+     *  environ +6900 puis négatifs). Le pas appris reste 3600 ticks et
+     *  l'espacement de sortie est régulier, sans aucun abandon. */
+    @Test
+    fun reorderedPtsStreamKeepsStandardStep() {
+        val fixer = TsStampFixer("test")
+        // Ordre de décodage type IPBB : 0, 3, 1, 2, 6, 4, 5, ...
+        val frames = ArrayList<Long>()
+        var k = 0
+        while (frames.size < 120) {
+            frames.add(10_000L + k * frame)
+            frames.add(10_000L + (k + 3) * frame)
+            frames.add(10_000L + (k + 1) * frame)
+            frames.add(10_000L + (k + 2) * frame)
+            k += 3
+        }
+        var prev = -1L
+        var lastDelta = 0L
+        for (raw in frames) {
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            val out = outPts(fixer)
+            assertTrue("aucun paquet nul attendu", out >= 0L)
+            if (prev >= 0L) {
+                val delta = out - prev
+                assertTrue("PTS strictement croissant", delta > 0L)
+                assertEquals("espacement régulier", frame, delta)
+                lastDelta = delta
+            }
+            prev = out
+        }
+        assertEquals(frame, lastDelta)
+        assertEquals(0L, fixer.droppedCount)
+    }
 }
