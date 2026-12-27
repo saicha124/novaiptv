@@ -3,14 +3,16 @@ package com.novatv.player.util
 /**
  * Répare les sauts et la dérive d'horodatage (PTS/DTS) d'un flux MPEG-TS live.
  *
- * Le fournisseur livre un flux dont l'horloge PTS avance plus vite que le temps
- * réel (environ 1,7×) et saute de 6 s toutes les quelques secondes. ExoPlayer
- * suit ces sauts : l'image se fige ~1 s, saute de quelques secondes, et
- * l'avance du tampon devient fausse. Ce filtre reconstruit une horloge
- * continue : les images normales gardent leur espacement naturel, les sauts
- * sont absorbés, et si l'horloge source dérive (cadence moyenne hors de la
- * plage 25 i/s), la sortie est cadencée sur le temps réel pour ne plus
- * vider le tampon.
+ * Le fournisseur livre un flux dont l'horloge PTS saute (souvent +6 s) et,
+ * sur certains flux, avance plus vite que le temps réel. ExoPlayer suit ces
+ * sauts : l'image se fige, saute, et l'avance du tampon devient fausse.
+ *
+ * Ce filtre reconstruit une horloge de sortie continue : chaque image vidéo
+ * avance d'un pas plein (la durée d'image apprise), les sauts sont absorbés
+ * et aucune image n'est abandonnée. Le pas vient de la cadence PTS réelle
+ * (25 i/s = 3600 ticks, 50 i/s = 1800 ticks...) ; si l'horloge source est
+ * décalée par rapport au temps réel, le pas est calé sur la durée réelle
+ * mesurée sur une fenêtre assez longue pour ignorer les rafales réseau.
  */
 class TsStampFixer(private val sessionId: String) {
 
@@ -25,7 +27,7 @@ class TsStampFixer(private val sessionId: String) {
 
     /** Dernier PTS de sortie émis (pour tests et diagnostics). */
     val lastOutputPts: Long get() = lastOutPtsEmitted
-    /** Nombre d'images abandonnées pour respecter le budget de dérive. */
+    /** Nombre d'images abandonnées (toujours 0 : aucune image n'est perdue). */
     val droppedCount: Long get() = droppedFrames
 
     val buffer: ByteArray
@@ -38,32 +40,20 @@ class TsStampFixer(private val sessionId: String) {
     private var outPts = -1L
     private var lastOutPtsEmitted = -1L
     private var nearDupLogAt = 0L
-    private var dropLogAt = 0L
     private var droppedFrames = 0L
-    private var dropCurrent = false
     private var nullCc = 0
-    private var dupCount = 0
-    private var dupLogAt = 0L
     private var shift = 0L
     private var packets = 0L
     private var lastLogAt = 0L
 
-    // Cadence cible (temps réel) apprise sur la durée de la session.
-    private var streamStartMs = 0L
-    private var totalFrames = 0L
+    // Cadence cible (durée d'image en ticks de 90 kHz) apprise sur la session.
     private var nominalStep = STEP
-    private var lastWallMs = 0L
-    private var drifty = true
     private var normalDeltaSum = 0L
-    private var normalWallSum = 0L
     private var normalDeltaCount = 0
+    private var normalDeltaMin = Long.MAX_VALUE
+    private var normalDeltaMax = 0L
+    private var windowStartWallMs = 0L
     private var lastRefWallMs = 0L
-    // Budget cumulé en mode dérive : la sortie ne peut pas avancer plus
-    // vite que le temps réel écoulé depuis l'ancre, même si une rafale
-    // d'images arrive dans la même milliseconde.
-    private var anchorWallMs = 0L
-    private var anchorOutPts = 0L
-    private var hasAnchor = false
 
     private companion object {
         const val MOD = 1L shl 33
@@ -75,33 +65,33 @@ class TsStampFixer(private val sessionId: String) {
         const val STEP = 3_600L
         const val MIN_FRAME_TICKS = 1_000L
         const val MAX_FRAME_TICKS = 200_000L
-        const val TARGET_FRAME_TICKS = 3_600L
-        const val LEARN_AFTER = 30
+        /** Durée d'image maximale acceptée comme cadence (10 i/s). */
+        const val MAX_LEARNED_STEP = 9_000L
+        /** Cadences usuelles : 60, 50, 30, 25 et 24 i/s (±10 %). */
+        val STANDARD_STEPS = longArrayOf(1_500L, 1_800L, 3_000L, 3_600L, 3_750L)
+        /** Apprentissage immédiat d'une cadence usuelle (≈ 0,2 s à 50 i/s). */
+        const val FAST_LEARN_AFTER = 10
+        /** Fenêtre longue pour comparer l'horloge PTS au temps réel. */
+        const val LEARN_AFTER = 60
     }
 
     fun reset() {
-        // On garde l'horloge de sortie (outPts/shift) et l'état de dérive
-        // pour que le flux reste continu à travers une reconnexion amont.
+        // On garde l'horloge de sortie (outPts/shift) pour que le flux reste
+        // continu à travers une reconnexion amont.
         carryLen = 0
         aligned = false
         outStart = 0
         outLen = 0
         packets = 0L
         lastLogAt = 0L
-        lastWallMs = 0L
-        anchorWallMs = 0L
         normalDeltaSum = 0
-        normalWallSum = 0
         normalDeltaCount = 0
+        normalDeltaMin = Long.MAX_VALUE
+        normalDeltaMax = 0L
+        windowStartWallMs = 0L
         lastRefWallMs = 0L
-        dupCount = 0
-        dupLogAt = 0L
-        anchorOutPts = 0L
-        hasAnchor = false
         nearDupLogAt = 0L
-        dropLogAt = 0L
         droppedFrames = 0L
-        dropCurrent = false
         nullCc = 0
     }
 
@@ -153,11 +143,6 @@ class TsStampFixer(private val sessionId: String) {
     private fun processPacket(b: ByteArray, p: Int) {
         val pusi = (b[p + 1].toInt() and 0x40) != 0
         val afc = (b[p + 3].toInt() shr 4) and 0x03
-        val pidEarly = ((b[p + 1].toInt() and 0x1F) shl 8) or (b[p + 2].toInt() and 0xFF)
-        if (!pusi && pidEarly == refPid && dropCurrent) {
-            nullPacket(b, p)
-            return
-        }
         if (!pusi || (afc and 1) == 0) return
         val pid = ((b[p + 1].toInt() and 0x1F) shl 8) or (b[p + 2].toInt() and 0xFF)
         var pay = p + 4
@@ -182,10 +167,7 @@ class TsStampFixer(private val sessionId: String) {
         if (refPid < 0 && packets > 4_000L && fallbackPid >= 0) refPid = fallbackPid
 
         if (pid == refPid) {
-            dropCurrent = false
             val now = System.currentTimeMillis()
-            if (streamStartMs == 0L) streamStartMs = now
-            totalFrames++
 
             if (lastRefRaw >= 0L) {
                 val rawDelta = wrapDelta(pts, lastRefRaw)
@@ -205,42 +187,38 @@ class TsStampFixer(private val sessionId: String) {
                     val wallDelta =
                         if (lastRefWallMs > 0L) (now - lastRefWallMs).coerceIn(1L, 2_000L) else 0L
                     if (rawDelta >= MIN_FRAME_TICKS && rawDelta <= MAX_FRAME_TICKS && wallDelta > 0L) {
+                        if (normalDeltaCount == 0) windowStartWallMs = now - wallDelta
                         normalDeltaSum += rawDelta
-                        normalWallSum += wallDelta
                         normalDeltaCount++
+                        if (rawDelta < normalDeltaMin) normalDeltaMin = rawDelta
+                        if (rawDelta > normalDeltaMax) normalDeltaMax = rawDelta
                     }
-                    if (normalDeltaCount >= LEARN_AFTER) {
+                    if (normalDeltaCount >= FAST_LEARN_AFTER) {
                         val avgDelta = normalDeltaSum / normalDeltaCount
-                        val avgWallTicks = normalWallSum * TICK / (1000L * normalDeltaCount)
-                        val ratio = if (avgWallTicks > 0L) {
-                            avgDelta.toDouble() / avgWallTicks.toDouble()
-                        } else 1.0
-                        if (avgDelta in 3_000L..5_000L) {
-                            // Cadence 25 i/s classique : horloge source saine.
-                            nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
-                            drifty = false
-                            hasAnchor = false
-                        } else if (avgDelta in MIN_FRAME_TICKS..MAX_FRAME_TICKS &&
-                            ratio in 0.80..1.25
-                        ) {
-                            // Autre cadence réelle (50 i/s, 30 i/s...) : l'horloge
-                            // suit le temps réel, on garde l'espacement mesuré.
-                            nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
-                            drifty = false
-                            hasAnchor = false
-                        } else {
-                            // Horloge source décalée du temps réel : on cale la
-                            // durée d'image sur le temps réel mesuré.
-                            if (avgWallTicks in MIN_FRAME_TICKS..MAX_FRAME_TICKS) {
-                                nominalStep = avgWallTicks
+                        val steady = normalDeltaMax - normalDeltaMin <=
+                            maxOf(200L, avgDelta / 8)
+                        if (steady && isStandardStep(avgDelta)) {
+                            applyStep(avgDelta, "cadence PTS", pid, now)
+                            resetLearning()
+                        } else if (normalDeltaCount >= LEARN_AFTER) {
+                            val spanMs = (now - windowStartWallMs).coerceAtLeast(1L)
+                            val avgWallTicks = spanMs * TICK / (1000L * normalDeltaCount)
+                            val ratio = avgDelta.toDouble() / avgWallTicks.toDouble()
+                            val newStep = when {
+                                // Cadence usuelle : le PTS donne directement la durée d'image.
+                                avgDelta in MIN_FRAME_TICKS..MAX_LEARNED_STEP &&
+                                    isStandardStep(avgDelta) -> avgDelta
+                                // Horloge PTS décalée par rapport au temps réel :
+                                // on cale l'image sur la durée réelle mesurée.
+                                avgDelta in MIN_FRAME_TICKS..MAX_LEARNED_STEP &&
+                                    avgWallTicks in MIN_FRAME_TICKS..MAX_LEARNED_STEP &&
+                                    ratio !in 0.80..1.25 -> avgWallTicks
+                                avgDelta in MIN_FRAME_TICKS..MAX_LEARNED_STEP -> avgDelta
+                                else -> nominalStep
                             }
-                            drifty = true
-                            // On garde l'ancre pour ne pas produire un pas nul
-                            // (doublon de PTS) à chaque nouvel apprentissage.
+                            applyStep(newStep, if (newStep == avgWallTicks) "horloge réelle" else "cadence PTS", pid, now)
+                            resetLearning()
                         }
-                        normalDeltaSum = 0
-                        normalWallSum = 0
-                        normalDeltaCount = 0
                     }
                 }
             }
@@ -250,41 +228,10 @@ class TsStampFixer(private val sessionId: String) {
 
             if (outPts < 0L) outPts = pts
 
-            // Chaque image avance toujours d'un pas plein : aucun pas nul, donc
-            // aucun PTS dupliqué. En mode dérive, l'image est abandonnée (paquet
-            // nul) si elle dépasserait le budget temps réel (marge de 2 s).
+            // Chaque image avance d'un pas plein : aucun pas nul, aucun PTS
+            // dupliqué et aucune image abandonnée.
             val candidate = norm(outPts + minSpacing)
-            if (drifty) {
-                if (!hasAnchor) {
-                    anchorWallMs = now
-                    anchorOutPts = outPts
-                    hasAnchor = true
-                }
-                val elapsedMs = (now - anchorWallMs).coerceAtLeast(0L)
-                val budgetTicks = elapsedMs * TICK / 1000L
-                val lead = wrapDelta(candidate, anchorOutPts)
-                if (lead > budgetTicks + 2 * TICK) {
-                    dropCurrent = true
-                    droppedFrames++
-                    if (dropLogAt == 0L || now - dropLogAt >= 2_000L) {
-                        TimingLog.log(
-                            "ts: image abandonnée (budget dérive) · count=$droppedFrames" +
-                                " · pid=$pid · session=$sessionId"
-                        )
-                        dropLogAt = now
-                    }
-                    nullPacket(b, p)
-                    lastRefRaw = pts
-                    lastRefWallMs = now
-                    return
-                }
-            } else {
-                hasAnchor = false
-            }
-            lastWallMs = now
-
             if (lastOutPtsEmitted >= 0L && wrapDelta(candidate, lastOutPtsEmitted) < minSpacing) {
-                // Ne peut arriver qu'après un changement de cadence apprise.
                 if (nearDupLogAt == 0L || now - nearDupLogAt >= 2_000L) {
                     TimingLog.log(
                         "ts: quasi-doublon PTS · delta=${wrapDelta(candidate, lastOutPtsEmitted)}ticks" +
@@ -308,14 +255,32 @@ class TsStampFixer(private val sessionId: String) {
         }
     }
 
-    /** Remplace un paquet par un paquet nul (PID 0x1FFF) pour abandonner une image. */
-    private fun nullPacket(b: ByteArray, p: Int) {
-        b[p] = 0x47.toByte()
-        b[p + 1] = 0x1F.toByte()
-        b[p + 2] = 0xFF.toByte()
-        b[p + 3] = (0x10 or (nullCc and 0x0F)).toByte()
-        nullCc = (nullCc + 1) and 0x0F
-        for (i in p + 4 until p + 188) b[i] = 0xFF.toByte()
+    private fun applyStep(step: Long, source: String, pid: Int, now: Long) {
+        val v = step.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+        if (v == nominalStep) return
+        nominalStep = v
+        if (now - lastLogAt >= 2_000L) {
+            lastLogAt = now
+            TimingLog.log(
+                "ts: cadence apprise · pas=${v}ticks · source=$source" +
+                    " · pid=$pid · session=$sessionId"
+            )
+        }
+    }
+
+    private fun resetLearning() {
+        normalDeltaSum = 0
+        normalDeltaCount = 0
+        normalDeltaMin = Long.MAX_VALUE
+        normalDeltaMax = 0L
+        windowStartWallMs = 0L
+    }
+
+    private fun isStandardStep(v: Long): Boolean {
+        for (s in STANDARD_STEPS) {
+            if (v >= s * 9 / 10 && v <= s * 11 / 10) return true
+        }
+        return false
     }
 
     private fun readStamp(b: ByteArray, at: Int): Long {

@@ -120,10 +120,10 @@ class TsStampFixerTest {
         assertEquals(0L, fixer.droppedCount)
     }
 
-    /** Rafale en mode dérive : le pas reste lié à la durée d'image et le
-     *  budget de dérive n'est jamais dépassé (les images en trop sont abandonnées). */
+    /** Rafale de préchargement (DVR) : aucune image n'est abandonnée, les PTS
+     *  restent strictement croissants et régulièrement espacés. */
     @Test
-    fun burstInDriftModeRespectsBudgetAndSpacing() {
+    fun burstPrefetchKeepsAllFramesAndSpacing() {
         val fixer = TsStampFixer("test")
         // Source en dérive avec sauts (> FWD_LIMIT) pour que l'apprentissage
         // ne se déclenche pas et que le budget reste sur une seule ancre.
@@ -158,12 +158,45 @@ class TsStampFixerTest {
                 prev = out
             }
         }
-        assertTrue("le budget doit abandonner des images en rafale", fixer.droppedCount > 0L)
-        assertEquals("chaque image abandonnée devient un paquet nul", fixer.droppedCount, nulls)
-        // Avance maximale = marge de 2 s + un pas.
-        val lead = prev - first
-        val marginTicks = 2 * tick + frame
-        assertTrue("avance bornée par la marge de dérive", lead <= marginTicks)
+        assertEquals("aucune image abandonnée", 0L, fixer.droppedCount)
+        assertEquals("aucun paquet nul", 0L, nulls)
+        assertEquals("toutes les images sortent", (count - 1).toLong() * frame, prev - first)
         assertEquals(prev, fixer.lastOutputPts)
+    }
+
+    /** Préchargement DVR d'un flux 50 i/s : 300 images livrées d'un coup puis
+     *  en temps réel. La cadence 1800 ticks est apprise malgré la rafale et
+     *  aucune image n'est abandonnée (pas de ralenti). */
+    @Test
+    fun burstPrefetch50FpsLearnsCadenceAndKeepsAllFrames() {
+        val fixer = TsStampFixer("test")
+        val step50 = 1_800L
+        var raw = 10_000L
+        val burstCount = 300
+        val burst = ByteArray(188 * burstCount)
+        repeat(burstCount) { i ->
+            val pkt = buildPacket(videoPid, raw)
+            System.arraycopy(pkt, 0, burst, i * 188, 188)
+            raw += step50
+        }
+        // Toute la rafale arrive dans la même milliseconde.
+        fixer.feed(burst, 0, burst.size)
+        assertEquals("aucune image abandonnée pendant la rafale", 0L, fixer.droppedCount)
+
+        var prev = -1L
+        var lastDelta = 0L
+        for (i in 0 until burstCount) {
+            val pkt = ByteArray(188)
+            System.arraycopy(fixer.buffer, fixer.outStart + i * 188, pkt, 0, 188)
+            assertTrue("aucun paquet nul", !isNullPacket(pkt))
+            val out = readPtsAt(pkt, 4 + 9)
+            if (prev >= 0L) {
+                val delta = out - prev
+                assertTrue("PTS strictement croissant", delta > 0L)
+                lastDelta = delta
+            }
+            prev = out
+        }
+        assertEquals("pas 50 i/s appris", step50, lastDelta)
     }
 }
