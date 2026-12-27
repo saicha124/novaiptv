@@ -53,6 +53,18 @@ class TsStampFixer(private val sessionId: String) {
     private var maxOutPts = -1L
     private var packets = 0L
     private var lastLogAt = 0L
+    // Après un saut, la première image reçue n'est pas toujours la première
+    // dans l'ordre d'affichage : des images B qui la précèdent arrivent
+    // ensuite, avec un PTS source plus petit. La nouvelle grille réserve donc
+    // quelques créneaux sous l'ancre (profondeur de réordonnancement apprise)
+    // pour que ces images restent au-dessus de maxOutPts, sans doublon.
+    private var reorderDepth = DEFAULT_REORDER
+    private var maxCellSeen = 0L
+    private var maxRawSeen = -1L
+    /** Dernier PTS sorti avant la nouvelle ancre (-1 si aucun plancher). */
+    private var jumpFloor = -1L
+    private val anchorCells = LongArray(MAX_ANCHOR_CELLS)
+    private var anchorCellCount = 0
 
     // Cadence cible (durée d'image en ticks de 90 kHz) apprise sur la session.
     private var nominalStep = STEP
@@ -77,6 +89,11 @@ class TsStampFixer(private val sessionId: String) {
         const val LEARN_WINDOW = 96
         /** Écart maximal retenu comme durée d'image (les sauts plus grands sont ignorés). */
         const val MAX_LEARN_DIFF = 6_000L
+        /** Profondeur de réordonnancement (images B) réservée par défaut après un saut. */
+        const val DEFAULT_REORDER = 0
+        const val MAX_REORDER = 16
+        /** Cellules mémorisées sous une ancre (le réordonnancement n'arrive qu'au début). */
+        const val MAX_ANCHOR_CELLS = 128
     }
 
     fun reset() {
@@ -176,6 +193,7 @@ class TsStampFixer(private val sessionId: String) {
                 maxOutPts = pts
                 lastCorrected = pts
                 outPts = pts
+                startAnchorCells(-1L, 0L)
             } else {
                 val rawDelta = wrapDelta(pts, lastRefRaw)
                 val isJump = rawDelta > FWD_LIMIT || rawDelta < BACK_LIMIT
@@ -191,11 +209,14 @@ class TsStampFixer(private val sessionId: String) {
                                 " · pid=$pid · session=$sessionId"
                         )
                     }
-                    // Nouvelle ancre : l'image continue juste après la
-                    // dernière image sortie.
+                    // Nouvelle ancre : la grille réserve la profondeur de
+                    // réordonnancement apprise sous l'ancre. Ainsi les
+                    // images B reçues après cette première image, plus
+                    // petites en PTS source, restent au-dessus de maxOutPts.
                     anchorRaw = pts
-                    anchorOut = norm(maxOutPts + nominalStep)
+                    anchorOut = norm(maxOutPts + (reorderDepth + 1) * nominalStep)
                     outPts = anchorOut
+                    startAnchorCells(maxOutPts, 0L)
                 } else {
                     // Fenêtre de PTS : on trie les valeurs, on ignore les
                     // doublons (même PTS répété dans plusieurs paquets PES) et
@@ -229,23 +250,41 @@ class TsStampFixer(private val sessionId: String) {
                     }
                     if (rawDelta == 0L) {
                         // Même PTS que le paquet précédent (PES répété) : il
-                        // occupe quand même un créneau distinct.
+                        // occupe quand même un créneau distinct. La grille
+                        // monte d'un pas, donc les cases déjà prises
+                        // descendent d'une case.
                         anchorOut = norm(anchorOut + nominalStep)
+                        for (i in 0 until anchorCellCount) anchorCells[i] = anchorCells[i] - 1L
+                        if (maxCellSeen > 0L) maxCellSeen--
                     }
                     if (!hasLearned) {
                         // Avant l'apprentissage, on garde les PTS source en
                         // ordre d'affichage (décalés des seuls sauts).
                         baseShift = norm(anchorOut - anchorRaw)
                         outPts = norm(pts + baseShift)
+                        if (maxRawSeen >= 0L && wrapDelta(pts, maxRawSeen) < 0L) {
+                            // PTS plus petit que le précédent : images B.
+                            reorderDepth = maxOf(reorderDepth, 2)
+                        }
                     } else {
                         // Position dans l'ordre d'affichage (PTS source), pas
                         // dans l'ordre de décodage : les images B gardent leur
                         // place et le lecteur ne les jette plus.
-                        val cells = Math.round(wrapDelta(pts, anchorRaw).toDouble() / nominalStep)
+                        val want = Math.round(wrapDelta(pts, anchorRaw).toDouble() / nominalStep)
+                        val cells = placeCell(want)
                         outPts = norm(anchorOut + cells * nominalStep)
+                        if (cells > maxCellSeen) {
+                            maxCellSeen = cells
+                        } else {
+                            val depth = maxCellSeen - cells
+                            if (depth > reorderDepth) {
+                                reorderDepth = minOf(depth.toInt(), MAX_REORDER)
+                            }
+                        }
                     }
                 }
             }
+            if (maxRawSeen < 0L || wrapDelta(pts, maxRawSeen) > 0L) maxRawSeen = pts
             lastRefRaw = pts
             lastCorrected = outPts
             if (wrapDelta(outPts, maxOutPts) > 0) maxOutPts = outPts
@@ -281,6 +320,7 @@ class TsStampFixer(private val sessionId: String) {
             anchorRaw = lastRefRaw
             anchorOut = norm(lastCorrected + v - cellsFromPrev * v)
             baseShift = norm(anchorOut - anchorRaw)
+            resetAnchorCells()
         }
         if (now - lastLogAt >= 2_000L) {
             lastLogAt = now
@@ -294,6 +334,56 @@ class TsStampFixer(private val sessionId: String) {
     private fun resetLearning() {
         windowCount = 0
         pendingStep = 0L
+    }
+
+    /** Ouvre une nouvelle grille : mémorise les cases déjà prises sous l'ancre. */
+    private fun startAnchorCells(floor: Long, anchorCell: Long) {
+        jumpFloor = floor
+        maxCellSeen = if (anchorCell > 0L) anchorCell else 0L
+        maxRawSeen = -1L
+        anchorCellCount = 0
+        recordCell(0L)
+    }
+
+    /** Nouvelle grille sans plancher : aucune case n'est réservée d'avance. */
+    private fun resetAnchorCells() {
+        jumpFloor = -1L
+        maxCellSeen = 0L
+        maxRawSeen = -1L
+        anchorCellCount = 0
+    }
+
+    private fun recordCell(c: Long) {
+        if (anchorCellCount < anchorCells.size) {
+            anchorCells[anchorCellCount++] = c
+        }
+    }
+
+    private fun cellTaken(c: Long): Boolean {
+        for (i in 0 until anchorCellCount) {
+            if (anchorCells[i] == c) return true
+        }
+        return false
+    }
+
+    /**
+     * Place une image sur la grille. La case demandée est gardée si elle est
+     * libre et strictement au-dessus du plancher (dernier PTS avant un saut).
+     * Sinon, elle est décalée vers le haut jusqu'à la première case libre :
+     * les PTS sortis restent uniques et jamais sous le maximum déjà sorti.
+     */
+    private fun placeCell(want: Long): Long {
+        var c = want
+        var guard = 0
+        while (guard <= MAX_ANCHOR_CELLS) {
+            val out = norm(anchorOut + c * nominalStep)
+            val belowFloor = jumpFloor >= 0L && wrapDelta(out, jumpFloor) <= 0L
+            if (!belowFloor && !cellTaken(c)) break
+            c++
+            guard++
+        }
+        recordCell(c)
+        return c
     }
 
     /** Cadence usuelle déduite de la fenêtre : écart médian des PTS triés. */

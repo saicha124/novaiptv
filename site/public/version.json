@@ -1,7 +1,7 @@
 {
-  "versionCode": 478,
-  "versionName": "2.13.380",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.380.apk",
-  "changelog": "2.13.380 : images perdues et petits retards sur le direct : les PTS de sortie suivent l'ordre d'affichage (images B) au lieu de l'ordre de decodage ; le lecteur ne jette plus les images en retard.",
+  "versionCode": 479,
+  "versionName": "2.13.381",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.381.apk",
+  "changelog": "2.13.381 : images perdues apres une reconnexion : la grille PTS reserve des creneaux pour les images B recues apres la premiere image, donc tous les PTS sortent au-dessus du maximum deja sorti, sans doublon ni retour en arriere.",
   "minSdk": 21
 }

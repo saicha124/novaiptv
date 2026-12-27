@@ -208,12 +208,12 @@ class TsStampFixerTest {
         val fixer = TsStampFixer("test")
         // Ordre de décodage type IPBB : 0, 3, 1, 2, 6, 4, 5, ...
         val frames = ArrayList<Long>()
-        var k = 0
-        while (frames.size < 120) {
+        frames.add(10_000L)
+        var k = 3
+        while (frames.size + 3 <= 120) {
             frames.add(10_000L + k * frame)
-            frames.add(10_000L + (k + 3) * frame)
-            frames.add(10_000L + (k + 1) * frame)
-            frames.add(10_000L + (k + 2) * frame)
+            frames.add(10_000L + (k - 2) * frame)
+            frames.add(10_000L + (k - 1) * frame)
             k += 3
         }
         // PTS de sortie indexé par PTS source, puis trié en ordre d'affichage.
@@ -274,12 +274,12 @@ class TsStampFixerTest {
         val fixer = TsStampFixer("test")
         val step50 = 1_800L
         val frames = ArrayList<Long>()
-        var k = 0
-        while (frames.size < 240) {
+        frames.add(10_000L)
+        var k = 3
+        while (frames.size + 3 <= 240) {
             frames.add(10_000L + k * step50)
-            frames.add(10_000L + (k + 3) * step50)
-            frames.add(10_000L + (k + 1) * step50)
-            frames.add(10_000L + (k + 2) * step50)
+            frames.add(10_000L + (k - 2) * step50)
+            frames.add(10_000L + (k - 1) * step50)
             k += 3
         }
         val outByRaw = HashMap<Long, Long>()
@@ -306,6 +306,71 @@ class TsStampFixerTest {
         val tail = sorted.takeLast(60).map { outByRaw.getValue(it) }
         for (i in 1 until tail.size) {
             assertEquals(step50, tail[i] - tail[i - 1])
+        }
+        assertEquals(0L, fixer.droppedCount)
+    }
+
+    /** Après un saut, la première image reçue est une image P (pas la
+     *  première en ordre d'affichage) : les images B qui suivent, avec un
+     *  PTS source plus petit, doivent rester au-dessus du maximum déjà sorti,
+     *  sans doublon, et la grille reste régulière. */
+    @Test
+    fun bFramesAfterJumpStayAbovePreviousMax() {
+        val fixer = TsStampFixer("test")
+        val base = 10_000L
+        // Flux IPBB 25 i/s sain : 0, 3, 1, 2, 6, 4, 5, 9, 7, 8, ...
+        val learn = ArrayList<Long>()
+        learn.add(base)
+        var p = 3
+        while (learn.size < 400) {
+            learn.add(base + p * frame)
+            learn.add(base + (p - 2) * frame)
+            learn.add(base + (p - 1) * frame)
+            p += 3
+        }
+        var lastRaw = base
+        var maxBefore = -1L
+        for (raw in learn) {
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            val out = outPts(fixer)
+            assertTrue("aucun paquet nul attendu", out >= 0L)
+            if (out > maxBefore) maxBefore = out
+            lastRaw = raw
+        }
+        assertTrue(maxBefore > 0L)
+
+        // Saut de +10 s : la première image reçue est une image P (k+2),
+        // suivie des images B k et k+1 qui la précèdent à l'affichage.
+        val k = p
+        val newBase = lastRaw + 900_000L + 10_000L
+        val raws = ArrayList<Long>()
+        raws.add(newBase + (k + 2) * frame)
+        raws.add(newBase + k * frame)
+        raws.add(newBase + (k + 1) * frame)
+        for (j in 1 until 10) {
+            val c = k + j * 3
+            raws.add(newBase + (c + 2) * frame)
+            raws.add(newBase + c * frame)
+            raws.add(newBase + (c + 1) * frame)
+        }
+        val after = ArrayList<Pair<Long, Long>>() // (PTS source, PTS sortie)
+        for (raw in raws) {
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            val out = outPts(fixer)
+            assertTrue("aucun paquet nul attendu", out >= 0L)
+            after.add(raw to out)
+        }
+        // Tous les PTS sortis après le saut sont > maxBefore et uniques.
+        val outs = after.map { it.second }
+        assertEquals("aucun doublon de PTS", outs.size, outs.toSet().size)
+        for (o in outs) {
+            assertTrue("PTS après saut au-dessus du maximum précédent", o > maxBefore)
+        }
+        // En ordre d'affichage, la grille reste régulière (pas de trou).
+        val sorted = after.sortedBy { it.first }
+        for (i in 1 until sorted.size) {
+            assertTrue("PTS strictement croissant", sorted[i].second > sorted[i - 1].second)
+            assertEquals("espacement régulier", frame, sorted[i].second - sorted[i - 1].second)
         }
         assertEquals(0L, fixer.droppedCount)
     }
