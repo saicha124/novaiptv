@@ -1,7 +1,7 @@
 {
-  "versionCode": 473,
-  "versionName": "2.13.375",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.375.apk",
-  "changelog": "2.13.375 : correction du plantage au demarrage du lecteur (NullPointerException dans LiveDvr.status() quand aucune session DVR n'est encore active).",
+  "versionCode": 474,
+  "versionName": "2.13.376",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.376.apk",
+  "changelog": "2.13.376 : ralentissements et images perdues sur le direct FHD (INFOSPORT+, TF1) : cadence d'image apprise sur le flux reel (50 i/s) au lieu du pas force, plus de PTS dupliques, vitesse 1,00x appliquee aussi le soir.",
   "minSdk": 21
 }

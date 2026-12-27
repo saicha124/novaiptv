@@ -1138,11 +1138,21 @@ class PlayerActivity : AppCompatActivity() {
         exo.setWakeMode(C.WAKE_MODE_NETWORK)
         // Bouclier du soir : actif même en mode appareil léger (Mi Box S) ;
         // seule la RAM reste bornée. Désactivé uniquement en mode économie.
-        val shieldSpeed = eveningShield.configure(
-            active = evening,
-            rebufferCount = 0,
-            vodMode = directMode
-        )
+        val shieldSpeed = if (directMode) {
+            eveningShield.configure(
+                active = evening,
+                rebufferCount = 0,
+                vodMode = true
+            )
+        } else {
+            // Direct : vitesse toujours à 1,00× (le tampon DVR absorbe les écarts).
+            eveningShield.configure(
+                active = evening,
+                rebufferCount = 0,
+                vodMode = false
+            )
+            EveningShield.NORMAL_SPEED
+        }
         setSpeed(exo, shieldSpeed, "init")
         exo.setAudioAttributes(
             AudioAttributes.Builder()

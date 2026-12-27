@@ -55,7 +55,9 @@ class TsStampFixer(private val sessionId: String) {
     private var lastWallMs = 0L
     private var drifty = true
     private var normalDeltaSum = 0L
+    private var normalWallSum = 0L
     private var normalDeltaCount = 0
+    private var lastRefWallMs = 0L
     // Budget cumulé en mode dérive : la sortie ne peut pas avancer plus
     // vite que le temps réel écoulé depuis l'ancre, même si une rafale
     // d'images arrive dans la même milliseconde.
@@ -88,6 +90,10 @@ class TsStampFixer(private val sessionId: String) {
         lastLogAt = 0L
         lastWallMs = 0L
         anchorWallMs = 0L
+        normalDeltaSum = 0
+        normalWallSum = 0
+        normalDeltaCount = 0
+        lastRefWallMs = 0L
         dupCount = 0
         dupLogAt = 0L
         anchorOutPts = 0L
@@ -196,117 +202,100 @@ class TsStampFixer(private val sessionId: String) {
                         )
                     }
                 } else {
-                    normalDeltaSum += rawDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
-                    normalDeltaCount++
+                    val wallDelta =
+                        if (lastRefWallMs > 0L) (now - lastRefWallMs).coerceIn(1L, 2_000L) else 0L
+                    if (rawDelta >= MIN_FRAME_TICKS && rawDelta <= MAX_FRAME_TICKS && wallDelta > 0L) {
+                        normalDeltaSum += rawDelta
+                        normalWallSum += wallDelta
+                        normalDeltaCount++
+                    }
                     if (normalDeltaCount >= LEARN_AFTER) {
                         val avgDelta = normalDeltaSum / normalDeltaCount
+                        val avgWallTicks = normalWallSum * TICK / (1000L * normalDeltaCount)
+                        val ratio = if (avgWallTicks > 0L) {
+                            avgDelta.toDouble() / avgWallTicks.toDouble()
+                        } else 1.0
                         if (avgDelta in 3_000L..5_000L) {
+                            // Cadence 25 i/s classique : horloge source saine.
+                            nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
+                            drifty = false
+                            hasAnchor = false
+                        } else if (avgDelta in MIN_FRAME_TICKS..MAX_FRAME_TICKS &&
+                            ratio in 0.80..1.25
+                        ) {
+                            // Autre cadence réelle (50 i/s, 30 i/s...) : l'horloge
+                            // suit le temps réel, on garde l'espacement mesuré.
                             nominalStep = avgDelta.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
                             drifty = false
                             hasAnchor = false
                         } else {
+                            // Horloge source décalée du temps réel : on cale la
+                            // durée d'image sur le temps réel mesuré.
+                            if (avgWallTicks in MIN_FRAME_TICKS..MAX_FRAME_TICKS) {
+                                nominalStep = avgWallTicks
+                            }
                             drifty = true
-                            hasAnchor = false
+                            // On garde l'ancre pour ne pas produire un pas nul
+                            // (doublon de PTS) à chaque nouvel apprentissage.
                         }
                         normalDeltaSum = 0
+                        normalWallSum = 0
                         normalDeltaCount = 0
                     }
                 }
             }
+            lastRefWallMs = now
 
             val minSpacing = nominalStep.coerceIn(MIN_FRAME_TICKS, MAX_FRAME_TICKS)
 
             if (outPts < 0L) outPts = pts
 
-            var budgetTicks = 0L
-            var usedTicks = 0L
-            var anchoredThisFrame = false
-            val step = if (drifty) {
+            // Chaque image avance toujours d'un pas plein : aucun pas nul, donc
+            // aucun PTS dupliqué. En mode dérive, l'image est abandonnée (paquet
+            // nul) si elle dépasserait le budget temps réel (marge de 2 s).
+            val candidate = norm(outPts + minSpacing)
+            if (drifty) {
                 if (!hasAnchor) {
                     anchorWallMs = now
                     anchorOutPts = outPts
                     hasAnchor = true
-                    anchoredThisFrame = true
-                    0L
-                } else {
-                    val elapsedMs = (now - anchorWallMs).coerceAtLeast(0L)
-                    budgetTicks = elapsedMs * TICK / 1000L
-                    usedTicks = norm(outPts - anchorOutPts)
-                    val remaining = budgetTicks - usedTicks + 2 * TICK
-                    if (remaining >= minSpacing) minSpacing else 0L
+                }
+                val elapsedMs = (now - anchorWallMs).coerceAtLeast(0L)
+                val budgetTicks = elapsedMs * TICK / 1000L
+                val lead = wrapDelta(candidate, anchorOutPts)
+                if (lead > budgetTicks + 2 * TICK) {
+                    dropCurrent = true
+                    droppedFrames++
+                    if (dropLogAt == 0L || now - dropLogAt >= 2_000L) {
+                        TimingLog.log(
+                            "ts: image abandonnée (budget dérive) · count=$droppedFrames" +
+                                " · pid=$pid · session=$sessionId"
+                        )
+                        dropLogAt = now
+                    }
+                    nullPacket(b, p)
+                    lastRefRaw = pts
+                    lastRefWallMs = now
+                    return
                 }
             } else {
                 hasAnchor = false
-                minSpacing
             }
             lastWallMs = now
 
-            // Pas d'avance possible sans dépasser le budget de dérive : on
-            // abandonne l'image (paquets nuls) plutôt que de créer un doublon
-            // ou de forcer un pas qui passerait outre le budget.
-            if (step <= 0L && drifty && hasAnchor && !anchoredThisFrame) {
-                dropCurrent = true
-                droppedFrames++
-                val t = now
-                if (dropLogAt == 0L || t - dropLogAt >= 2_000L) {
+            if (lastOutPtsEmitted >= 0L && wrapDelta(candidate, lastOutPtsEmitted) < minSpacing) {
+                // Ne peut arriver qu'après un changement de cadence apprise.
+                if (nearDupLogAt == 0L || now - nearDupLogAt >= 2_000L) {
                     TimingLog.log(
-                        "ts: image abandonnée (budget dérive) · count=$droppedFrames" +
+                        "ts: quasi-doublon PTS · delta=${wrapDelta(candidate, lastOutPtsEmitted)}ticks" +
                             " · pid=$pid · session=$sessionId"
                     )
-                    dropLogAt = t
+                    nearDupLogAt = now
                 }
-                nullPacket(b, p)
-                lastRefRaw = pts
-                return
+                outPts = norm(lastOutPtsEmitted + minSpacing)
+            } else {
+                outPts = candidate
             }
-
-            var newOutPts = if (step > 0L) norm(outPts + step) else outPts
-            if (lastOutPtsEmitted >= 0L) {
-                val delta = wrapDelta(newOutPts, lastOutPtsEmitted)
-                if (delta < minSpacing) {
-                    val t = now
-                    if (delta <= 0L) {
-                        dupCount++
-                        if (dupLogAt == 0L || t - dupLogAt >= 2_000L) {
-                            TimingLog.log(
-                                "ts: PTS de sortie dupliqué · count=$dupCount" +
-                                    " · pid=$pid · session=$sessionId"
-                            )
-                            dupLogAt = t
-                            dupCount = 0
-                        }
-                    } else {
-                        if (nearDupLogAt == 0L || t - nearDupLogAt >= 2_000L) {
-                            TimingLog.log(
-                                "ts: quasi-doublon PTS · delta=${delta}ticks" +
-                                    " · pid=$pid · session=$sessionId"
-                            )
-                            nearDupLogAt = t
-                        }
-                    }
-                    val candidate = norm(lastOutPtsEmitted + minSpacing)
-                                            val candidateLead = if (drifty && hasAnchor && !anchoredThisFrame) wrapDelta(candidate, anchorOutPts) else 0L
-                    val budgetOk = !drifty || !hasAnchor || anchoredThisFrame || candidateLead <= budgetTicks + 2 * TICK
-                    if (budgetOk) {
-                        newOutPts = candidate
-                    } else {
-                        dropCurrent = true
-                        droppedFrames++
-                        val t2 = now
-                        if (dropLogAt == 0L || t2 - dropLogAt >= 2_000L) {
-                            TimingLog.log(
-                                "ts: image abandonnée (budget dérive) · count=$droppedFrames" +
-                                    " · pid=$pid · session=$sessionId"
-                            )
-                            dropLogAt = t2
-                        }
-                        nullPacket(b, p)
-                        lastRefRaw = pts
-                        return
-                    }
-                }
-            }
-            outPts = newOutPts
             lastOutPtsEmitted = outPts
             shift = norm(outPts - pts)
             lastRefRaw = pts

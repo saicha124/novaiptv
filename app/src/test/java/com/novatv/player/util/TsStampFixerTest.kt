@@ -96,6 +96,30 @@ class TsStampFixerTest {
         assertEquals(prev, fixer.lastOutputPts)
     }
 
+    /** Flux sain 50 i/s : la cadence réelle (1800 ticks) est apprise,
+     *  l'espacement reste régulier et aucune image n'est perdue. */
+    @Test
+    fun healthy50FpsStreamKeepsRegularSpacing() {
+        val fixer = TsStampFixer("test")
+        val step50 = 1_800L
+        var raw = 10_000L
+        var prev = -1L
+        repeat(45) {
+            val pkt = buildPacket(videoPid, raw)
+            feedFrame(fixer, pkt)
+            val out = outPts(fixer)
+            assertTrue("aucun paquet nul attendu", out >= 0L)
+            if (prev >= 0L) {
+                val delta = out - prev
+                assertTrue("espacement régulier", delta == step50 || delta == frame)
+            }
+            prev = out
+            raw += step50
+            Thread.sleep(20)
+        }
+        assertEquals(0L, fixer.droppedCount)
+    }
+
     /** Rafale en mode dérive : le pas reste lié à la durée d'image et le
      *  budget de dérive n'est jamais dépassé (les images en trop sont abandonnées). */
     @Test
