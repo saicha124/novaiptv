@@ -53,6 +53,10 @@ object LiveDvr {
     private const val UPSTREAM_READ_TIMEOUT_S = 15L
     /** Watchdog Live : coupe uniquement une socket vraiment muette (évite le flood HTTP 503/401). */
     private const val LIVE_WATCHDOG_SILENCE_MS = 10_000L
+    /** Avance minimale du tampon DVR laissée à la lecture : tant qu'elle est
+     *  là, le contenu rejoué après un saut négatif est ignoré. En dessous, on
+     *  arrête de jeter pour ne pas affamer la lecture. */
+    private const val REPLAY_MIN_BUFFER_SEC = 15L
     private const val LIVE_WATCHDOG_INITIAL_MS = 15_000L
     private const val MAX_HEADER_LINES = 256
     private const val MAX_REQUEST_LINE = 8192
@@ -115,7 +119,7 @@ object LiveDvr {
     ) {
         val signal = Object()
         /** Réparation des sauts d'horodatage PTS/DTS du direct (MPEG-TS). */
-        val tsFixer = TsStampFixer(config.id)
+        val tsFixer: TsStampFixer = TsStampFixer(config.id) { replaySkipAllowed(this) }
         val anchorOffsets = LongArray(ANCHOR_COUNT) { -1L }
         val anchorTimes = LongArray(ANCHOR_COUNT)
         @Volatile var anchorIndex = 0
@@ -362,6 +366,8 @@ object LiveDvr {
         runCatching { session.currentCall?.cancel() }
         runCatching { session.writerThread?.interrupt() }
         runCatching { session.writerThread?.join(2000) }
+        // Nouvelle lecture (film ou seek) : oublie l'ancien rejeu ignoré.
+        session.tsFixer.resetReplayGuard()
         session.upstreamOffset = offset
         session.writePos = offset
         session.oldestOffset = offset
@@ -738,6 +744,7 @@ object LiveDvr {
                                     "dvr: amont rétabli · session=${session.config.id}"
                                 )
                             }
+                            val beforeWrite = session.writePos
                             if (isTs(session)) {
                                 // Recale les PTS/DTS pour que le lecteur ne voie pas
                                 // les sauts d'horodatage du fournisseur.
@@ -751,11 +758,15 @@ object LiveDvr {
                             } else {
                                 ringWrite(session, chunk, writeOff, writeLen)
                             }
+                            // lastWriteAt = activité amont : le watchdog silence
+                            // ne coupe pas une socket qui envoie du contenu rejoué
+                            // (même si rien n'est écrit dans l'anneau).
                             session.lastWriteAt = now
                             gotBytes = true
                             everBytes = true
                             authFails = 0
-                            rateSample(session, writeLen, now)
+                            val written = session.writePos - beforeWrite
+                            if (written > 0L) rateSample(session, written.toInt(), now)
                             if (now - session.lastAnchorAt >= ANCHOR_STEP_MS) {
                                 addAnchor(session, session.writePos, now)
                             }
@@ -872,6 +883,14 @@ object LiveDvr {
                 "${session.writePos / (1024 * 1024)} Mo · reconnexions=${session.reconnects}" +
                 (session.downloadError?.let { " · erreur=$it" } ?: "")
         )
+    }
+
+    /** Vrai si l'anneau garde assez d'avance pour jeter le contenu rejoué. */
+    private fun replaySkipAllowed(session: SessionState): Boolean {
+        if (session.consumerPos <= 0L) return true
+        val rate = if (session.rateBytesPerSec > 0L) session.rateBytesPerSec else BYTES_PER_SEC
+        val ahead = (session.writePos - session.consumerPos).coerceAtLeast(0L)
+        return ahead / rate >= REPLAY_MIN_BUFFER_SEC
     }
 
     private fun rateSample(session: SessionState, n: Int, now: Long) {

@@ -72,6 +72,19 @@ class TsStampFixerTest {
         return readPtsAt(pkt, 4 + 9)
     }
 
+    /** PTS vidéo présent dans la sortie du filtre, ou -1 si aucun paquet vidéo. */
+    private fun videoOutPts(fixer: TsStampFixer): Long {
+        var p = fixer.outStart
+        val end = fixer.outStart + fixer.outLen
+        while (p + 188 <= end) {
+            val pid = ((fixer.buffer[p + 1].toInt() and 0x1F) shl 8) or
+                (fixer.buffer[p + 2].toInt() and 0xFF)
+            if (pid == videoPid) return readPtsAt(fixer.buffer, p + 4 + 9)
+            p += 188
+        }
+        return -1L
+    }
+
     /** Flux sain 25 i/s : la cadence apprise est conservée, aucun doublon. */
     @Test
     fun healthyStreamKeepsUniformSpacing() {
@@ -371,6 +384,121 @@ class TsStampFixerTest {
         for (i in 1 until sorted.size) {
             assertTrue("PTS strictement croissant", sorted[i].second > sorted[i - 1].second)
             assertEquals("espacement régulier", frame, sorted[i].second - sorted[i - 1].second)
+        }
+        assertEquals(0L, fixer.droppedCount)
+    }
+
+    /** Après une reconnexion, la source renvoie du contenu déjà vu (saut
+     *  d'horodatage négatif) : ce contenu est ignoré jusqu'à rattraper la
+     *  position déjà affichée, puis la grille reprend sans trou. */
+    @Test
+    fun negativeJumpSkipsReplayedContentUntilCatchUp() {
+        val fixer = TsStampFixer("test")
+        val base = 10_000L
+        var raw = base
+        repeat(220) {
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            raw += frame
+        }
+        val maxBefore = outPts(fixer)
+        val lastRaw = raw - frame
+        // Saut négatif de 10 s : la source rejoue le contenu déjà vu.
+        var replayRaw = lastRaw - 10 * tick
+        var skipped = 0
+        while (replayRaw <= lastRaw) {
+            feedFrame(fixer, buildPacket(videoPid, replayRaw))
+            assertEquals("contenu rejoué ignoré", -1L, videoOutPts(fixer))
+            replayRaw += frame
+            skipped++
+        }
+        assertTrue("du contenu rejoué a été ignoré", skipped > 100)
+        // La source rattrape la position affichée : la sortie reprend.
+        var prev = maxBefore
+        val kept = ArrayList<Long>()
+        repeat(20) {
+            feedFrame(fixer, buildPacket(videoPid, replayRaw))
+            val out = videoOutPts(fixer)
+            assertTrue("reprise au-dessus de la position affichée", out > prev)
+            assertEquals("grille régulière après reprise", frame, out - prev)
+            kept.add(out)
+            prev = out
+            replayRaw += frame
+        }
+        assertEquals("aucun doublon après reprise", 20, kept.toSet().size)
+        assertEquals(0L, fixer.droppedCount)
+    }
+
+    /** Relance de l'amont sur un film ou un seek : l'état d'ignorance du
+     *  rejeu est remis à zéro ; le premier paquet de la nouvelle lecture sort. */
+    @Test
+    fun resetReplayGuardClearsOldSkipState() {
+        val fixer = TsStampFixer("test")
+        var raw = 10_000L
+        repeat(220) {
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            raw += frame
+        }
+        val lastRaw = raw - frame
+        // Saut négatif de 10 s : le rejeu est ignoré.
+        var replayRaw = lastRaw - 10 * tick
+        repeat(10) {
+            feedFrame(fixer, buildPacket(videoPid, replayRaw))
+            assertEquals("contenu rejoué ignoré", -1L, videoOutPts(fixer))
+            replayRaw += frame
+        }
+        // Nouvelle lecture (film ou seek) : on oublie le rejeu en cours.
+        fixer.resetReplayGuard()
+        val freshRaw = lastRaw + 20 * tick
+        feedFrame(fixer, buildPacket(videoPid, freshRaw))
+        val first = videoOutPts(fixer)
+        assertTrue("la nouvelle lecture sort sans être ignorée", first >= 0L)
+        var prev = first
+        var r = freshRaw + frame
+        repeat(10) {
+            feedFrame(fixer, buildPacket(videoPid, r))
+            val out = videoOutPts(fixer)
+            assertTrue("PTS strictement croissant", out > prev)
+            assertEquals("grille régulière", frame, out - prev)
+            prev = out
+            r += frame
+        }
+        assertEquals(0L, fixer.droppedCount)
+    }
+
+    /** Tampon DVR bas : le contenu rejoué n'est plus jeté, la lecture continue
+     *  au-dessus du maximum déjà sorti sans gel. */
+    @Test
+    fun replaySkipStopsWhenBufferIsLow() {
+        var bufferOk = true
+        val fixer = TsStampFixer("test") { bufferOk }
+        var raw = 10_000L
+        repeat(220) {
+            feedFrame(fixer, buildPacket(videoPid, raw))
+            raw += frame
+        }
+        val maxBefore = outPts(fixer)
+        val lastRaw = raw - frame
+        // Rejeu de 10 s alors que le tampon est encore suffisant : ignoré.
+        var replayRaw = lastRaw - 10 * tick
+        repeat(10) {
+            feedFrame(fixer, buildPacket(videoPid, replayRaw))
+            assertEquals("contenu rejoué ignoré", -1L, videoOutPts(fixer))
+            replayRaw += frame
+        }
+        // Le tampon devient bas : on arrête de jeter, la sortie reprend.
+        bufferOk = false
+        feedFrame(fixer, buildPacket(videoPid, replayRaw))
+        val first = videoOutPts(fixer)
+        assertTrue("reprise immédiate au-dessus de la position affichée", first > maxBefore)
+        var prev = first
+        replayRaw += frame
+        repeat(10) {
+            feedFrame(fixer, buildPacket(videoPid, replayRaw))
+            val out = videoOutPts(fixer)
+            assertTrue("PTS strictement croissant", out > prev)
+            assertEquals("grille régulière", frame, out - prev)
+            prev = out
+            replayRaw += frame
         }
         assertEquals(0L, fixer.droppedCount)
     }

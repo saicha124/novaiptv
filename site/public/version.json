@@ -1,7 +1,7 @@
 {
-  "versionCode": 479,
-  "versionName": "2.13.381",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.381.apk",
-  "changelog": "2.13.381 : images perdues apres une reconnexion : la grille PTS reserve des creneaux pour les images B recues apres la premiere image, donc tous les PTS sortent au-dessus du maximum deja sorti, sans doublon ni retour en arriere.",
+  "versionCode": 480,
+  "versionName": "2.13.382",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.382.apk",
+  "changelog": "2.13.382 : contenu rejoue apres une reconnexion : les paquets deja vus sont ignores jusqu a rattraper la position affichee, sans vider le tampon ; si le tampon DVR descend sous 15 s, le rejeu est ecrit pour ne pas figer la lecture. Le debit affiche compte les octets reellement ecrits. L etat de rejeu est remis a zero quand on relance un film ou un seek.",
   "minSdk": 21
 }

@@ -15,7 +15,11 @@ package com.novatv.player.util
  * images B réordonnent les PTS et les rafales réseau faussent le temps réel,
  * donc ni le delta image par image ni l'horloge murale ne sont utilisés.
  */
-class TsStampFixer(private val sessionId: String) {
+class TsStampFixer(
+    private val sessionId: String,
+    /** Vrai tant que le tampon DVR peut encore supporter de jeter le contenu rejoué. */
+    private val canSkipReplay: () -> Boolean = { true }
+) {
 
     private val carry = ByteArray(188)
     private var carryLen = 0
@@ -65,6 +69,11 @@ class TsStampFixer(private val sessionId: String) {
     private var jumpFloor = -1L
     private val anchorCells = LongArray(MAX_ANCHOR_CELLS)
     private var anchorCellCount = 0
+    // Saut négatif (reconnexion qui renvoie du contenu déjà vu) : on ignore
+    // les paquets jusqu'à ce que le PTS source rattrape la position déjà
+    // affichée (maxRawSeen).
+    private var skipReplay = false
+    private var replayTargetRaw = -1L
 
     // Cadence cible (durée d'image en ticks de 90 kHz) apprise sur la session.
     private var nominalStep = STEP
@@ -113,6 +122,16 @@ class TsStampFixer(private val sessionId: String) {
         baseShift = if (anchorRaw >= 0L) norm(anchorOut - anchorRaw) else 0L
     }
 
+    /**
+     * Relance l'amont sur un film ou un seek : l'état d'ignorance du contenu
+     * rejoué est remis à zéro pour qu'un ancien saut ne reste pas actif sur
+     * la nouvelle lecture.
+     */
+    fun resetReplayGuard() {
+        skipReplay = false
+        replayTargetRaw = -1L
+    }
+
     fun feed(buf: ByteArray, off: Int, len: Int) {
         outStart = 0
         outLen = 0
@@ -144,13 +163,17 @@ class TsStampFixer(private val sessionId: String) {
             aligned = true
         }
         val start = p
+        var q = start
         while (p + 188 <= total) {
-            processPacket(work, p)
+            if (processPacket(work, p)) {
+                if (q != p) System.arraycopy(work, p, work, q, 188)
+                q += 188
+            }
             p += 188
             packets++
         }
         outStart = start
-        outLen = p - start
+        outLen = q - start
         val rem = total - p
         if (rem > 0) {
             System.arraycopy(work, p, carry, 0, rem)
@@ -158,31 +181,58 @@ class TsStampFixer(private val sessionId: String) {
         }
     }
 
-    private fun processPacket(b: ByteArray, p: Int) {
+    private fun processPacket(b: ByteArray, p: Int): Boolean {
         val pusi = (b[p + 1].toInt() and 0x40) != 0
         val afc = (b[p + 3].toInt() shr 4) and 0x03
-        if (!pusi || (afc and 1) == 0) return
+        if (!pusi || (afc and 1) == 0) return true
         val pid = ((b[p + 1].toInt() and 0x1F) shl 8) or (b[p + 2].toInt() and 0xFF)
         var pay = p + 4
         if ((afc and 2) != 0) {
             val afl = b[p + 4].toInt() and 0xFF
             pay = p + 5 + afl
         }
-        if (pay + 19 > p + 188) return
-        if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 0 || b[pay + 2].toInt() != 1) return
+        if (pay + 19 > p + 188) return true
+        if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 0 || b[pay + 2].toInt() != 1) return true
         val streamId = b[pay + 3].toInt() and 0xFF
         if (streamId == 0xBC || streamId == 0xBE || streamId == 0xBF ||
             streamId == 0xF0 || streamId == 0xF1 || streamId == 0xFF ||
             streamId == 0xF2 || streamId == 0xF8
-        ) return
+        ) return true
         val stampFlags = b[pay + 7].toInt() and 0xC0
-        if (stampFlags != 0x80 && stampFlags != 0xC0) return
+        if (stampFlags != 0x80 && stampFlags != 0xC0) return true
         val hdrLen = b[pay + 8].toInt() and 0xFF
-        if (hdrLen < 5) return
+        if (hdrLen < 5) return true
         val pts = readStamp(b, pay + 9)
         if (fallbackPid < 0) fallbackPid = pid
         if (refPid < 0 && streamId in 0xE0..0xEF) refPid = pid
         if (refPid < 0 && packets > 4_000L && fallbackPid >= 0) refPid = fallbackPid
+
+        if (skipReplay) {
+            // Contenu rejoué : on jette tout jusqu'à rattraper la position
+            // déjà affichée (PTS source strictement au-dessus de la cible).
+            // Si le tampon DVR devient trop bas, on arrête de jeter pour
+            // ne pas affamer la lecture.
+            if (pid != refPid) {
+                if (canSkipReplay()) return false
+                skipReplay = false
+            } else if (wrapDelta(pts, replayTargetRaw) > 0L) {
+                skipReplay = false
+            } else if (canSkipReplay()) {
+                return false
+            } else {
+                skipReplay = false
+                val now = System.currentTimeMillis()
+                if (now - lastLogAt >= 2_000L) {
+                    lastLogAt = now
+                    TimingLog.log(
+                        "dvr: contenu rejoué · reprise forcée (tampon bas)" +
+                            " · pid=$pid · session=$sessionId"
+                    )
+                }
+                // On continue : le saut négatif est traité plus bas comme
+                // un saut normal (nouvelle ancre au-dessus du maximum sorti).
+            }
+        }
 
         if (pid == refPid) {
             val now = System.currentTimeMillis()
@@ -197,6 +247,23 @@ class TsStampFixer(private val sessionId: String) {
             } else {
                 val rawDelta = wrapDelta(pts, lastRefRaw)
                 val isJump = rawDelta > FWD_LIMIT || rawDelta < BACK_LIMIT
+                if (isJump && rawDelta < 0L && maxRawSeen >= 0L && canSkipReplay()) {
+                    // Saut négatif : la source renvoie du contenu déjà vu.
+                    // On l'ignore jusqu'à rattraper la position affichée.
+                    resetLearning()
+                    skipReplay = true
+                    replayTargetRaw = maxRawSeen
+                    val sec = rawDelta / TICK
+                    val t = now
+                    if (t - lastLogAt >= 2_000L) {
+                        lastLogAt = t
+                        TimingLog.log(
+                            "dvr: contenu rejoué ignoré · saut ${sec}s" +
+                                " · pid=$pid · session=$sessionId"
+                        )
+                    }
+                    return false
+                }
                 if (isJump) {
                     resetLearning()
                     val sec = rawDelta / TICK
@@ -306,6 +373,7 @@ class TsStampFixer(private val sessionId: String) {
                 writeStamp(b, pay + 14, norm(dts + baseShift))
             }
         }
+        return true
     }
 
     private fun applyStep(step: Long, pts: Long, source: String, pid: Int, now: Long) {
