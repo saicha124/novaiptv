@@ -503,6 +503,217 @@ class TsStampFixerTest {
         assertEquals(0L, fixer.droppedCount)
     }
 
+    /** Générateur de flux MPEG-TS à PES multi-paquets, comme le direct FHD :
+     *  une image vidéo = 1 paquet d'en-tête PES + 9 paquets de suite, une trame
+     *  audio = 1 paquet d'en-tête PES + 1 paquet de suite. */
+    private inner class PesFlux {
+        private val out = java.io.ByteArrayOutputStream()
+        private val cc = IntArray(4)
+        val videoPid = 0x100
+        val audioPid = 0x101
+        val videoPackets = 10
+        val audioPackets = 2
+
+        private fun writePid(pid: Int, pusi: Boolean, payload: ByteArray) {
+            val slot = if (pid == videoPid) 0 else 1
+            val b = ByteArray(188)
+            b[0] = 0x47
+            b[1] = ((if (pusi) 0x40 else 0) or ((pid shr 8) and 0x1F)).toByte()
+            b[2] = (pid and 0xFF).toByte()
+            b[3] = ((cc[slot]++ and 0x0F) or 0x10).toByte()
+            System.arraycopy(payload, 0, b, 4, minOf(payload.size, 184))
+            out.write(b)
+        }
+
+        private fun pesHeader(streamId: Int, pts: Long): ByteArray {
+            val h = ByteArray(184)
+            h[0] = 0
+            h[1] = 0
+            h[2] = 1
+            h[3] = streamId.toByte()
+            h[6] = 0x80.toByte()
+            h[7] = 0x80.toByte() // PTS seul
+            h[8] = 5
+            writePts(h, 9, pts)
+            return h
+        }
+
+        fun video(raw: Long) {
+            writePid(videoPid, true, pesHeader(0xE0, raw))
+            val cont = ByteArray(184) { 0x5A }
+            repeat(videoPackets - 1) { writePid(videoPid, false, cont) }
+        }
+
+        fun audio(raw: Long) {
+            writePid(audioPid, true, pesHeader(0xC0, raw))
+            writePid(audioPid, false, ByteArray(184) { 0x5A })
+        }
+
+        /** Une image vidéo et sa trame audio (audio en avance d'une image). */
+        fun frame(raw: Long) {
+            video(raw)
+            audio(raw + 1_800L)
+        }
+
+        fun bytes(): ByteArray = out.toByteArray()
+    }
+
+    private fun feedAll(fixer: TsStampFixer, data: ByteArray, ring: java.io.ByteArrayOutputStream) {
+        var off = 0
+        while (off < data.size) {
+            val n = minOf(64 * 1024, data.size - off)
+            fixer.feed(data, off, n)
+            if (fixer.outLen > 0) ring.write(fixer.buffer, fixer.outStart, fixer.outLen)
+            off += n
+        }
+    }
+
+    /** Journal 2.13.383 (CANAL+ FOOT FHD) : silence amont au démarrage, puis
+     *  reconnexion qui renvoie 19 s de contenu déjà vu, puis le direct (+10 s).
+     *  Le rejeu ignoré ne doit laisser AUCUN paquet dans l'anneau (ni en-tête
+     *  ni paquet de suite) : pas de PES géante, pas d'audio rejoué, PTS de
+     *  sortie strictement croissants et espacés de part et d'autre. */
+    @Test
+    fun replayedMultiPacketPesIsCompletelyIgnored() {
+        val fixer = TsStampFixer("test")
+        val step = 1_800L
+        val base = 10_000_000L
+        val ring = java.io.ByteArrayOutputStream()
+        val framesA = 375
+        val a = PesFlux()
+        for (i in 0 until framesA) a.frame(base + i * step)
+        feedAll(fixer, a.bytes(), ring)
+        val lenA = ring.size()
+        assertEquals("toutes les images de A sortent", framesA * (10 + 2) * 188, lenA)
+        val lastRawA = base + (framesA - 1) * step
+        val lastOutA = fixer.lastOutputPts
+
+        // Reconnexion après silence : la source rejoue 19 s puis revient au direct.
+        fixer.reset()
+        val replay = PesFlux()
+        val replayStart = lastRawA - 19 * tick
+        repeat(170) { replay.frame(replayStart + it * step) }
+        val rb = replay.bytes()
+        var roff = 0
+        while (roff < rb.size) {
+            val n = minOf(4_096, rb.size - roff)
+            fixer.feed(rb, roff, n)
+            assertEquals("rejeu ignoré : aucun paquet écrit", 0, fixer.outLen)
+            roff += n
+        }
+        assertEquals("anneau inchangé après le rejeu", lenA, ring.size())
+
+        val live = PesFlux()
+        val liveFrames = 200
+        val liveStart = lastRawA + 10 * tick
+        for (i in 0 until liveFrames) live.frame(liveStart + i * step)
+        feedAll(fixer, live.bytes(), ring)
+
+        // Analyse du flux livré au lecteur : chaque PES garde sa taille normale.
+        val bytes = ring.toByteArray()
+        val videoPts = ArrayList<Long>()
+        val audioPts = ArrayList<Long>()
+        var curPid = -1
+        var curPackets = 0
+        var videoFrames = 0
+        var audioFrames = 0
+        fun closePes() {
+            if (curPid == 0x100) {
+                assertEquals("une image vidéo = 10 paquets", 10, curPackets)
+                videoFrames++
+            } else if (curPid == 0x101) {
+                assertEquals("une trame audio = 2 paquets", 2, curPackets)
+                audioFrames++
+            }
+            curPid = -1
+            curPackets = 0
+        }
+        var p = 0
+        while (p + 188 <= bytes.size) {
+            val pid = ((bytes[p + 1].toInt() and 0x1F) shl 8) or (bytes[p + 2].toInt() and 0xFF)
+            val pusi = (bytes[p + 1].toInt() and 0x40) != 0
+            if (pusi) {
+                closePes()
+                curPid = pid
+                if (pid == 0x100) videoPts.add(readPtsAt(bytes, p + 4 + 9))
+                else if (pid == 0x101) audioPts.add(readPtsAt(bytes, p + 4 + 9))
+            }
+            if (pid == curPid) curPackets++
+            p += 188
+        }
+        closePes()
+        assertEquals("images vidéo attendues", framesA + liveFrames, videoFrames)
+        assertEquals("trames audio attendues", framesA + liveFrames, audioFrames)
+        for (i in 1 until videoPts.size) {
+            assertEquals("PTS vidéo régulier", step, videoPts[i] - videoPts[i - 1])
+        }
+        for (i in 1 until audioPts.size) {
+            assertEquals("PTS audio régulier", step, audioPts[i] - audioPts[i - 1])
+        }
+        assertEquals("direct juste après A, sans trou", lastOutA + step, videoPts[framesA])
+        assertEquals(0L, fixer.droppedCount)
+    }
+
+    /** Tampon DVR bas pendant un rejeu : une trame audio ne doit ni sortir ni
+     *  terminer le rejeu ; seul un en-tête PES vidéo y met fin, et les PTS de
+     *  sortie reprennent au-dessus du maximum déjà sorti. */
+    @Test
+    fun replaySkipIsNotEndedByAudioPes() {
+        var bufferOk = true
+        val fixer = TsStampFixer("test") { bufferOk }
+        val step = 1_800L
+        val base = 10_000_000L
+        val ring = java.io.ByteArrayOutputStream()
+        val framesA = 220
+        val a = PesFlux()
+        for (i in 0 until framesA) a.frame(base + i * step)
+        feedAll(fixer, a.bytes(), ring)
+        val lastRawA = base + (framesA - 1) * step
+        val lastOutA = fixer.lastOutputPts
+
+        fixer.reset()
+        val replay = PesFlux()
+        val replayStart = lastRawA - 10 * tick
+        for (i in 0 until 100) replay.frame(replayStart + i * step)
+        val before = ring.size()
+        feedAll(fixer, replay.bytes(), ring)
+        assertEquals("rejeu ignoré", before, ring.size())
+
+        // Tampon bas : une trame audio au-dessus de la cible arrive avant que
+        // l'image vidéo n'ait rattrapé. Elle doit rester ignorée.
+        bufferOk = false
+        val early = PesFlux()
+        early.audio(lastRawA + 5 * step)
+        fixer.feed(early.bytes(), 0, early.bytes().size)
+        assertEquals("audio du rejeu toujours ignoré", 0, fixer.outLen)
+
+        // L'image vidéo, encore dans le rejeu, met fin au rejeu (reprise forcée).
+        val v = PesFlux()
+        v.video(lastRawA)
+        fixer.feed(v.bytes(), 0, v.bytes().size)
+        assertTrue("la vidéo reprend", fixer.outLen >= 188)
+        var prev = fixer.lastOutputPts
+        assertTrue("reprise au-dessus du maximum sorti", prev > lastOutA)
+        val live = PesFlux()
+        for (i in 1..20) live.frame(lastRawA + i * step)
+        feedAll(fixer, live.bytes(), ring)
+        // Contrôle des PTS vidéo de sortie de la reprise.
+        val bytes = ring.toByteArray()
+        val pts = ArrayList<Long>()
+        var p = before
+        while (p + 188 <= bytes.size) {
+            val pid = ((bytes[p + 1].toInt() and 0x1F) shl 8) or (bytes[p + 2].toInt() and 0xFF)
+            val pusi = (bytes[p + 1].toInt() and 0x40) != 0
+            if (pusi && pid == 0x100) pts.add(readPtsAt(bytes, p + 4 + 9))
+            p += 188
+        }
+        assertTrue("images sorties après reprise", pts.size >= 20)
+        for (i in 1 until pts.size) {
+            assertEquals("PTS vidéo régulier après reprise", step, pts[i] - pts[i - 1])
+        }
+        assertEquals(0L, fixer.droppedCount)
+    }
+
     /** Trous PTS périodiques (paquets manquants) : ils sont ignorés pour
      *  l'apprentissage et l'espacement garde la durée réelle (pas de trou
      *  dans le temps). */

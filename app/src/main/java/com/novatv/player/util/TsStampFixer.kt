@@ -74,6 +74,12 @@ class TsStampFixer(
     // affichée (maxRawSeen).
     private var skipReplay = false
     private var replayTargetRaw = -1L
+    // PIDs qui portent des PES (vidéo, audio, sous-titres...). Pendant un
+    // rejeu ignoré, tous leurs paquets sont jetés : en-têtes ET paquets de
+    // suite, pour ne pas laisser de morceaux orphelins collés à la dernière
+    // PES conservée (qui formerait une PES géante corrompue).
+    private val pesPids = IntArray(MAX_PES_PIDS)
+    private var pesPidCount = 0
 
     // Cadence cible (durée d'image en ticks de 90 kHz) apprise sur la session.
     private var nominalStep = STEP
@@ -103,6 +109,8 @@ class TsStampFixer(
         const val MAX_REORDER = 16
         /** Cellules mémorisées sous une ancre (le réordonnancement n'arrive qu'au début). */
         const val MAX_ANCHOR_CELLS = 128
+        /** Nombre de flux PES mémorisés (vidéo, audio, sous-titres...). */
+        const val MAX_PES_PIDS = 16
     }
 
     fun reset() {
@@ -181,41 +189,57 @@ class TsStampFixer(
         }
     }
 
+    private fun isPesPid(pid: Int): Boolean {
+        for (i in 0 until pesPidCount) {
+            if (pesPids[i] == pid) return true
+        }
+        return false
+    }
+
+    private fun recordPesPid(pid: Int) {
+        if (isPesPid(pid) || pesPidCount >= MAX_PES_PIDS) return
+        pesPids[pesPidCount++] = pid
+    }
+
     private fun processPacket(b: ByteArray, p: Int): Boolean {
         val pusi = (b[p + 1].toInt() and 0x40) != 0
         val afc = (b[p + 3].toInt() shr 4) and 0x03
-        if (!pusi || (afc and 1) == 0) return true
         val pid = ((b[p + 1].toInt() and 0x1F) shl 8) or (b[p + 2].toInt() and 0xFF)
+        if (skipReplay) {
+            // Contenu rejoué : on jette tous les paquets des flux PES, en-tête
+            // comme paquets de suite. Seul un en-tête PES vidéo peut mettre fin
+            // au rejeu. Les paquets PSI (PAT/PMT) restent, ils sont utiles.
+            if (isPesPid(pid) && !(pid == refPid && pusi)) return false
+        }
+        if (!pusi || (afc and 1) == 0) return !skipReplay || !isPesPid(pid)
         var pay = p + 4
         if ((afc and 2) != 0) {
             val afl = b[p + 4].toInt() and 0xFF
             pay = p + 5 + afl
         }
-        if (pay + 19 > p + 188) return true
-        if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 0 || b[pay + 2].toInt() != 1) return true
+        if (pay + 19 > p + 188) return !skipReplay
+        if (b[pay].toInt() != 0 || b[pay + 1].toInt() != 0 || b[pay + 2].toInt() != 1) return !skipReplay
         val streamId = b[pay + 3].toInt() and 0xFF
         if (streamId == 0xBC || streamId == 0xBE || streamId == 0xBF ||
             streamId == 0xF0 || streamId == 0xF1 || streamId == 0xFF ||
             streamId == 0xF2 || streamId == 0xF8
-        ) return true
+        ) return !skipReplay
         val stampFlags = b[pay + 7].toInt() and 0xC0
-        if (stampFlags != 0x80 && stampFlags != 0xC0) return true
+        if (stampFlags != 0x80 && stampFlags != 0xC0) return !skipReplay
         val hdrLen = b[pay + 8].toInt() and 0xFF
-        if (hdrLen < 5) return true
+        if (hdrLen < 5) return !skipReplay
         val pts = readStamp(b, pay + 9)
+        recordPesPid(pid)
         if (fallbackPid < 0) fallbackPid = pid
         if (refPid < 0 && streamId in 0xE0..0xEF) refPid = pid
         if (refPid < 0 && packets > 4_000L && fallbackPid >= 0) refPid = fallbackPid
 
         if (skipReplay) {
-            // Contenu rejoué : on jette tout jusqu'à rattraper la position
-            // déjà affichée (PTS source strictement au-dessus de la cible).
-            // Si le tampon DVR devient trop bas, on arrête de jeter pour
-            // ne pas affamer la lecture.
-            if (pid != refPid) {
-                if (canSkipReplay()) return false
-                skipReplay = false
-            } else if (wrapDelta(pts, replayTargetRaw) > 0L) {
+            // Ici, en-tête PES vidéo (les autres flux PES sont déjà jetés) :
+            // on jette jusqu'à rattraper la position déjà affichée (PTS source
+            // strictement au-dessus de la cible). Si le tampon DVR devient
+            // trop bas, on arrête de jeter pour ne pas affamer la lecture.
+            if (wrapDelta(pts, replayTargetRaw) > 0L) {
                 skipReplay = false
             } else if (canSkipReplay()) {
                 return false

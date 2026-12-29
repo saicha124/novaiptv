@@ -1,7 +1,7 @@
 {
-  "versionCode": 481,
-  "versionName": "2.13.383",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.383.apk",
-  "changelog": "2.13.383 : renouvellement du lien amont apres une fin de flux : quand le serveur refuse l ancien lien (HTTP 401 ou 403) juste apres un flux termine, l application retient ce refus et renouvelle le lien avant de reconnecter. Le premier essai en echec (environ 1,5 s) n a plus lieu a chaque reconnexion, et l attente avant reconnexion est supprimee apres un refus.",
+  "versionCode": 482,
+  "versionName": "2.13.384",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.384.apk",
+  "changelog": "2.13.384 : blocage du direct apres un rejeu ignore (CANAL+ FOOT FHD) : le filtre PTS jette desormais toute la PES rejouee (en-tete ET paquets de suite) et non plus seulement l en-tete ; les morceaux orphelins ne se collent plus a la derniere image conservee (PES geante corrompue, audio vide) et seul un en-tete video met fin au rejeu.",
   "minSdk": 21
 }
