@@ -26,6 +26,42 @@ import okhttp3.Request
 import kotlin.concurrent.thread
 
 /**
+ * Décide quand renouveler le lien amont du direct.
+ *
+ * Une fin de flux normale (« flux terminé ») laisse le lien valide : on
+ * reconnecte tout de suite avec l'ancien. Mais si ce serveur refuse ensuite
+ * ce lien en 401/403, on retient qu'il refuse l'ancien lien après une fin de
+ * flux : les fins de flux suivantes renouvellent le lien avant de reconnecter,
+ * sans essai refusé.
+ */
+class UpstreamRenewPolicy {
+    /** La dernière coupure était une fin de flux normale. */
+    var lastCutWasEof: Boolean = false
+        private set
+    /** Ce serveur a déjà refusé l'ancien lien juste après une fin de flux. */
+    var renewOnEof: Boolean = false
+        private set
+
+    /** Le serveur a fermé le flux normalement (EOF). */
+    fun onEof() {
+        lastCutWasEof = true
+    }
+
+    /** Des octets sont arrivés : la connexion courante est valide. */
+    fun onBytes() {
+        lastCutWasEof = false
+    }
+
+    /** Le lien courant est refusé (401/403) : il faut le renouveler. */
+    fun onRefused() {
+        if (lastCutWasEof) renewOnEof = true
+    }
+
+    /** Après une coupure : faut-il renouveler le lien avant de reconnecter ? */
+    fun shouldRenewAfterCut(): Boolean = !lastCutWasEof || renewOnEof
+}
+
+/**
  * Proxy local du direct.
  *
  * Un seul téléchargement amont alimente un anneau sur disque. Le lecteur lit
@@ -618,10 +654,11 @@ object LiveDvr {
         var fatal = false
         var spaceRetries = 0
         var needsFreshUrl = false
-        var lastCutWasEof = false
         var authFails = 0
+        val renewPolicy = UpstreamRenewPolicy()
 
         while (session.active && session.writerGeneration == myGen) {
+            var refusedLink = false
             if (needsFreshUrl) {
                 needsFreshUrl = false
                 val refresher = session.config.refreshUrl
@@ -654,6 +691,8 @@ object LiveDvr {
                         if (canRefresh) {
                             authFails++
                             needsFreshUrl = true
+                            refusedLink = true
+                            renewPolicy.onRefused()
                             session.downloadError = msg
                             TimingLog.log(
                                 "dvr: lien refusé ($msg) · renouvellement $authFails/3" +
@@ -765,6 +804,7 @@ object LiveDvr {
                             gotBytes = true
                             everBytes = true
                             authFails = 0
+                            renewPolicy.onBytes()
                             val written = session.writePos - beforeWrite
                             if (written > 0L) rateSample(session, written.toInt(), now)
                             if (now - session.lastAnchorAt >= ANCHOR_STEP_MS) {
@@ -796,7 +836,7 @@ object LiveDvr {
                 if (session.active) {
                     val msg = e.message ?: e.javaClass.simpleName
                     session.downloadError = msg
-                    if (msg == "flux terminé") lastCutWasEof = true
+                    if (msg == "flux terminé") renewPolicy.onEof()
                     // Disque plein : on libère d'abord les caches jetables
                     // puis on retente. On n'abandonne en lecture directe
                     // qu'après plusieurs échecs consécutifs.
@@ -844,13 +884,23 @@ object LiveDvr {
             // reconnecter, sans arrêter la session ni vider l'anneau.
             // Fin de flux normale (le fournisseur ferme la connexion) : le lien
             // reste valide. On reconnecte tout de suite et on ne renouvelle le
-            // lien qu'en cas de refus (401/403), pour raccourcir le trou.
-            if (session.config.refreshUrl != null && !lastCutWasEof) needsFreshUrl = true
-            lastCutWasEof = false
+            // lien qu'en cas de refus (401/403), pour raccourcir le trou. Dès
+            // qu'un refus suit une fin de flux, les fins de flux suivantes
+            // renouvellent le lien avant de reconnecter (plus d'essai refusé).
+            if (session.config.refreshUrl != null && renewPolicy.shouldRenewAfterCut()) {
+                needsFreshUrl = true
+                if (!refusedLink && renewPolicy.lastCutWasEof && renewPolicy.renewOnEof) {
+                    TimingLog.log(
+                        "dvr: fin de flux · lien renouvelé avant reconnexion" +
+                            " · session=${session.config.id}"
+                    )
+                }
+            }
             attempt++
             session.reconnects++
             totalReconnects++
-            val waitMs = backoffMs(attempt)
+            // Refus 401/403 : le lien est déjà remplacé, on repart sans attente.
+            val waitMs = if (refusedLink) 0L else backoffMs(attempt)
             session.downloadError = "reconnexion $attempt dans ${waitMs / 1000}s"
             // Pour un flux MPEG-TS, l'horloge de sortie reste continue
             // (TsStampFixer garde outPts/shift) : pas de marque de

@@ -1,7 +1,7 @@
 {
-  "versionCode": 480,
-  "versionName": "2.13.382",
-  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.382.apk",
-  "changelog": "2.13.382 : contenu rejoue apres une reconnexion : les paquets deja vus sont ignores jusqu a rattraper la position affichee, sans vider le tampon ; si le tampon DVR descend sous 15 s, le rejeu est ecrit pour ne pas figer la lecture. Le debit affiche compte les octets reellement ecrits. L etat de rejeu est remis a zero quand on relance un film ou un seek.",
+  "versionCode": 481,
+  "versionName": "2.13.383",
+  "apkUrl": "https://novatv-telechargement-zo7mrp.freebuff.site/NovaTV-2.13.383.apk",
+  "changelog": "2.13.383 : renouvellement du lien amont apres une fin de flux : quand le serveur refuse l ancien lien (HTTP 401 ou 403) juste apres un flux termine, l application retient ce refus et renouvelle le lien avant de reconnecter. Le premier essai en echec (environ 1,5 s) n a plus lieu a chaque reconnexion, et l attente avant reconnexion est supprimee apres un refus.",
   "minSdk": 21
 }
